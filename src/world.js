@@ -360,8 +360,10 @@ export function generate(progress = () => {}) {
     for (let k = -10; k <= 10; k++) box(S, A.x + k * 50, y + .2, A.z + A.wid / 2 + 3, M.EMIT, .5, .3, .5, 0, k % 2 ? [1, .9, .5] : [.4, .7, 1]);
     for (let k = -10; k <= 10; k++) box(S, A.x + k * 50, y + .2, A.z - A.wid / 2 - 3, M.EMIT, .5, .3, .5, 0, k % 2 ? [1, .9, .5] : [.4, .7, 1]);
     const ny = CITIES[2];
-    addBuilding(ny, A.x - 30, ap.z1 + 2, y, 26, 4, 10, [.82, .84, .86], STYLE.OFFICE, 'Terminal');
-    for (let h = 0; h < 3; h++) addBuilding(ny, ap.x0 + 20 + h * 54, ap.z1 + 2, y, 15, 5, 12, [.6, .62, .58], STYLE.PLAIN, 'Hangar');
+    // the terminal's entrance faces the town (landside); hangars open onto the apron
+    const term = addBuilding(ny, A.x - 30, ap.z1 + 2, y, 26, 4, 10, [.82, .84, .86], STYLE.OFFICE, 'Terminal');
+    term.door = { x: term.x + 39, z: term.z + 30, nx: 0, nz: 1 };
+    for (let h = 0; h < 3; h++) { const hg = addBuilding(ny, ap.x0 + 20 + h * 54, ap.z1 + 2, y, 15, 5, 12, [.6, .62, .58], STYLE.PLAIN, 'Hangar'); hg.door = { x: hg.x + 22.5, z: hg.z, nx: 0, nz: -1 }; }
     addBuilding(ny, ap.x1, ap.z1 + 4, y, 3, 11, 3, [.85, .85, .82], STYLE.STRIPE, null, M.FACADE, false);       // tower
     box(S, ap.x1 + 4.5, y + 34.5, ap.z1 + 8.5, M.GLASS, 8, 3, 8, 0, [.2, .3, .35]);
     box(S, ap.x1 + 4.5, y + 36.3, ap.z1 + 8.5, M.SOLID, 8.6, .6, 8.6, 0, [.8, .8, .8]);
