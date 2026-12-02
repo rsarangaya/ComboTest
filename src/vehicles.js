@@ -104,17 +104,23 @@ export class Car extends Vehicle {
     this.wheel += vf * dt / .35;
     this.effects(dt);
   }
+  touching() {
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), h = this.st.l * .32, r = Math.min(1.05, this.st.w / 2);
+    for (let s = -1; s <= 1; s++) {
+      const px = this.x + fx * h * s, pz = this.z + fz * h * s;
+      const b = hit(px - r, this.y + .4, pz - r, px + r, this.y + this.st.h + .6, pz + r);
+      if (b) return b;
+    }
+    return null;
+  }
   moveAxis(axis, d) {
     if (!d) return;
+    // turning beside a wall can swing the body into it; then any move is allowed, so it can never be trapped
+    const wasIn = !!this.touching();
     if (axis === 0) this.x += d; else this.z += d;
-    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), h = this.st.l * .32, r = Math.min(1.05, this.st.w / 2);
-    let b = null;
-    for (const s of [-1, 0, 1]) {
-      const px = this.x + fx * h * s, pz = this.z + fz * h * s;
-      b = hit(px - r, this.y + .4, pz - r, px + r, this.y + this.st.h + .6, pz + r);
-      if (b) break;
-    }
-    if (!b) return;
+    const b = this.touching();
+    if (!b || wasIn) return;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), h = this.st.l * .32;
     if (axis === 0) this.x -= d; else this.z -= d;
     const v = axis === 0 ? this.vx : this.vz, impact = Math.abs(v);
     if (this.st.body === 'moto' && impact > 8 && S.onBikeCrash) S.onBikeCrash(this, impact);
