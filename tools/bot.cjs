@@ -4,11 +4,11 @@ const fs = require('fs');
 
 const LOG = []; const LF = process.env.LOGF || 'botlog.txt'; fs.writeFileSync(LF, ''); const log = (...a) => { const s = a.join(' '); LOG.push(s); fs.appendFileSync(LF, s + '\n'); };
 (async () => {
-  const b = await chromium.launchPersistentContext((process.env.PROFILE || '/tmp/combo-profile'), { viewport: { width: 800, height: 450 }, args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader'] });
+  const b = await chromium.launchPersistentContext((process.env.PROFILE || '/tmp/combo-profile'), { viewport: { width: +(process.env.VW || 800), height: +(process.env.VH || 450) }, args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=swiftshader', '--use-webgpu-adapter=swiftshader'] });
   const p = b.pages()[0] || await b.newPage();
   const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
   await p.addInitScript(() => { const cfg = new WeakMap(); GPUCanvasContext.prototype.configure = function (c) { cfg.set(this, { ...c }); }; GPUCanvasContext.prototype.getCurrentTexture = function () { const c = cfg.get(this); if (!c.tex || c.tex.width !== this.canvas.width) c.tex = c.device.createTexture({ size: [this.canvas.width, this.canvas.height], format: c.format, usage: GPUTextureUsage.RENDER_ATTACHMENT }); return c.tex; }; });
-  await p.goto('http://localhost:8124/');
+  await p.goto('http://localhost:8124/' + (process.env.Q || ''));
   await p.waitForSelector('#menu .logo', { timeout: 60000 });
   if (process.env.SLOT) { await p.click('text=Load Game'); await p.waitForTimeout(300); await p.click('.slotbtn >> nth=' + (process.env.SLOT - 1)); } else await p.click('text=New Game');
   await p.waitForTimeout(800);

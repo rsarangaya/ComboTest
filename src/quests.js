@@ -154,7 +154,7 @@ function finishJob() {
   const bonus = Math.max(0, Math.round((j.left || 0) * .5));
   if (j.twist && j.kind === 'courier') {
     return say([j.twist.text], null, j.twist.opts.map(([t, mul, rep, after]) => [t, () => {
-      pay(Math.round(j.pay * mul + bonus), j.title); addRep(j.giver.city, rep);
+      pay(Math.round((j.pay + bonus) * mul), j.title); addRep(j.giver.city, rep);
       if (after) setTimeout(() => toast(after, 3.5), 900);
     }]));
   }
