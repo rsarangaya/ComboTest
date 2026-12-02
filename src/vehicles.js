@@ -1,7 +1,7 @@
 // Cars, boats and planes: arcade-honest physics and box models.
 // Local axes: +z forward, +y up, +x to the vehicle's left.
 import { M } from './world.js';
-import { S, SH, Frame, part, qYPR, qMul, qAxis, qNorm, qRot, clamp, rr, damp, groundAt, water, wrapA, toast } from './common.js';
+import { cityAt, onRoad, S, SH, Frame, part, qYPR, qMul, qAxis, qNorm, qRot, clamp, rr, damp, groundAt, water, wrapA, toast } from './common.js';
 import { drawPerson, POSE } from './life.js';
 import { hit, hitPoint, carve, explode, smoke, fire, splash, particle, supportBelow } from './city.js';
 
@@ -50,13 +50,22 @@ export const CAR_STYLES = {
   moto:   { body: 'moto', w: .8, h: .9, l: 2.1, max: 60, acc: 17, r: 1.3, wr: .33 },
   scooter:{ body: 'moto', w: .7, h: .8, l: 1.8, max: 26, acc: 8, r: 1.2, wr: .26, scooter: true },
 };
+// Per-style tyre and chassis numbers, derived from the body size so every vehicle gets some.
+const DRIVE = { hatch: 'f', sedan: 'f', wagon: 'f', taxi: 'f', van: 'f', ambulance: 'f', suv: 'a', coupe: 'r', muscle: 'r', sport: 'a', limo: 'r', police: 'r', pickup: 'r', truck: 'r', bus: 'r', double: 'r', coach: 'r' };
+const GRIP = { sport: 1.5, coupe: 1.25, police: 1.15, muscle: 1.08, sedan: 1.05, hatch: 1.05, taxi: 1.02, suv: 1.0, wagon: .98, limo: .95, pickup: .95, van: .9, ambulance: .9, truck: .85, bus: .82, double: .78, coach: .85 };
+export function carParams(st) {
+  const style = Object.keys(CAR_STYLES).find(k => CAR_STYLES[k] === st) || 'sedan';
+  const m = st.mass || st.w * st.l * (st.h + .8) * 95, L = st.l * .62, a = L * .46, b = L - a, tall = clamp((st.h - .7) / 3, 0, 1);
+  return { m, L, a, b, I: m * (a * a + b * b) * .95, hc: .5 + st.h * .35, mu: GRIP[style] || 1, drive: DRIVE[style] || 'f', bias: .62,
+    B: 10 - tall * 4.5, steerMax: st.body === 'bus' || st.body === 'truck' ? .42 : .55, steerV: 17 + tall * 6, assist: .65 };
+}
 export const isBus = c => c.kind === 'car' && c.st.body === 'bus';
 export const isBike = c => c.kind === 'car' && c.st.body === 'moto';
 export class Car extends Vehicle {
   constructor(x, z, yaw, style = 'sedan', color = [.7, .1, .1]) {
     super('car', x, groundAt(x, z), z, yaw);
     this.style = style; this.st = CAR_STYLES[style]; this.color = color; this.radius = this.st.r;
-    this.steer = 0; this.air = false; this.sink = 0; this.wheel = 0; this.horn = 0;
+    this.steer = 0; this.air = false; this.sink = 0; this.wheel = 0; this.horn = 0; this.w = 0; this.ax = 0; this.slip = 0;
   }
   // ctl: throttle -1..1, steer -1..1 (right +), brake (handbrake) bool
   step(dt, ctl) {
@@ -65,14 +74,20 @@ export class Car extends Vehicle {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), rx = -fz, rz = fx;
     let vf = this.vx * fx + this.vz * fz, vs = this.vx * rx + this.vz * rz;
     if (!this.air) {
-      if (ctl.throttle > 0) vf += (vf < -.5 ? 18 : st.acc * (1 - clamp(vf / st.max, 0, 1) ** 2)) * ctl.throttle * dt;
-      else if (ctl.throttle < 0) vf += (vf > .5 ? -18 : -6 * (vf > -12 ? 1 : 0)) * -ctl.throttle * dt;
-      else vf -= Math.sign(vf) * Math.min(Math.abs(vf), (1.2 + Math.abs(vf) * .04) * dt);
-      if (ctl.brake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 9 * dt);
-      this.steer += (ctl.steer * .6 / (1 + Math.abs(vf) / 16) - this.steer) * damp(8, dt);
-      this.yaw -= vf * Math.tan(this.steer) / (st.l * (st.body === 'moto' ? .75 : .62)) * dt;
-      vs *= Math.exp(-(ctl.brake ? 1.6 : 9 - (S.wet || 0) * 4) * dt);
-    }
+      if (st.body === 'moto') {
+        if (ctl.throttle > 0) vf += (vf < -.5 ? 18 : st.acc * (1 - clamp(vf / st.max, 0, 1) ** 2)) * ctl.throttle * dt;
+        else if (ctl.throttle < 0) vf += (vf > .5 ? -18 : -6 * (vf > -12 ? 1 : 0)) * -ctl.throttle * dt;
+        else vf -= Math.sign(vf) * Math.min(Math.abs(vf), (1.2 + Math.abs(vf) * .04) * dt);
+        if (ctl.brake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 9 * dt);
+        this.steer += (ctl.steer * .6 / (1 + Math.abs(vf) / 16) - this.steer) * damp(8, dt);
+        this.yaw -= vf * Math.tan(this.steer) / (st.l * (st.body === 'moto' ? .75 : .62)) * dt;
+        vs *= Math.exp(-(ctl.brake ? 1.6 : 9 - (S.wet || 0) * 4) * dt);
+      } else {
+        this.dyn(dt, ctl);
+        const gx = Math.sin(this.yaw), gz = Math.cos(this.yaw);
+        vf = this.vx * gx + this.vz * gz; vs = -this.vx * gz + this.vz * gx;
+      }
+    } else this.w *= Math.exp(-.3 * dt);
     const nfx = Math.sin(this.yaw), nfz = Math.cos(this.yaw);
     this.vx = nfx * vf + -nfz * vs; this.vz = nfz * vf + nfx * vs;
     // move one axis at a time against buildings
@@ -104,6 +119,74 @@ export class Car extends Vehicle {
     this.wheel += vf * dt / .35;
     this.effects(dt);
   }
+  // Tyre-force model (a bicycle model with weight transfer, a friction circle per axle and a saturating slip curve).
+  // Speed-sensitive steering plus a light counter-steer assist keep it controllable on a keyboard.
+  dyn(dt, ctl) {
+    const st = this.st, P = this.prm || (this.prm = carParams(st));
+    const n = Math.min(4, Math.ceil(dt / (1 / 90))), h = dt / n;
+    const driven = this.driver === 'player';
+    // surface grip: pavement 1, grass and dirt less, wet less again
+    const paved = cityAt(this.x, this.z, 5) || onRoad(this.x, this.z), wet = S.wet || 0;
+    const surf = paved ? 1 - .36 * wet : .66 - .12 * wet;
+    this.surf = surf;
+    for (let i = 0; i < n; i++) {
+      const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+      let vf = this.vx * fx + this.vz * fz, vl = this.vx * fz - this.vz * fx;     // forward and leftward body speeds
+      const av = Math.abs(vf), sg = vf < 0 ? -1 : 1;
+      // steering: input scaled by speed, then rate-limited; assist steers toward the direction of travel when sliding
+      const lim = P.steerMax / (1 + (av / P.steerV) ** 2);
+      let tgt = -ctl.steer * lim;
+      if (av > 4) tgt += clamp(Math.atan2(vl, av) * P.assist, -.3, .3) * Math.min(1, (av - 4) / 6) * sg;
+      tgt = clamp(tgt, -P.steerMax, P.steerMax);
+      const dl = -this.steer, rate = (Math.abs(tgt) > Math.abs(dl) && tgt * dl >= 0 ? 2.8 : 5) * h;
+      this.steer = -(dl + clamp(tgt - dl, -rate, rate));
+      const d = -this.steer;                                                        // front wheel angle, left +
+      // loads
+      const ax = this.ax || 0, fzF = clamp(P.m * 9.81 * P.b / P.L - P.m * ax * P.hc / P.L, P.m * 1.5, P.m * 8.3), fzR = P.m * 9.81 - fzF;
+      // longitudinal demand
+      let Fd = 0, Fb = 0;
+      const thr = ctl.throttle;
+      if (thr > 0 && vf > -.5) Fd = P.m * st.acc * (1 - clamp(vf / st.max, 0, 1) ** 2) * thr;
+      else if (thr > 0) Fb = P.m * 12 * thr;                                       // pressing forward while rolling back
+      else if (thr < 0 && vf > .5) Fb = P.m * 11 * -thr;
+      else if (thr < 0) Fd = -P.m * 5.5 * (vf > -12 ? 1 : 0) * -thr;
+      else Fd = -sg * Math.min(P.m * (1.2 + av * .04), P.m * av / h * .5);        // engine braking and rolling resistance
+      let FxF = 0, FxR = 0;
+      const hb = ctl.brake ? 1 : 0, hand = hb && driven && av > 5;
+      const dF = P.drive === 'f' ? 1 : P.drive === 'r' ? 0 : .4;
+      FxF = Fd * dF; FxR = Fd * (1 - dF);
+      if (Fb) { FxF -= sg * Fb * P.bias; FxR -= sg * Fb * (1 - P.bias); }
+      if (hb) FxR -= sg * P.m * (hand ? 4.4 : 9);
+      const mu = P.mu * surf, maxF = mu * fzF, maxR = mu * fzR;
+      FxF = clamp(FxF, -maxF * .98, maxF * .98); FxR = clamp(FxR, -maxR * .98, maxR * .98);
+      // slip angles and lateral forces, reduced by what the tyre is already spending on driving and braking
+      const vr = Math.max(av, 2.2);
+      const aF = Math.atan2(vl + P.a * this.w, vr) - sg * d, aR = Math.atan2(vl - P.b * this.w, vr);
+      const lat = (al, B) => Math.sin(1.45 * Math.atan(B * al));
+      const FyF = -Math.sqrt(Math.max(0, maxF * maxF - FxF * FxF)) * lat(aF, P.B), FyR = -Math.sqrt(Math.max(0, maxR * maxR - FxR * FxR)) * lat(aR, P.B * 1.08);
+      this.slip = Math.abs(aR) * clamp(av / 8, 0, 1);
+      // equations of motion in the body frame
+      const Fx = FxF * Math.cos(d) + FxR - FyF * Math.sin(d), Fy = FyF * Math.cos(d) + FyR + FxF * Math.sin(d);
+      const N = P.a * (FyF * Math.cos(d) + FxF * Math.sin(d)) - P.b * FyR - this.w * P.I * .35 * Math.min(1, av / 15);
+      const axn = Fx / P.m; this.ax += (axn - this.ax) * damp(9, h);
+      let nvf = vf + (axn + vl * this.w) * h, nvl = vl + (Fy / P.m - vf * this.w) * h;
+      if (Fd === 0 || Fb || hb) { if (nvf * vf < 0 || Math.abs(nvf) < .05) nvf = 0; }      // brakes hold, they never reverse the car
+      this.w += N / P.I * h;
+      // near walking pace the tyres can't define a slip angle: blend toward rolling without slipping
+      const k = clamp((av - 1.5) / 5, 0, 1);
+      if (k < 1) {
+        const wk = nvf * Math.tan(d) / P.L;
+        this.w += (wk - this.w) * (1 - k) * damp(10, h); nvl *= Math.exp(-(1 - k) * 12 * h);
+      }
+      this.w = clamp(this.w, -3.2, 3.2);
+      this.yaw += this.w * h;
+      const gx = Math.sin(this.yaw), gz = Math.cos(this.yaw);
+      this.vx = gx * nvf + gz * nvl; this.vz = gz * nvf - gx * nvl;
+    }
+    // tyre smoke and the odd chirp when the rear lets go
+    if (this.slip > .2 && this.speed > 5 && Math.random() < .5) { const bx = this.x - Math.sin(this.yaw) * this.st.l * .4, bz = this.z - Math.cos(this.yaw) * this.st.l * .4; smoke(bx + rr(-.6, .6), this.y + .25, bz + rr(-.6, .6), rr(.4, .8), .4); }
+    if (driven && S.sound && S.sound.skid) S.sound.skid(clamp((this.slip - .15) * 4, 0, 1));
+  }
   touching() {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), h = this.st.l * .32, r = Math.min(1.05, this.st.w / 2);
     for (let s = -1; s <= 1; s++) {
@@ -132,6 +215,7 @@ export class Car extends Vehicle {
       if (S.sound && this.driver === 'player') S.sound.crunch(impact);
     }
     if (axis === 0) this.vx *= -.25; else this.vz *= -.25;
+    this.w *= .5;
   }
   draw(buf, sh, dist) {
     const st = this.st, c = this.wrecked ? WRECK : this.color, wr = st.wr || .35;

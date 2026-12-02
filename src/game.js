@@ -549,7 +549,7 @@ function updateHud(stats) {
       html = `<div class="v">${(v.airspeed * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">ALT ${v.y.toFixed(0)} m · AGL ${agl.toFixed(0)} m</div><div class="row">THR ${(v.throttle * 100).toFixed(0)}% · ${v.sp.name}</div>` + (v.stall ? '<div class="warn">STALL</div>' : '') + (v.onGround ? '<div class="row">on the ground</div>' : '');
     } else {
       const sp = v.kind === 'car' ? (v.vx * Math.sin(v.yaw) + v.vz * Math.cos(v.yaw)) : v.v;
-      html = `<div class="v">${Math.abs(sp * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">${v.kind === 'car' ? v.style : v.type}${v.hp < 60 ? ` · <span class="warn">damage ${(100 - v.hp).toFixed(0)}%</span>` : ''}</div>`;
+      html = `<div class="v">${Math.abs(sp * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">${v.kind === 'car' ? v.style + (v.st.body === 'moto' ? '' : ' · gear ' + (Math.abs(sp) < .5 ? 'N' : sp < -.5 ? 'R' : Math.min(6, 1 + (sp / v.st.max * 6.2 | 0)))) : v.type}${v.hp < 60 ? ` · <span class="warn">damage ${(100 - v.hp).toFixed(0)}%</span>` : ''}</div>`;
     }
     setText(hud.gauge, html);
   }
