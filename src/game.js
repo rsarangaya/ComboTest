@@ -6,7 +6,7 @@ import { restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, i
 import { Car, Boat, Plane } from './vehicles.js';
 import { initLife, updateLife, drawLife, drawPerson, POSE, ejectDriver, alarm, lifeStats, throwRider } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
-import { initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
+import { route, updateRoute, initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
 import { initMenu, title, pauseMenu, hideMenu, menuOpen, bind, settings, keyOf, readSlot } from './menu.js';
 import { Q } from './quests.js';
 import { env, updateEnv, drawRain, LABEL, clockText, skipHours, KINDS } from './env.js';
@@ -528,6 +528,12 @@ function drawMinimap() {
     c.fillRect(x - 2, y - 2, 4, 4);
   }
   c.restore();
+  if (route) {               // GPS line along the roads
+    const a = cam.yaw + Math.PI, ca = Math.cos(a), sa = Math.sin(a), hx = S.vehicle ? S.vehicle.x : P.x, hz = S.vehicle ? S.vehicle.z : P.z;
+    c.save(); c.beginPath(); c.arc(90, 90, 88, 0, 6.283); c.clip(); c.beginPath();
+    for (let i = 0; i < route.length; i += 2) { const x = (route[i] - hx) * scale, y = (route[i + 1] - hz) * scale; const rx = 90 + x * ca - y * sa, ry = 90 + x * sa + y * ca; i ? c.lineTo(rx, ry) : c.moveTo(rx, ry); }
+    c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.5)'; c.stroke(); c.lineWidth = 2.2; c.strokeStyle = '#4fc3ff'; c.stroke(); c.restore();
+  }
   const qt = questTarget();
   if (qt) {
     let x = (qt.x - P.x) * scale, y = (qt.z - P.z) * scale; const l = Math.hypot(x, y); if (l > 80) { x *= 80 / l; y *= 80 / l; }
@@ -552,6 +558,7 @@ function drawBigMap() {
     c.fillStyle = v.kind === 'plane' ? '#ffe27a' : v.type === 'ferry' ? '#7fd3ff' : '#e8f4ff';
     c.beginPath(); c.arc(m(v.x), m(v.z), v.type === 'cargo' ? 6 : 4, 0, 6.283); c.fill();
   }
+  if (route) { c.beginPath(); for (let i = 0; i < route.length; i += 2) i ? c.lineTo(m(route[i]), m(route[i + 1])) : c.moveTo(m(route[i]), m(route[i + 1])); c.lineWidth = 4; c.strokeStyle = '#4fc3ff'; c.stroke(); }
   const qt = questTarget(); if (qt) { c.fillStyle = qt.red ? '#ff4a3a' : '#ffcf3b'; c.strokeStyle = '#000'; c.lineWidth = 2; c.beginPath(); c.moveTo(m(qt.x), m(qt.z) - 12); c.lineTo(m(qt.x) + 8, m(qt.z)); c.lineTo(m(qt.x), m(qt.z) + 12); c.lineTo(m(qt.x) - 8, m(qt.z)); c.closePath(); c.fill(); c.stroke(); }
   c.fillStyle = '#ff5722'; c.beginPath(); c.arc(m(S.vehicle ? S.vehicle.x : S.mode === 'inside' ? outside.x : P.x), m(S.vehicle ? S.vehicle.z : S.mode === 'inside' ? outside.z : P.z), 8, 0, 6.283); c.fill();
   c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
@@ -637,7 +644,7 @@ function frame(now) {
 
   // ── control ──
   const v = S.vehicle;
-  if (running) stepQuests(dt);
+  if (running) { stepQuests(dt); updateRoute(dt); }
   if (!running) {}
   else if (dialogOpen()) { if (v) v.step(dt, v.kind === 'plane' ? planeCtl : IDLEC); }
   else if (S.mode === 'inside') {
@@ -797,5 +804,5 @@ const lp = params.get('load');
 if (lp && readSlot(+lp)) { applySave(readSlot(+lp)); start(); }
 else if (params.has('play') || params.has('autostart')) start();
 else title();
-window.__combo = { snapshot, applySave, S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
+window.__combo = { route: () => route, snapshot, applySave, S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
 requestAnimationFrame(frame);

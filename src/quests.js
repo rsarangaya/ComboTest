@@ -24,7 +24,10 @@ function nearestBuilding(city, type, from = here()) {
 }
 function nearestVehicle(kind, parkedOnly) {
   let best = null, bd = 1e18; const h = here();
-  for (const v of S.vehicles) if (v.kind === kind && !v.wrecked && !v.gone && (!parkedOnly || v.onGround !== false) && v.ai?.kind !== 'circle') { const d = (v.x - h.x) ** 2 + (v.z - h.z) ** 2; if (d < bd) { bd = d; best = v; } }
+  // something standing still is far easier to walk up to than a car in traffic
+  for (const v of S.vehicles) if (v.kind === kind && !v.wrecked && !v.gone && !v.sink && (!parkedOnly || v.onGround !== false) && v.ai?.kind !== 'circle') {
+    const moving = kind === 'car' && v.driver === 'ai';
+    const d = ((v.x - h.x) ** 2 + (v.z - h.z) ** 2) * (moving ? 9 : 1); if (d < bd) { bd = d; best = v; } }
   return best ? { x: best.x, z: best.z, label: kind === 'plane' ? best.sp.name : 'Car' } : null;
 }
 const cityT = i => { const c = W().cities[i]; return { x: c.cx, z: c.cz, label: c.name }; };
@@ -38,7 +41,7 @@ const MAIN = [
   { title: 'Borrow a Car', goal: 'Get behind the wheel of any car.', hint: 'Stand by a car and press F. You can take one out of traffic too.',
     target: () => nearestVehicle('car'), done: () => S.mode === 'car', reward: 0 },
   { title: 'Highway North', goal: 'Drive up the highway to Northfield.', hint: 'W and S drive, A and D steer, Space is the handbrake.',
-    target: () => cityT(2), done: () => inCity(2), reward: 100 },
+    target: () => (S.mode === 'foot' && Math.hypot(here().x - W().cities[2].cx, here().z - W().cities[2].cz) > 500 ? { ...nearestVehicle('car'), label: 'Get a car' } : cityT(2)), done: () => inCity(2), reward: 100 },
   { title: 'The Interview', goal: 'Go to the airport terminal for your interview.', hint: 'The terminal is on the apron north of Northfield.',
     target: () => doorT(nearestBuilding(-1, 'Terminal'), 'Airport terminal'), done: () => S.inside?.type === 'Terminal', reward: 150,
     after: ['Recruiter: "A courier pilot? The job is yours, if you can actually fly."', 'Recruiter: "The planes are parked on the apron. Take one up."'] },
@@ -182,6 +185,43 @@ export const questLine = () => {
   if (m) return { title: m.title, goal: m.goal, left: 0 };
   return { title: 'Free roam', goal: 'People with a ! over their heads have work.', left: 0 };
 };
+
+// ───────────────────────── GPS: the road route to the target ─────────────────────────
+let adj = null, NODES = null, routeT = 0, routeFor = null;
+export let route = null;                       // [x0, z0, x1, z1, …] from you to the target, along roads
+function nearestNode(x, z, max = 160) {
+  let best = -1, bd = max * max;
+  for (let i = 0; i < NODES.length / 3; i++) { const d = (NODES[i * 3] - x) ** 2 + (NODES[i * 3 + 2] - z) ** 2; if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+function astar(a, b) {
+  const n = NODES.length / 3, g = new Float32Array(n).fill(1e18), from = new Int32Array(n).fill(-1), open = [a], done = new Uint8Array(n);
+  const hx = NODES[b * 3], hz = NODES[b * 3 + 2], h = i => Math.hypot(NODES[i * 3] - hx, NODES[i * 3 + 2] - hz);
+  g[a] = 0;
+  while (open.length) {
+    let bi = 0; for (let k = 1; k < open.length; k++) if (g[open[k]] + h(open[k]) < g[open[bi]] + h(open[bi])) bi = k;
+    const u = open.splice(bi, 1)[0]; if (u === b) break; if (done[u]) continue; done[u] = 1;
+    for (const v of adj[u]) { const c = g[u] + Math.hypot(NODES[u * 3] - NODES[v * 3], NODES[u * 3 + 2] - NODES[v * 3 + 2]); if (c < g[v]) { g[v] = c; from[v] = u; open.push(v); } }
+  }
+  if (from[b] < 0 && a !== b) return null;
+  const path = []; for (let i = b; i >= 0; i = i === a ? -1 : from[i]) path.push(i);
+  return path.reverse();
+}
+export function updateRoute(dt) {
+  routeT -= dt;
+  const t = questTarget(), h = here();
+  if (!t || S.mode === 'inside' || S.mode === 'plane' || S.mode === 'boat' || S.mode === 'swim') { route = null; return; }
+  if (routeT > 0 && routeFor && Math.hypot(routeFor[0] - t.x, routeFor[1] - t.z) < 20) {
+    if (route) { route[0] = h.x; route[1] = h.z; } return;
+  }
+  routeT = 1.5; routeFor = [t.x, t.z];
+  if (!adj) { NODES = W().roadNodes; adj = Array.from({ length: NODES.length / 3 }, () => []); const E = W().roadEdges; for (let e = 0; e < E.length; e += 2) { adj[E[e]].push(E[e + 1]); adj[E[e + 1]].push(E[e]); } }
+  if (Math.hypot(t.x - h.x, t.z - h.z) < 60) { route = null; return; }
+  const a = nearestNode(h.x, h.z), b = nearestNode(t.x, t.z, 400);
+  const path = a >= 0 && b >= 0 ? astar(a, b) : null;
+  if (!path) { route = null; return; }
+  route = [h.x, h.z]; for (const i of path) route.push(NODES[i * 3], NODES[i * 3 + 2]); route.push(t.x, t.z);
+}
 
 // ───────────────────────── people with work ─────────────────────────
 export function giverNear(x, z, r = 2.6) {
