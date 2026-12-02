@@ -16,9 +16,9 @@ class Vehicle {
     this.driver = null; this.burn = 0; qYPR(this.q, yaw, 0, 0);
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
-  hurt(n) {
+  hurt(n, why = 'blast') {
     if (this.wrecked) return;
-    this.hp -= n;
+    this.hp -= n; this.lastHurt = why;
     if (this.hp <= 0) { this.wrecked = true; this.burn = 12; explode(this.x, this.y + 1.2, this.z, this.kind === 'plane' ? 8 : 4.5, this); }
   }
   effects(dt) {
@@ -82,7 +82,7 @@ export class Car extends Vehicle {
     const wl = water(this.x, this.z);
     if (this.y > g + .25) { this.air = true; this.vy -= 24 * dt; this.y += this.vy * dt; }
     if (this.y <= g + .25) {
-      if (this.air && this.vy < -14) this.hurt(-this.vy * 1.5);
+      if (this.air && this.vy < -14) this.hurt(-this.vy * 1.5, 'landing ' + (-this.vy).toFixed(0) + ' m/s');
       if (g - this.y > 1.2) { this.vx *= -.3; this.vz *= -.3; }       // a kerb too high to climb
       else { this.y = g; this.vy = 0; this.air = false; }
     }
@@ -127,7 +127,7 @@ export class Car extends Vehicle {
     if (impact > 13) {
       const s = Math.sign(v);
       carve(this.x + (axis === 0 ? s * (h + 1.6) : 0), this.y + 1, this.z + (axis === 2 ? s * (h + 1.6) : 0), clamp(impact * .1, 1.5, 4), 10);
-      this.hurt(impact * .9);
+      this.hurt(impact * .9, 'crash ' + impact.toFixed(0) + ' m/s');
       S.shake = Math.max(S.shake, impact / 40);
       if (S.sound && this.driver === 'player') S.sound.crunch(impact);
     }
@@ -279,7 +279,7 @@ export class Boat extends Vehicle {
     const bump = ground > -bt.draft - .3 || hitPoint(bowX, .8, bowZ, .5);
     if (bump) {
       const imp = Math.abs(this.v);
-      if (imp > 8) { this.hurt(imp * 1.2); S.shake = Math.max(S.shake, imp / 30); splash(bowX, bowZ, 10, 4); }
+      if (imp > 8) { this.hurt(imp * 1.2, 'hull ' + imp.toFixed(0)); S.shake = Math.max(S.shake, imp / 30); splash(bowX, bowZ, 10, 4); }
       this.v *= -.3; this.vx *= -.3; this.vz *= -.3;
     } else { this.x = nx; this.z = nz; }
     // ride the waves

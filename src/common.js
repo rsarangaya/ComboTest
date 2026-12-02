@@ -122,7 +122,7 @@ export function groundAt(x, z, yRef = 1e9) {
   const A = w.airport;
   if (Math.abs(z - A.z) < A.wid / 2 && Math.abs(x - A.x) < A.len / 2) return A.y + .1;
   const ap = A.apron;
-  if (x > ap.x0 && x < ap.x1 && z > ap.z0 && z < ap.z1) return A.y + .05;
+  if (x > ap.x0 && x < ap.x1 && z > ap.z0 && z < ap.z1 + 42) return A.y + .05;
   if (z > A.z && z < ap.z0 && (Math.abs(x - (A.x - 80)) < 10 || Math.abs(x - (A.x + 180)) < 10)) return A.y + .05;
   let h = terrainAt(x, z);
   const r = roadAt(x, z); if (r > h - 1) h = Math.max(h, r);

@@ -93,7 +93,7 @@ export function generate(progress = () => {}) {
   AIRPORT.y = CITIES[2].y;
   // flat zones: [x0, z0, x1, z1, surfaceY, blend]
   const zones = CITIES.map(c => [c.x0 - 6, c.z0 - 6, c.x1 + 6, c.z1 + 6, c.y, 70]);
-  zones.push([AIRPORT.x - AIRPORT.len / 2 - 40, AIRPORT.z - 60, AIRPORT.x + AIRPORT.len / 2 + 40, AIRPORT.apron.z1 + 10, AIRPORT.y, 90]);
+  zones.push([AIRPORT.x - AIRPORT.len / 2 - 40, AIRPORT.z - 60, AIRPORT.x + AIRPORT.len / 2 + 40, AIRPORT.apron.z1 + 42, AIRPORT.y, 90]);   // includes the terminal and hangars
 
   // ── highways: Catmull-Rom through the city exits and a wobble in the middle ──
   const highways = [];
@@ -355,6 +355,7 @@ export function generate(progress = () => {}) {
     box(S, A.x, y - .4, A.z, M.RUNWAY, A.len, 1, A.wid, Math.PI / 2, [.2, .2, .22]);
     const ap = A.apron;
     box(S, (ap.x0 + ap.x1) / 2, y - .45, (ap.z0 + ap.z1) / 2, M.TILE, ap.x1 - ap.x0, 1, ap.z1 - ap.z0, 0, [.42, .42, .44]);
+    box(S, (ap.x0 + ap.x1) / 2, y - .45, ap.z1 + 21, M.TILE, ap.x1 - ap.x0, 1, 42, 0, [.6, .6, .58]);      // landside paving under the terminal and hangars
     box(S, A.x - 80, y - .45, (A.z + ap.z0) / 2, M.SOLID, 20, 1, ap.z0 - A.z, 0, [.3, .3, .32]);          // taxiway
     box(S, A.x + 180, y - .45, (A.z + ap.z0) / 2, M.SOLID, 20, 1, ap.z0 - A.z, 0, [.3, .3, .32]);
     for (let k = -10; k <= 10; k++) box(S, A.x + k * 50, y + .2, A.z + A.wid / 2 + 3, M.EMIT, .5, .3, .5, 0, k % 2 ? [1, .9, .5] : [.4, .7, 1]);
