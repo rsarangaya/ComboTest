@@ -46,12 +46,21 @@
   #gauge .row { font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; } #gauge .warn { color: var(--bad); font-weight: 800; }
   #mini { position: absolute; left: 16px; bottom: 16px; width: 180px; height: 180px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,.25), 0 4px 18px rgba(0,0,0,.5); }
   #bigmap { position: fixed; inset: 0; margin: auto; width: min(86vh, 92vw); height: min(86vh, 92vw); border-radius: 12px; z-index: 6; box-shadow: 0 10px 40px #000; }
-  #menu { background: rgba(8, 11, 16, .82); }
-  #menu .card { background: #141b24; border: 1px solid #2b3747; border-radius: 14px; padding: 22px 26px; width: min(640px, 92vw); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
-  #menu h2 { margin: 0; } #menu .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  #keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 18px; font-size: 13px; color: var(--dim); }
-  #keys b { color: var(--ink); display: block; margin-bottom: 2px; } kbd { font: 11px ui-monospace, monospace; background: #26303d; border: 1px solid #3a4658; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--ink); }
-  #info { font: 12px ui-monospace, monospace; color: var(--dim); }
+  #menu { background: rgba(8, 11, 16, .82); z-index: 9; }
+  kbd { font: 11px ui-monospace, monospace; background: #26303d; border: 1px solid #3a4658; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--ink); }
+  #menu .card { background: #141b24; border: 1px solid #2b3747; border-radius: 14px; padding: 22px 26px; width: min(640px, 92vw); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+  #menu.see { background: linear-gradient(90deg, rgba(8,11,16,.85), rgba(8,11,16,.25) 70%); justify-content: center; align-items: flex-start; padding-left: max(16px, 7vw); }
+  #menu.see .card { background: transparent; border: 0; width: min(420px, 92vw); text-align: left; }
+  #menu h2, #menu h3 { margin: 0; } #menu .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  #menu .col { display: flex; flex-direction: column; gap: 9px; align-items: stretch; max-width: 300px; }
+  #menu .logo { margin: 0; font-size: clamp(38px, 7vw, 64px); font-weight: 800; letter-spacing: .03em; text-shadow: 0 3px 18px rgba(0,0,0,.6); } #menu .logo span { color: var(--accent); }
+  #menu .sub { margin: -4px 0 8px; color: #d9d4c8; text-shadow: 0 1px 4px #000; } #menu .note { color: var(--good); margin: 0; }
+  #menu .foot { font: 12px ui-monospace, monospace; color: var(--dim); margin: 6px 0 0; } #menu .hint { font-size: 13px; color: var(--dim); margin: 0; }
+  .slotrow { display: flex; gap: 8px; align-items: stretch; } .slotbtn { flex: 1; text-align: left; } .slotbtn.off { opacity: .55; cursor: default; }
+  .slot b { display: block; } .slot span { font-size: 12.5px; color: var(--dim); } button.small { padding: 6px 12px; font-size: 13px; }
+  .binds { display: grid; gap: 4px; max-height: 40vh; overflow: auto; padding-right: 4px; }
+  .bind { display: grid; grid-template-columns: 1fr 96px 96px; gap: 6px; align-items: center; font-size: 13.5px; } .bind .key { padding: 5px 8px; font: 12px ui-monospace, monospace; }
+  #menu input[type=range] { width: 200px; accent-color: var(--accent); }
   @media (max-width: 900px) { #where small { display: none; } #qbox { top: 58px !important; max-width: 56vw !important; } }
   @media (max-width: 600px) { #mini { width: 120px; height: 120px; } #gauge { min-width: 110px; } #gauge .v { font-size: 22px; } #perf { font-size: 10px; } }
 </style>
@@ -75,25 +84,10 @@
   <p>Three cities across two islands, linked by road, ferry and sky. Every building can be entered, and every building can come down.</p>
   <div id="bar"><i></i></div>
   <div id="loadLabel">Starting…</div>
-  <button id="play" class="big hidden">Click to play</button>
   <div id="err"></div>
 </div>
 
-<div id="menu" class="ov hidden">
-  <div class="card">
-    <h2>Paused</h2>
-    <div class="row"><button id="resume" class="big">Resume</button></div>
-    <div class="row">Quality: <button data-q="0">Low</button><button data-q="1">Medium</button><button data-q="2">High</button></div>
-    <div id="keys">
-      <div><b>On foot</b><kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>Space</kbd> jump/climb<br><kbd>Mouse</kbd> look · <kbd>Click</kbd> fire rocket<br><kbd>E</kbd> enter/leave building · <kbd>F</kbd> get in/out</div>
-      <div><b>Car</b><kbd>W</kbd>/<kbd>S</kbd> drive/brake · <kbd>A</kbd>/<kbd>D</kbd> steer<br><kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>F</kbd> get out</div>
-      <div><b>Boat</b><kbd>W</kbd>/<kbd>S</kbd> throttle/reverse · <kbd>A</kbd>/<kbd>D</kbd> steer<br><kbd>F</kbd> get out (onto the deck or a pier)</div>
-      <div><b>Plane</b><kbd>Shift</kbd>/<kbd>Ctrl</kbd> throttle · <kbd>W</kbd>/<kbd>S</kbd> nose down/up<br><kbd>A</kbd>/<kbd>D</kbd> roll · <kbd>Q</kbd>/<kbd>E</kbd> rudder · <kbd>Space</kbd> brakes<br><kbd>Click</kbd> rockets · <kbd>V</kbd> cockpit · <kbd>F</kbd> exit / bail out</div>
-      <div><b>Anywhere</b><kbd>M</kbd> map · <kbd>J</kbd> jobs &amp; quests · <kbd>T</kbd> skip an hour · <kbd>P</kbd> performance stats · <kbd>Esc</kbd> pause</div>
-    </div>
-    <div id="info"></div>
-  </div>
-</div>
+<div id="menu" class="ov hidden"></div>
 
 <script>
   // if anything breaks while loading, say so instead of showing a black screen

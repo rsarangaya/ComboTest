@@ -4,6 +4,7 @@
 import { M, V } from './world.js';
 import { S, SH, Frame, part, qYaw, clamp, rr, pick, wrapA, cityAt, groundAt, toast } from './common.js';
 import { drawPerson, randomLook, POSE } from './life.js';
+import { bind, keyOf } from './menu.js';
 
 const FIRST = ['Nora', 'Sam', 'Priya', 'Luca', 'Hana', 'Omar', 'Elena', 'Ben', 'Maria', 'Tom', 'Jordan', 'Alex', 'Ines', 'Kofi', 'Mei', 'Rafa'];
 const LAST = ['Walker', 'Reyes', 'Okafor', 'Novak', 'Ferris', 'Park', 'Moreau', 'Dalton', 'Singh', 'Brandt', 'Hughes', 'Lindqvist'];
@@ -238,9 +239,9 @@ function buildUi() {
   addEventListener('keydown', e => {
     if (Q.dialog) {
       const opts = Q.dialog.opts, n = +e.key;
-      if (Q.dialog.page < Q.dialog.lines.length - 1) { if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyE' || n === 1) { Q.dialog.page++; render(); } }
+      if (Q.dialog.page < Q.dialog.lines.length - 1) { if (e.code === 'Space' || e.code === 'Enter' || bind.interact.includes(e.code) || n === 1) { Q.dialog.page++; render(); } }
       else if (opts && n >= 1 && n <= opts.length) { const f = opts[n - 1][1]; closeDialog(); f(); }
-      else if (!opts && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyE' || n === 1)) closeDialog();
+      else if (!opts && (e.code === 'Space' || e.code === 'Enter' || bind.interact.includes(e.code) || n === 1)) closeDialog();
       e.stopImmediatePropagation(); e.preventDefault();
     }
   }, true);
@@ -251,7 +252,7 @@ function render() {
   const d = Q.dialog; if (!d) return;
   const last = d.page >= d.lines.length - 1;
   ui.dlg.style.display = 'block';
-  ui.dlg.innerHTML = `<p>${d.lines[d.page]}</p><div class="o">${last && d.opts ? d.opts.map((o, i) => `<span><kbd>${i + 1}</kbd>${o[0]}</span>`).join('') : '<span><kbd>E</kbd>Continue</span>'}</div>`;
+  ui.dlg.innerHTML = `<p>${d.lines[d.page]}</p><div class="o">${last && d.opts ? d.opts.map((o, i) => `<span><kbd>${i + 1}</kbd>${o[0]}</span>`).join('') : `<span><kbd>${keyOf('interact')}</kbd>Continue</span>`}</div>`;
 }
 function announce() {
   const m = MAIN[Q.main];
@@ -281,7 +282,7 @@ export function questHud(camYaw) {
     ui.arr.style.transform = `rotate(${-rel}rad)`; ui.arr.style.visibility = 'visible';
     const txt = (d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m') + ' · ' + t.label;
     if (ui.d._v !== txt) { ui.d._v = txt; ui.d.textContent = txt; }
-  } else { ui.arr.style.visibility = 'hidden'; const txt = S.mode === 'inside' && t ? 'Leave the building (E at the door)' : ''; if (ui.d._v !== txt) { ui.d._v = txt; ui.d.textContent = txt; } }
+  } else { ui.arr.style.visibility = 'hidden'; const txt = S.mode === 'inside' && t ? `Leave the building (${keyOf('interact')} at the door)` : ''; if (ui.d._v !== txt) { ui.d._v = txt; ui.d.textContent = txt; } }
   const tm = line.left ? `${Math.floor(line.left / 60)}:${String(Math.floor(line.left % 60)).padStart(2, '0')}` : '';
   if (ui.tm._v !== tm) { ui.tm._v = tm; ui.tm.textContent = tm; }
   const mt = '$' + Q.money;

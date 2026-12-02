@@ -19,9 +19,13 @@ node serve.mjs
 
 Then open http://localhost:8124. Any static server works, because ES modules and the world worker need `http://`, not `file://`.
 
+## Menus and saves
+
+The title screen (over a fly-by of Port Calder) has Continue, New Game, Load Game, Options and Quit Game. Esc pauses, with Save Game, Load Game, Options and Quit to Title. There are three save slots; each keeps your position, story progress, money, standing in each city, the clock and weather, and every damaged building. Saves are small (a few hundred bytes) and stay in this browser's local storage. Options has quality, mouse sensitivity and full key rebinding (two keys per action).
+
 ## Controls
 
-Press Esc in game for the full list. On foot: WASD, Shift to run, Space to jump, click to fire a rocket, E for doors and people, F for vehicles, M for the map, J for the journal, T to skip an hour, P for performance stats.
+Rebind everything under Options. On foot: WASD, Shift to run, Space to jump, click to fire a rocket, E for doors and people, F for vehicles, M for the map, J for the journal, T to skip an hour, P for performance stats.
 
 ## Layout
 

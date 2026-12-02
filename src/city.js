@@ -105,6 +105,8 @@ export function carve(x, y, z, r, push = 14) {
   }
   return removed;
 }
+// loading a save: put a damaged building back the way it was
+export function restoreVox(b, vox) { if (!b.vox) voxelise(b); b.vox = vox; b.repHit = true; markDirty(b); }
 function voxelise(b) {
   b.vox = new Uint8Array(b.nx * b.ny * b.nz).fill(1);
   damaged.push(b);

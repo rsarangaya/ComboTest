@@ -2,11 +2,13 @@
 import { createGfx, UBO_FLOATS } from './gfx.js';
 import { HALF, N, GRID, M } from './world.js';
 import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp, lerp, rr, wrapA, damp, initGround, groundAt, water, cityAt, toast, terrainAt } from './common.js';
-import { initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
+import { restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
 import { initLife, updateLife, drawLife, drawPerson, POSE, ejectDriver, alarm, lifeStats, throwRider } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
-import { initQuests, stepQuests, drawQuests, questHud, questTarget, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
+import { initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
+import { initMenu, title, pauseMenu, hideMenu, menuOpen, bind, settings, keyOf, readSlot } from './menu.js';
+import { Q } from './quests.js';
 import { env, updateEnv, drawRain, LABEL, clockText, skipHours, KINDS } from './env.js';
 
 const $ = id => document.getElementById(id);
@@ -71,9 +73,10 @@ addEventListener('blur', () => keys.clear());
 addEventListener('mousemove', e => { if (locked()) { mdx += e.movementX; mdy += e.movementY; } });
 canvas.addEventListener('mousedown', e => { initAudio(); if (!locked()) { if (running) lockPointer(); return; } if (e.button === 0) { mouseDown = true; mouseClicked = true; } });
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; });
-document.addEventListener('pointerlockchange', () => { if (!locked() && running && !mapOpen) pause(true); });
-const k = c => keys.has(c) ? 1 : 0;
-const tap = c => pressed.has(c);
+document.addEventListener('pointerlockchange', () => { if (!locked() && running && !mapOpen && !paused) pause(true); });
+addEventListener('keydown', e => { if (e.code === 'Escape' && running && !paused && !mapOpen) pause(true); });
+const k = id => bind[id].some(c => keys.has(c)) ? 1 : 0;      // a bound action held
+const tap = id => bind[id].some(c => pressed.has(c));          // a bound action pressed this frame
 
 // ───────────────────────── audio (all synthesised) ─────────────────────────
 let AC = null, engine = null, wind = null, noiseBuf = null;
@@ -212,8 +215,8 @@ const deckHit = { h: 0, v: null };
 const R = .32;
 function blocked(x, y, z) { return hit(x - R, y + .25, z - R, x + R, y + 1.75, z + R); }
 function stepFoot(dt) {
-  const fwd = k('KeyW') - k('KeyS'), side = k('KeyD') - k('KeyA');
-  const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const fwd = k('forward') - k('back'), side = k('right') - k('left');
+  const run = !!k('run');
   const swim = S.mode === 'swim';
   const sp = swim ? (run ? 4 : 2.6) : P.chute ? 5 : run ? 8.5 : 4.2;
   const cy = cam.yaw, fx = Math.sin(cy), fz = Math.cos(cy), rx = -fz, rz = fx;
@@ -244,7 +247,7 @@ function stepFoot(dt) {
     P.ph += dt * (ml ? 4 : 1.5); P.pose = POSE.SWIM;
     const g = groundAt(P.x, P.z, P.y + 1);
     if (g > wl - 1.25) { S.mode = 'foot'; P.y = Math.max(P.y, g); }
-    if (tap('Space')) {           // climb out onto a pier or a deck
+    if (tap('jump')) {           // climb out onto a pier or a deck
       for (const r of [1, 1.8]) {
         const x = P.x + Math.sin(P.yaw) * r, z = P.z + Math.cos(P.yaw) * r;
         const gp = groundAt(x, z, wl + 2.5), dk = deckAt(x, z, wl + 3);
@@ -255,7 +258,7 @@ function stepFoot(dt) {
     return;
   }
   // vertical
-  if (P.ground && tap('Space')) { P.vy = 6.8; P.ground = false; P.deck = null; }
+  if (P.ground && tap('jump')) { P.vy = 6.8; P.ground = false; P.deck = null; }
   P.vy -= 24 * dt;
   if (!P.ground && P.vy < -14 && P.y - groundAt(P.x, P.z, P.y) > 25) P.chute = true;
   if (P.chute) P.vy = Math.max(P.vy, -5.5);
@@ -277,8 +280,8 @@ function stepFoot(dt) {
   P.pose = P.chute ? POSE.HANG : !P.ground ? POSE.RUN : speed > 6 ? POSE.RUN : speed > .4 ? POSE.WALK : P.aim > 0 ? POSE.IDLE : POSE.IDLE;
 }
 function stepInside(dt) {
-  const fwd = k('KeyW') - k('KeyS'), side = k('KeyD') - k('KeyA');
-  const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const fwd = k('forward') - k('back'), side = k('right') - k('left');
+  const run = !!k('run');
   const cy = cam.yaw, fx = Math.sin(cy), fz = Math.cos(cy);
   let mx = fx * fwd - fz * side, mz = fz * fwd + fx * side;
   const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
@@ -315,7 +318,7 @@ const _f3 = [0, 0, 0], _p3 = [0, 0, 0];
 // ───────────────────────── camera ─────────────────────────
 const cam = { yaw: P.yaw, pitch: -.12, x: P.x, y: P.y + 3, z: P.z - 6, dir: [0, 0, 1], up: [0, 1, 0], free: 0, fov: 70, cockpit: false, tx: 0, ty: 0, tz: 0 };
 function updateCamera(dt) {
-  const sens = .0023;
+  const sens = .0023 * settings.sens;
   if (mdx || mdy) { cam.yaw -= mdx * sens; cam.pitch = clamp(cam.pitch - mdy * sens, -1.45, 1.3); cam.free = 2; lastMouse = S.t; }
   mdx = mdy = 0;
   cam.free -= dt;
@@ -323,7 +326,7 @@ function updateCamera(dt) {
   const v = S.vehicle;
   if (S.mode === 'plane' && v) {
     qRot(v.q, 0, 0, 1, _f3); const f = _f3; const u = qRot(v.q, 0, 1, 0, _u3);
-    if (tap('KeyV')) cam.cockpit = !cam.cockpit;
+    if (tap('view')) cam.cockpit = !cam.cockpit;
     if (cam.cockpit) {
       cam.x = v.x + u[0] * 1.3 + f[0] * .6; cam.y = v.y + u[1] * 1.3 + f[1] * .6; cam.z = v.z + u[2] * 1.3 + f[2] * .6;
       const ly = cam.free > 0 ? cam.yaw - v.yaw : 0;
@@ -435,34 +438,34 @@ function placeName() {
   if (groundAt(P.x, P.z, P.y) < -1) return P.x > 500 && P.x < 1100 && P.z > -600 && P.z < 1300 ? 'Calder Strait' : 'Open sea';
   return P.x > 900 ? 'Mesa Island' : 'Countryside';
 }
-const HINT = {
-  foot: 'WASD move · Shift run · Space jump · Click fire · E door/talk · F vehicle · M map · J journal',
-  swim: 'WASD swim · Space climb out · F board a boat',
-  car: 'W/S drive · A/D steer · Space handbrake · H horn · F get out',
-  boat: 'W/S throttle · A/D steer · F get out',
-  plane: 'Shift/Ctrl throttle · W/S pitch · A/D roll · Q/E rudder · Click rockets · V view · F exit',
-  inside: 'Walk around · E at the door to leave',
+const HINTS = {
+  foot: () => `${keyOf('forward')}${keyOf('left')}${keyOf('back')}${keyOf('right')} move · ${keyOf('run')} run · ${keyOf('jump')} jump · Click fire · ${keyOf('interact')} door/talk · ${keyOf('vehicle')} vehicle · ${keyOf('map')} map · ${keyOf('journal')} journal`,
+  swim: () => `${keyOf('forward')}${keyOf('left')}${keyOf('back')}${keyOf('right')} swim · ${keyOf('jump')} climb out · ${keyOf('vehicle')} board a boat`,
+  car: () => `${keyOf('forward')}/${keyOf('back')} drive · ${keyOf('left')}/${keyOf('right')} steer · ${keyOf('jump')} handbrake · ${keyOf('horn')} horn · ${keyOf('vehicle')} get out`,
+  boat: () => `${keyOf('forward')}/${keyOf('back')} throttle · ${keyOf('left')}/${keyOf('right')} steer · ${keyOf('vehicle')} get out`,
+  plane: () => `${keyOf('throttleUp')}/${keyOf('throttleDown')} throttle · ${keyOf('forward')}/${keyOf('back')} pitch · ${keyOf('left')}/${keyOf('right')} roll · ${keyOf('rudderLeft')}/${keyOf('rudderRight')} rudder · Click rockets · ${keyOf('view')} view · ${keyOf('vehicle')} exit`,
+  inside: () => `Walk around · ${keyOf('interact')} at the door to leave`,
 };
 let promptFor = null;
 function updateHud(stats) {
   const v = S.vehicle;
-  setText(hud.where, placeName() + ` <span class="clk">${clockText(env.hour)} · ${LABEL[env.kind]}</span><small>` + HINT[S.mode] + '</small>');
+  setText(hud.where, placeName() + ` <span class="clk">${clockText(env.hour)} · ${LABEL[env.kind]}</span><small>` + HINTS[S.mode]() + '</small>');
   // what can I do here?
   let pr = '';
   promptFor = null;
   if (S.mode === 'foot' || S.mode === 'swim') {
     const veh = nearestVehicle();
-    if (veh) { pr = `<b>F</b> ${veh.kind === 'car' ? (veh.st.body === 'moto' ? (veh.driver === 'ai' ? 'Take this bike' : 'Ride') : veh.st.body === 'bus' ? 'Drive the bus' : veh.ai && !veh.ai.parked ? 'Take this car' : 'Drive') : veh.kind === 'boat' ? (veh.type === 'ferry' ? 'Captain the ferry' : 'Take the boat') : 'Fly the ' + veh.sp.name}`; promptFor = veh; }
+    if (veh) { pr = `<b>${keyOf('vehicle')}</b> ${veh.kind === 'car' ? (veh.st.body === 'moto' ? (veh.driver === 'ai' ? 'Take this bike' : 'Ride') : veh.st.body === 'bus' ? 'Drive the bus' : veh.ai && !veh.ai.parked ? 'Take this car' : 'Drive') : veh.kind === 'boat' ? (veh.type === 'ferry' ? 'Captain the ferry' : 'Take the boat') : 'Fly the ' + veh.sp.name}`; promptFor = veh; }
     if (S.mode === 'foot') {
       const b = doorNear(P.x, P.z, 2.6);
       const gv = giverNear(P.x, P.z);
-      if (gv) pr = `<b>E</b> Talk to ${gv.name}`;
-      else if (b) { pr = (pr ? pr + ' &nbsp;·&nbsp; ' : '') + (b.vox || b.condemned ? `<span style="color:#ff8b7b">${b.name}: ${b.vox ? 'damaged' : 'boarded up'}</span>` : `<b>E</b> Enter ${b.name}`); }
+      if (gv) pr = `<b>${keyOf('interact')}</b> Talk to ${gv.name}`;
+      else if (b) { pr = (pr ? pr + ' &nbsp;·&nbsp; ' : '') + (b.vox || b.condemned ? `<span style="color:#ff8b7b">${b.name}: ${b.vox ? 'damaged' : 'boarded up'}</span>` : `<b>${keyOf('interact')}</b> Enter ${b.name}`); }
       S.door = b;
     }
     if (P.deck && P.deck.type === 'ferry') pr = (pr ? pr + ' · ' : '') + 'Riding the ferry';
   } else if (S.mode === 'inside') {
-    if (Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) pr = '<b>E</b> Leave';
+    if (Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) pr = `<b>${keyOf('interact')}</b> Leave`;
   }
   setText(hud.prompt, pr); show(hud.prompt, !!pr);
   // gauge
@@ -558,17 +561,38 @@ function drawBigMap() {
 
 // ───────────────────────── menus ─────────────────────────
 let running = false, paused = false;
-const menu = $('menu');
 function pause(on) {
-  paused = on; show(menu, on);
-  if (on) { $('info').textContent = `${gfx.backend} · ${gfx.gpu}${gfx.fallbackReason ? ' (WebGPU unavailable: ' + gfx.fallbackReason + ')' : ''} · loaded in ${(loadMs / 1000).toFixed(2)} s`; if (document.pointerLockElement) document.exitPointerLock(); }
+  paused = on;
+  if (on) { pauseMenu(); if (document.pointerLockElement) document.exitPointerLock(); keys.clear(); }
+  else hideMenu();
 }
-$('resume').onclick = () => { pause(false); lockPointer(); };
-for (const b of menu.querySelectorAll('[data-q]')) b.onclick = () => setQuality(+b.dataset.q);
 function setQuality(q) {
-  S.quality = q; for (const b of menu.querySelectorAll('[data-q]')) b.classList.toggle('on', +b.dataset.q === q);
+  S.quality = q;
   renderScale = [.6, .85, 1][q]; resScale = renderScale; resize(true);
-  try { localStorage.setItem('combo.quality', q); } catch {}
+}
+const infoText = () => `${gfx.backend} · ${gfx.gpu}${gfx.fallbackReason ? ' (WebGPU unavailable)' : ''} · loaded in ${(loadMs / 1000).toFixed(2)} s`;
+
+// ───────────────────────── saving ─────────────────────────
+// a save is small: where you are, the story, money and standing, the clock and weather seed, and every damaged building packed to bits
+function packVox(v) { const o = new Uint8Array(Math.ceil(v.length / 8)); for (let i = 0; i < v.length; i++) if (v[i] === 1) o[i >> 3] |= 1 << (i & 7); let s = ''; for (let i = 0; i < o.length; i++) s += String.fromCharCode(o[i]); return btoa(s); }
+function unpackVox(b64, n) { const s = atob(b64), v = new Uint8Array(n); for (let i = 0; i < n; i++) v[i] = (s.charCodeAt(i >> 3) >> (i & 7)) & 1; return v; }
+function snapshot() {
+  let x = P.x, y = P.y, z = P.z, yaw = P.yaw;
+  if (S.mode === 'inside') { x = outside.x; y = outside.y; z = outside.z; yaw = outside.yaw; }
+  else if (S.vehicle) { const v = S.vehicle; x = v.x + Math.cos(v.yaw) * 3; z = v.z - Math.sin(v.yaw) * 3; y = Math.max(groundAt(x, z, v.y + 2), water(x, z) - 1); yaw = v.yaw; }
+  const dmg = [];
+  S.buildings.forEach((b, i) => { if (b.vox) dmg.push([i, packVox(b.vox)]); });
+  const m = questLine();
+  return { v: 1, when: Date.now(), t: S.t, seed: env.seed, dayOff: env.dayOff, p: [x, y, z, yaw],
+    q: { main: Q.main, money: Q.money, rep: Q.rep.slice(), done: Q.done }, dmg,
+    meta: { place: placeName(), story: m.title, money: Q.money, play: S.t } };
+}
+function applySave(s) {
+  S.t = s.t; env.seed = s.seed; env.dayOff = s.dayOff;
+  [P.x, P.y, P.z, P.yaw] = s.p; P.vx = P.vy = P.vz = 0; cam.yaw = P.yaw;
+  Q.main = s.q.main; Q.money = s.q.money; Q.rep = s.q.rep.slice(); Q.done = s.q.done; Q.job = null;
+  for (const [i, b64] of s.dmg) { const b = S.buildings[i]; if (b) restoreVox(b, unpackVox(b64, b.nx * b.ny * b.nz)); }
+  S.mode = groundAt(P.x, P.z, P.y + 1) < water(P.x, P.z) - 1.3 ? 'swim' : 'foot';
 }
 
 // ───────────────────────── resolution ─────────────────────────
@@ -596,7 +620,7 @@ function frame(now) {
   const real = (now - last) / 1000, dt = Math.min(real, 1 / 20); last = now;
   const c0 = performance.now();
   frameMs += (real * 1000 - frameMs) * .05;
-  if (paused || !running) { pressed.clear(); mouseClicked = false; return; }
+  if (paused) { pressed.clear(); mouseClicked = false; return; }
   S.t += dt; S.dt = dt;
   updateEnv(S.t, dt, thunder); S.rough = env.rough; S.night = env.night; S.wet += (Math.min(1, env.rain * 1.3) - S.wet) * damp(env.rain > S.wet ? .15 : .03, dt);
   if (gfx.lost) { window.failStart('Graphics device lost: ' + gfx.lost.message + '. Reload the page.'); pause(true); return; }
@@ -604,26 +628,28 @@ function frame(now) {
   P.fireCD -= dt; P.aim -= dt;
 
   // global keys
-  if (tap('KeyM')) { mapOpen = !mapOpen; show(big, mapOpen); }
-  if (tap('KeyP') || tap('F3')) showPerf = !showPerf;
-  if (tap('KeyJ')) toggleJournal();
-  if (tap('KeyX')) dropJob();
-  if (tap('KeyT')) { skipHours(1); toast(clockText((env.hour + 1) % 24), 1); }
+  if (!running) pressed.clear();
+  if (tap('map')) { mapOpen = !mapOpen; show(big, mapOpen); }
+  if (tap('perf')) showPerf = !showPerf;
+  if (tap('journal')) toggleJournal();
+  if (tap('dropJob')) dropJob();
+  if (tap('skipHour')) { skipHours(1); toast(clockText((env.hour + 1) % 24), 1); }
 
   // ── control ──
   const v = S.vehicle;
-  stepQuests(dt);
-  if (dialogOpen()) { if (v) v.step(dt, v.kind === 'plane' ? planeCtl : IDLEC); }
+  if (running) stepQuests(dt);
+  if (!running) {}
+  else if (dialogOpen()) { if (v) v.step(dt, v.kind === 'plane' ? planeCtl : IDLEC); }
   else if (S.mode === 'inside') {
     stepInside(dt);
-    if (tap('KeyE') && Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) leaveBuilding();
+    if (tap('interact') && Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) leaveBuilding();
   } else if (v) {
     if (v.wrecked && S.mode !== 'plane') { toast(v.kind === 'car' ? 'Car destroyed' : 'Boat destroyed', 2, 'bad'); exitVehicle(); }
     else if (S.mode === 'plane') {
-      if (keys.has('ShiftLeft') || keys.has('ShiftRight')) S.throttle = Math.min(1, S.throttle + dt * .7);
-      if (keys.has('ControlLeft') || keys.has('ControlRight')) S.throttle = Math.max(0, S.throttle - dt * .7);
-      planeCtl.pitch = k('KeyS') - k('KeyW'); planeCtl.roll = k('KeyD') - k('KeyA'); planeCtl.yaw = k('KeyE') - k('KeyQ');
-      planeCtl.throttle = S.throttle; planeCtl.brake = keys.has('Space');
+      if (k('throttleUp')) S.throttle = Math.min(1, S.throttle + dt * .7);
+      if (k('throttleDown')) S.throttle = Math.max(0, S.throttle - dt * .7);
+      planeCtl.pitch = k('back') - k('forward'); planeCtl.roll = k('right') - k('left'); planeCtl.yaw = k('rudderRight') - k('rudderLeft');
+      planeCtl.throttle = S.throttle; planeCtl.brake = !!k('jump');
       if (env.storm > .2 && !v.onGround) { const g = env.storm * (.35 + .25 * Math.sin(S.t * 1.7)); planeCtl.pitch += Math.sin(S.t * 3.1) * Math.sin(S.t * .7) * g; planeCtl.roll += Math.sin(S.t * 2.3 + 1) * g; }
       v.step(dt, planeCtl);
       if (mouseDown && !v.wrecked) fireFromPlane(v);
@@ -635,18 +661,18 @@ function frame(now) {
         respawnPlane(v);
       }
     } else {
-      carCtl.throttle = k('KeyW') - k('KeyS'); carCtl.steer = k('KeyD') - k('KeyA'); carCtl.brake = keys.has('Space');
+      carCtl.throttle = k('forward') - k('back'); carCtl.steer = k('right') - k('left'); carCtl.brake = !!k('jump');
       v.step(dt, carCtl);
       if (v.kind === 'car' && v.sink > 3) { toast('Sank!', 2, 'bad'); exitVehicle(); S.mode = 'swim'; }
-      if (tap('KeyH') && S.sound) S.sound.horn(v);
+      if (tap('horn') && S.sound) S.sound.horn(v);
     }
-    if (tap('KeyF') && S.vehicle) exitVehicle();
+    if (tap('vehicle') && S.vehicle) exitVehicle();
   } else {
     stepFoot(dt);
-    if (tap('KeyF')) { const nv = nearestVehicle(); if (nv) enterVehicle(nv); }
+    if (tap('vehicle')) { const nv = nearestVehicle(); if (nv) enterVehicle(nv); }
     const gv = giverNear(P.x, P.z);
-    if (tap('KeyE') && gv) talkTo(gv);
-    else if (tap('KeyE') && S.door && S.mode === 'foot') enterBuilding(S.door);
+    if (tap('interact') && gv) talkTo(gv);
+    else if (tap('interact') && S.door && S.mode === 'foot') enterBuilding(S.door);
     if (mouseDown && S.mode === 'foot' && locked()) fireFromPlayer();
   }
 
@@ -663,7 +689,7 @@ function frame(now) {
     }
     updateCollapse(dt);
   }
-  updateCamera(dt);
+  if (running) updateCamera(dt); else attractCamera();
   S.camX = cam.x; S.camZ = cam.z;
 
   // ── draw lists ──
@@ -679,7 +705,7 @@ function frame(now) {
     }
     drawLife(dyn, shadows, cam.x, cam.y, cam.z);
     drawQuests(dyn, shadows, cam.x, cam.z);
-    drawPlayer(dyn, shadows);
+    if (running) drawPlayer(dyn, shadows);
     stepRockets(dt, dyn);
     stepParticles(dt, dyn);
   } else {
@@ -729,13 +755,19 @@ function updateEngine(dt) {
   engine.g.gain.setTargetAtTime(gain, t, .1); engine.o.frequency.setTargetAtTime(f, t, .08); engine.o2.frequency.setTargetAtTime(f * .5, t, .08); engine.fl.frequency.setTargetAtTime(cut, t, .1);
   wind.g.gain.setTargetAtTime(clamp(wv, 0, 1) * .25, t, .2); wind.fl.frequency.setTargetAtTime(400 + wv * 1200, t, .2);
 }
+function attractCamera() {               // the title screen: a slow flight around Port Calder
+  const c = w.cities[0], a = S.t * .035;
+  cam.x = c.cx + Math.cos(a) * 330; cam.z = c.cz + Math.sin(a) * 330; cam.y = c.y + 120 + Math.sin(a * .7) * 25;
+  const dx = c.cx - cam.x, dy = c.y + 25 - cam.y, dz = c.cz - cam.z, l = Math.hypot(dx, dy, dz);
+  cam.dir[0] = dx / l; cam.dir[1] = dy / l; cam.dir[2] = dz / l; cam.up[0] = 0; cam.up[1] = 1; cam.up[2] = 0; cam.fov = 60;
+}
 function respawnPlane(v) {
   const [x, z, yaw] = v.home;
   setTimeout(() => { const p = new Plane(x, 0, z, yaw, v.type); p.parked = true; S.vehicles.push(p); v.gone = true; }, 20000);
 }
 
 // ───────────────────────── go ─────────────────────────
-try { const q = localStorage.getItem('combo.quality'); setQuality(q === null ? (gfx.backend === 'WebGPU' ? 2 : 1) : +q); } catch { setQuality(1); }
+setQuality(settings.quality ?? (gfx.backend === 'WebGPU' ? 2 : 1));
 resize(true);
 // warm up: one frame of everything so shaders and buffers are ready before the player sees it
 updateCamera(0); fillUniforms(canvas.width / canvas.height, false);
@@ -744,14 +776,26 @@ gfx.render({ u: U, outdoor: true, boxes: [staticBuf, intactBuf, voxBuf, dynBuf],
 const loadMs = performance.now() - T0;
 S.load = { total: loadMs, gfx: tGfx, world: tWorld, genMs: w.genMs };
 progress(1, `Ready in ${(loadMs / 1000).toFixed(2)} s · ${gfx.backend}`);
-const playBtn = $('play');
-playBtn.classList.remove('hidden');
 const start = () => {
   if (running) return;
-  running = true; $('load').classList.add('hidden'); show($('hud'), true); showQuestUi(true);
-  lockPointer(); initAudio(); toast('Welcome to Port Calder', 2.5, 'good');
+  running = true; S.played = true; hideMenu(); show($('hud'), true); showQuestUi(true);
+  lockPointer(); initAudio(); toast(placeName() === 'Port Calder' && Q.main === 0 ? 'Welcome to Port Calder' : placeName(), 2.5, 'good');
 };
-playBtn.onclick = start;
-if (params.has('autostart')) start();
-window.__combo = { S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
+// a fresh world is only fresh once: after playing, New Game and Load start a clean page
+const go = q => { location.href = location.pathname + q; };
+initMenu({
+  newGame: () => (S.played ? go('?play') : start()),
+  load: n => { if (S.played) return go('?load=' + n); const s = readSlot(n); if (!s) return; applySave(s); start(); },
+  resume: () => { pause(false); lockPointer(); },
+  toTitle: () => go(''),
+  quit: () => { if (S.played) return go(''); window.close(); title('Thanks for playing. You can close this tab now.'); },
+  snapshot, setQuality, getQuality: () => S.quality, info: infoText,
+  toast: (t, kind) => toast(t, 2.5, kind),
+});
+$('load').classList.add('hidden');
+const lp = params.get('load');
+if (lp && readSlot(+lp)) { applySave(readSlot(+lp)); start(); }
+else if (params.has('play') || params.has('autostart')) start();
+else title();
+window.__combo = { snapshot, applySave, S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
 requestAnimationFrame(frame);
