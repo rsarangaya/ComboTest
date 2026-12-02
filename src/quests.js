@@ -220,6 +220,9 @@ export function updateRoute(dt) {
   const a = nearestNode(h.x, h.z), b = nearestNode(t.x, t.z, 400);
   const path = a >= 0 && b >= 0 ? astar(a, b) : null;
   if (!path) { route = null; return; }
+  // the nearest junction is often behind you: skip it when you are already on the way to the next one
+  const dn = (i, x, z) => Math.hypot(NODES[i * 3] - x, NODES[i * 3 + 2] - z);
+  while (path.length > 1 && dn(path[1], h.x, h.z) < dn(path[1], NODES[path[0] * 3], NODES[path[0] * 3 + 2])) path.shift();
   route = [h.x, h.z]; for (const i of path) route.push(NODES[i * 3], NODES[i * 3 + 2]); route.push(t.x, t.z);
 }
 

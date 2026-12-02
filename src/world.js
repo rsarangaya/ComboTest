@@ -132,9 +132,12 @@ export function generate(progress = () => {}) {
       const ta = smooth(220, 0, len[k]), tb = smooth(total - 220, total, len[k]);
       y[k] = y[k] * (1 - ta) + (a.y + .1) * ta; y[k] = y[k] * (1 - tb) + (b.y + .1) * tb;
     }
-    for (let k = 1; k < n; k++) { const g = (len[k] - len[k - 1]) * .07; y[k] = clamp(y[k], y[k - 1] - g, y[k - 1] + g); }
-    for (let k = n - 2; k >= 0; k--) { const g = (len[k + 1] - len[k]) * .07; y[k] = clamp(y[k], y[k + 1] - g, y[k + 1] + g); }
+    // pin both ends to the cities first, then hold every grade under 7% without moving the ends (no step at the city edge)
     y[0] = a.y + .1; y[n - 1] = b.y + .1;
+    for (let it = 0; it < 3; it++) {
+      for (let k = 1; k < n - 1; k++) { const g = (len[k] - len[k - 1]) * .07; y[k] = clamp(y[k], y[k - 1] - g, y[k - 1] + g); }
+      for (let k = n - 2; k > 0; k--) { const g = (len[k + 1] - len[k]) * .07; y[k] = clamp(y[k], y[k + 1] - g, y[k + 1] + g); }
+    }
     highways.push({ pts: pts.map((p, k) => [p[0], y[k], p[1]]), a: CITIES.indexOf(a), b: CITIES.indexOf(b), A, B });
   }
   road(CITIES[0], CITIES[2], 180);           // Mesa Ridge is across the water: boats, the ferry or a plane
@@ -168,12 +171,13 @@ export function generate(progress = () => {}) {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = -HALF + i * GRID, z = -HALF + j * GRID, o = j * N + i;
     let h = H[o];
-    const [d, ry] = nearestRoad(x, z);
-    if (d < 60) { const w = smooth(55, 9, d); h = h + (ry - .45 - h) * w; }
     for (const Z of zones) {
       const dx = Math.max(Z[0] - x, 0, x - Z[2]), dz = Math.max(Z[1] - z, 0, z - Z[3]), dd = Math.hypot(dx, dz);
       if (dd < Z[5]) { const w = smooth(Z[5], 0, dd); h = h + (Z[4] - .45 - h) * w; }
     }
+    // the road wins: the ground meets its edges, so leaving the tarmac never means a drop you cannot drive back up
+    const [d, ry] = nearestRoad(x, z);
+    if (d < 60 && !zones.some(Z => x > Z[0] && x < Z[2] && z > Z[1] && z < Z[3])) { const w = smooth(55, 9, d); h = h + (ry - .45 - h) * w; }
     H[o] = h;
   }
   progress(.35, 'Flattening the cities');
