@@ -407,7 +407,7 @@ export function generate(progress = () => {}) {
     const [x0, y0, z0] = h.pts[k], [x1, y1, z1] = h.pts[k + 1];
     const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
     const yaw = Math.atan2(dx, dz), pitch = Math.atan2(y1 - y0, L);
-    box(S, (x0 + x1) / 2, (y0 + y1) / 2 - .45, (z0 + z1) / 2, M.ROAD, 12, .9, Math.hypot(L, y1 - y0) + 1.2, yaw, [.17, .17, .19], 0, pitch);
+    box(S, (x0 + x1) / 2, (y0 + y1) / 2 - .45 + (k & 1) * .04, (z0 + z1) / 2, M.ROAD, 12, .9, Math.hypot(L, y1 - y0) + 1.2, yaw, [.17, .17, .19], 0, pitch);
     if (k % 6 === 3) { const s = (k % 12 === 3) ? 1 : -1; lamp(x0 + Math.cos(yaw) * 7 * s, y0, z0 - Math.sin(yaw) * 7 * s); }
   }
   progress(.65, 'Paving roads');

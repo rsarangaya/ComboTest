@@ -1,7 +1,7 @@
 // Interiors: entering a building swaps the scene for a furnished ground floor built from its type.
 // The room sits at the origin with the door in the middle of the -z wall; people inside have jobs.
 import { M, V } from './world.js';
-import { S, SH, Inst, Q0, clamp, rr, pick, wrapA, damp } from './common.js';
+import { S, SH, Inst, Q0, clamp, rr, pick, wrapA, damp, qYPR } from './common.js';
 import { drawPerson, randomLook, POSE } from './life.js';
 import { Plane } from './vehicles.js';
 
@@ -191,9 +191,31 @@ export function collideRoom(x, z, rad, out) {
 }
 
 const _o = [0, 0];
+// a blow lands on someone inside: most cower, some fight back, a kick or the last hit puts them down for a few seconds
+export function hurtPerson(p, dmg, dx, dz, down) {
+  if (p.act === 'down') return;
+  if (p.hp === undefined) { p.hp = rrs(30, 46); p.brave = Math.random() < .35; }
+  if (p.act0 === undefined) p.act0 = p.act;
+  p.hp -= dmg;
+  if (p.hp <= 0 || down) { p.act = 'down'; p.dt = rrs(2.5, 4); p.pose = POSE.LIE; p.q = qYPR([0, 0, 0, 1], p.yaw, -1.5, 0); p.hp = Math.max(p.hp, 14); return; }
+  collideRoom(p.x + dx * .3, p.z + dz * .3, .3, _o); p.x = _o[0]; p.z = _o[1];
+  if (p.act === 'fight') return;
+  if (p.brave) { p.act = 'fight'; p.ft = 14; p.cd = .4; p.sw = 0; p.hit = false; } else { p.act = 'cower'; p.back = 9; }
+}
 export function stepRoom(dt, px, pz) {
   for (const p of room.people) {
     p.t -= dt; p.ph += dt;
+    if (p.act === 'down') { p.pose = POSE.LIE; p.dt -= dt; if (p.dt < 0) { p.q = null; p.act = 'cower'; p.back = 6; } continue; }
+    if (p.act === 'cower' && p.back !== undefined && (p.back -= dt) < 0) { p.act = p.act0 || 'stand'; p.back = undefined; }
+    if (p.act === 'fight') {
+      const dx = px - p.x, dz = pz - p.z, d = Math.hypot(dx, dz);
+      p.yaw += wrapA(Math.atan2(dx, dz) - p.yaw) * damp(12, dt); p.ft -= dt;
+      if (p.hp < 12 || p.ft < 0) { p.sw = 0; p.act = 'cower'; p.back = 8; continue; }
+      if (p.sw > 0) { p.pose = POSE.PUNCH; p.sw += dt / .42; if (!p.hit && p.sw > .5) { p.hit = true; if (d < 1.7 && S.hurtPlayer) S.hurtPlayer(rrs(4, 7), p.x, p.z); } if (p.sw >= 1) p.sw = 0; }
+      else if (d > 1.25) { p.pose = POSE.RUN; const st = Math.min(d - 1.1, 3 * dt); collideRoom(p.x + dx / d * st, p.z + dz / d * st, .3, _o); p.x = _o[0]; p.z = _o[1]; p.ph += st * 3.4; }
+      else { p.pose = POSE.PUNCH; p.cd -= dt; if (p.cd <= 0) { p.sw = .001; p.hit = false; p.cd = rrs(.9, 1.5); } }
+      continue;
+    }
     if (p.act === 'walk') {
       const dx = p.tgt[0] - p.x, dz = p.tgt[1] - p.z, d = Math.hypot(dx, dz);
       if (d < .3 || p.t < -20) { if (p.t < 0) { p.tgt = picks(room.walkers); p.t = rrs(1, 4); p.wait = rrs(1, 3); } }
@@ -217,7 +239,7 @@ export function stepRoom(dt, px, pz) {
 export function drawRoom(buf, sh, cx, cz) {
   for (const p of room.people) {
     const d = Math.hypot(p.x - cx, p.z - cz);
-    drawPerson(buf, sh, p.x, p.y || 0, p.z, p.yaw, p.pose ?? POSE.IDLE, p.ph, p, Math.min(d, 40));
+    drawPerson(buf, sh, p.x, p.act === 'down' ? .25 : (p.y || 0), p.z, p.yaw, p.pose ?? POSE.IDLE, p.ph, p, Math.min(d, 40), p.act === 'down' ? p.q : null);
     if (p.bag) buf.axis(p.x + Math.cos(p.yaw) * .5, .35, p.z - Math.sin(p.yaw) * .5, M.SOLID, .35, .55, .2, .2, .25, .35, .06);
   }
   if (room.plane) room.plane.draw(buf, sh, 10);

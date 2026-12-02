@@ -3,7 +3,8 @@
 // between the joints. Also taking a car the honest way: walk up, pull the driver out, then get in.
 import { M } from './world.js';
 import { S, SH, Frame, part, qYaw, qYPR, clamp, rr, damp, wrapA, toast } from './common.js';
-import { civsNear, knock, alarm, pullDriver } from './life.js';
+import { civsNear, hurtCiv, alarm, pullDriver } from './life.js';
+import { room, hurtPerson } from './interior.js';
 
 // ── poses (data from maneuvertest) ──
 const GUARD = s => ({ f: [s * .16, 1.46, .34], e: [s * .34, 1.12, .12] });
@@ -51,10 +52,16 @@ export function kick() { if (!fight.move && !fight.jack) { fight.move = 'kick'; 
 function strike(P, reach, force, lift, label) {
   const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
   let landed = false;
+  const dmg = force * .9, down = label === 'Kick';
+  const inArc = (x, z) => { const rx = x - P.x, rz = z - P.z, d = Math.hypot(rx, rz); return d <= reach + .4 && (rx * fx + rz * fz) / (d || 1) >= .35; };
+  if (S.mode === 'inside') {                         // the room has its own people, and no street outside to hit
+    for (const p of room.people) if (inArc(p.x, p.z)) { hurtPerson(p, dmg, fx, fz, down); landed = true; }
+    if (landed) { S.shake = Math.max(S.shake, .1 + force * .008); if (S.sound) S.sound.thud?.(force); }
+    return;
+  }
   civsNear(P.x + fx * .8, P.z + fz * .8, reach, v => {
-    const rx = v.x - P.x, rz = v.z - P.z, d = Math.hypot(rx, rz);
-    if (d > reach + .4 || (rx * fx + rz * fz) / (d || 1) < .35 || Math.abs(v.y - P.y) > 1.2) return;
-    knock(v, fx * force + rr(-1, 1), lift, fz * force + rr(-1, 1)); landed = true;
+    if (!inArc(v.x, v.z) || Math.abs(v.y - P.y) > 1.2) return;
+    hurtCiv(v, dmg, fx, fz, down); landed = true;
   });
   for (const c of S.vehicles) {
     if (c.kind !== 'car' || c.gone || Math.abs(c.x - P.x) > 6 || Math.abs(c.z - P.z) > 6) continue;
@@ -100,7 +107,7 @@ export function stepJack(dt, P, done) {
   }
   j.t += dt;
   P.x = dx; P.z = dz; P.yaw = Math.atan2(c.x - P.x, c.z - P.z);
-  if (!j.pulled && j.t > (bike ? .25 : .45)) { j.pulled = true; pullDriver(c, lx, lz); toast(bike ? 'Rider shoved off' : 'Driver pulled out', 1.2); }
+  if (!j.pulled && j.t > (bike ? .25 : .2)) { j.pulled = true; pullDriver(c, lx, lz); toast(bike ? 'Rider shoved off' : 'Driver pulled out', 1.2); }
   if (j.t >= (bike ? .6 : PULL_TIME)) { fight.jack = null; done(c); return false; }
   return true;
 }
@@ -120,6 +127,14 @@ function rig(buf, L, turn, lean, dip, legs, arms) {
   part(buf, F, 0, 1.18 - dip * .5, -lean * .12, .44, .64, .26, M.SOLID, s[0], s[1], s[2], _lq, .1);
   part(buf, F, 0, 1.69 - dip * .5, -lean * .22, .22, .27, .24, M.SOLID, k[0], k[1], k[2], _lq, 0, SH.ELL);
   part(buf, F, 0, 1.76 - dip * .5, -lean * .22 - .025, .245, .2, .26, M.SOLID, h[0], h[1], h[2], _lq, 0, SH.ELL);
+  const hy = 1.69 - dip * .5, hz = -lean * .22;                       // a face, so the head is not a blank egg
+  for (const sx of [-.056, .056]) {
+    part(buf, F, sx, hy + .01, hz + .108, .05, .035, .03, M.SOLID, .96, .96, .96, _lq, 0, SH.ELL);
+    part(buf, F, sx, hy + .01, hz + .12, .026, .026, .02, M.SOLID, .08, .06, .05, _lq, 0, SH.ELL);
+    part(buf, F, sx * 2.1, hy, hz, .03, .07, .05, M.SOLID, k[0] * .94, k[1] * .94, k[2] * .94, _lq, 0, SH.ELL);
+  }
+  part(buf, F, 0, hy - .025, hz + .125, .04, .06, .05, M.SOLID, k[0] * .9, k[1] * .86, k[2] * .84, _lq, 0, SH.ELL);
+  part(buf, F, 0, 1.02 - dip * .5, -lean * .12, .385, .05, .235, M.SOLID, .1, .08, .07, _lq, .02);       // belt
   const ct = Math.cos(turn), st = Math.sin(turn);
   for (const [side, e, f] of arms) { const sh = [side * .27 * ct, 1.42 - dip * .5, -side * .27 * st]; seg(buf, sh, e, .13, s); seg(buf, e, f, .12, k); ball(buf, f, .13, k); }
 }

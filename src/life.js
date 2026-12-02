@@ -9,19 +9,34 @@ const F = new Frame();
 const _q = [0, 0, 0, 1], _q2 = [0, 0, 0, 1];
 
 // ═══════════════════════════════ people (shared with interiors) ═══════════════════════════════
-export const POSE = { WALK: 0, RUN: 1, IDLE: 2, SIT: 3, PHONE: 4, TALK: 5, RAG: 6, LIE: 7, COWER: 8, TYPE: 9, FLEE: 10, SWIM: 11, HANG: 12, WAVE: 13, RIDE: 14 };
+export const POSE = { WALK: 0, RUN: 1, IDLE: 2, SIT: 3, PHONE: 4, TALK: 5, RAG: 6, LIE: 7, COWER: 8, TYPE: 9, FLEE: 10, SWIM: 11, HANG: 12, WAVE: 13, RIDE: 14, PUNCH: 15 };
 const SKIN = [[.96, .8, .66], [.86, .66, .5], [.64, .45, .32], [.45, .3, .2], [.98, .86, .74]];
 const HAIR = [[.1, .07, .05], [.3, .2, .12], [.6, .45, .25], [.85, .75, .5], [.5, .5, .5], [.55, .2, .1]];
 const SHIRT = [[.85, .2, .2], [.2, .4, .8], [.95, .95, .92], [.2, .6, .35], [.95, .75, .2], [.5, .3, .6], [.15, .15, .18], [.9, .5, .6], [.3, .7, .8], [.7, .45, .3]];
 const PANTS = [[.15, .2, .35], [.2, .2, .22], [.5, .42, .3], [.3, .3, .32], [.1, .1, .12], [.6, .55, .45]];
+const SHOE = [[.1, .1, .12], [.9, .9, .9], [.35, .22, .12], [.16, .2, .35], [.5, .1, .1]];
 export function randomLook(o = {}) {
-  o.skin = pick(SKIN); o.hair = pick(HAIR); o.shirt = pick(SHIRT); o.pants = pick(PANTS); o.long = Math.random() < .45; o.h = rr(.92, 1.08);
+  o.skin = pick(SKIN); o.hair = pick(HAIR); o.shirt = pick(SHIRT); o.pants = pick(PANTS); o.long = Math.random() < .45; o.h = rr(.92, 1.08); o.shoe = pick(SHOE); o.slv = Math.random() < .55; o.hs = Math.random() < .12 ? 3 : Math.random() < .25 ? 2 : o.long ? 1 : 0; o.belt = Math.random() < .7;
   o.brolly = Math.random() < .6 ? pick([[.1, .1, .12], [.75, .1, .12], [.15, .3, .6], [.9, .75, .1], [.2, .5, .3]]) : null;
   return o;
 }
+// two-piece leg with a knee, and a shoe; two-piece arm with an elbow and a hand (used close up)
+function leg(buf, x, h, a, bend, p, sh) {
+  limb(buf, F, x, .9 * h, 0, a, 0, -.22 * h, 0, .19, .46 * h, .19, M.SOLID, p[0], p[1], p[2], SH.CAPY);
+  const ky = .9 * h - .44 * h * Math.cos(a), kz = -.44 * h * Math.sin(a), b = a + bend;
+  limb(buf, F, x, ky, kz, b, 0, -.22 * h, 0, .16, .46 * h, .16, M.SOLID, p[0] * .94, p[1] * .94, p[2] * .94, SH.CAPY);
+  limb(buf, F, x, ky, kz, b, 0, -.45 * h, .06, .15, .09, .3, M.SOLID, sh[0], sh[1], sh[2], SH.BOX ?? 0);
+}
+function arm(buf, sx, h, a, eb, s, k, slv, phone) {
+  limb(buf, F, sx, 1.47 * h, 0, a, 0, -.15 * h, 0, .13, .34 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
+  const ey = 1.47 * h - .3 * h * Math.cos(a), ez = -.3 * h * Math.sin(a), b = a - eb, fc = slv ? s : k, m = slv ? .92 : 1;
+  limb(buf, F, sx, ey, ez, b, 0, -.15 * h, 0, .115, .34 * h, .115, M.SOLID, fc[0] * m, fc[1] * m, fc[2] * m, SH.CAPY);
+  limb(buf, F, sx, ey, ez, b, 0, -.34 * h, 0, .105, .12, .105, M.SOLID, k[0], k[1], k[2], SH.ELL);
+  if (phone) limb(buf, F, sx + .02, ey, ez, b, 0, -.36 * h, .05, .05, .13, .03, M.SOLID, .1, .1, .1);
+}
 // pose-driven person. q (optional) overrides the upright yaw frame (ragdolls, lying down)
 export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
-  const s = L.shirt, p = L.pants, k = L.skin;
+  const s = L.shirt, p = L.pants, k = L.skin, shoe = L.shoe || SHOE[0];
   if (dist > 85) {
     if (dist < 260) { qYaw(_q, yaw); buf.box(x, y + .87 * L.h, z, M.SOLID, .42, 1.75 * L.h, .3, _q, s[0], s[1], s[2], 0, SH.CAPY); }
     return;
@@ -42,39 +57,70 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     case POSE.HANG: armA = armB = -2.9; legA = Math.sin(ph) * .1; legB = -legA; break;
     case POSE.RAG: legA = .6; legB = -.4; armA = -2.4; armB = 2; break;
     case POSE.LIE: armA = -.3; armB = .3; break;
+    case POSE.PUNCH: { const w = L.sw ? Math.sin(Math.min(1, L.sw) * Math.PI) : 0; legA = .3; legB = -.3; armA = -1.15 - w * .6; armB = -1.0; lean = .1 + w * .12; break; }
   }
   const h = L.h;
   if (lean || dy) {               // lean forward about the hips (local pitch), drop for sitting
     if (!q) { qAxis(_q2, 1, 0, 0, lean); qMul(_q2, F.q, _q2); F.set(x, y + dy * h, z, _q2); } else F.y += dy * h;
   }
-  if (pose === POSE.SIT || pose === POSE.TYPE || pose === POSE.RIDE) {
+  const near = dist < 30, sit = pose === POSE.SIT || pose === POSE.TYPE || pose === POSE.RIDE;
+  if (sit) {
     for (const sx of [-.1, .1]) {
       part(buf, F, sx * h, .9 * h, .22 * h, .17, .18, .52 * h, M.SOLID, p[0], p[1], p[2], null, 0, SH.CAPZ);
       part(buf, F, sx * h, .68 * h, .44 * h, .16, .46 * h, .16, M.SOLID, p[0], p[1], p[2], null, 0, SH.CAPY);
+      if (near) part(buf, F, sx * h, .2 * h, .5 * h, .15, .09, .3, M.SOLID, shoe[0], shoe[1], shoe[2], null, .03);
     }
+  } else if (near) {
+    const kb = pose === POSE.RUN || pose === POSE.FLEE ? 1.3 : pose === POSE.WALK ? .65 : pose === POSE.COWER ? 2.2 : pose === POSE.RAG ? .5 : pose === POSE.SWIM ? .3 : pose === POSE.PUNCH ? .3 : 0;
+    const bA = kb * Math.max(0, -Math.cos(ph)) + (pose === POSE.RUN || pose === POSE.FLEE ? .2 : 0), bB = kb * Math.max(0, Math.cos(ph)) + (pose === POSE.RUN || pose === POSE.FLEE ? .2 : 0);
+    leg(buf, .1 * h, h, legA, pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG ? kb : bA, p, shoe);
+    leg(buf, -.1 * h, h, legB, pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG ? kb : bB, p, shoe);
   } else {
     limb(buf, F, .1 * h, .9 * h, 0, legA, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, p[0], p[1], p[2], SH.CAPY);
     limb(buf, F, -.1 * h, .9 * h, 0, legB, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, p[0], p[1], p[2], SH.CAPY);
   }
-  part(buf, F, 0, 1.2 * h, 0, .42, .64 * h, .24, M.SOLID, s[0], s[1], s[2], null, .1);
-  if (dist < 60) part(buf, F, 0, 1.47 * h, 0, .5, .14, .24, M.SOLID, s[0], s[1], s[2], null, 0, SH.CAPX);
-  limb(buf, F, .27, 1.47 * h, 0, armA, 0, -.3 * h, 0, .13, .64 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
-  limb(buf, F, -.27, 1.47 * h, 0, armB, 0, -.3 * h, 0, .13, .64 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
-  if (dist < 45) {
-    limb(buf, F, .27, 1.47 * h, 0, armA, 0, -.65 * h, 0, .11, .13, .11, M.SOLID, k[0], k[1], k[2], SH.ELL);
-    limb(buf, F, -.27, 1.47 * h, 0, armB, 0, -.65 * h, 0, .11, .13, .11, M.SOLID, k[0], k[1], k[2], SH.ELL);
+  if (near) {            // chest, belly, belt and shoulders, so the body tapers instead of being one box
+    part(buf, F, 0, 1.31 * h, 0, .44, .42 * h, .25, M.SOLID, s[0], s[1], s[2], null, .14);
+    part(buf, F, 0, 1.03 * h, 0, .37, .3 * h, .22, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, null, .1);
+    if (L.belt) part(buf, F, 0, .9 * h, 0, .385, .05 * h, .235, M.SOLID, .1, .08, .07, null, .02);
+    part(buf, F, 0, .86 * h, 0, .38, .12 * h, .23, M.SOLID, p[0], p[1], p[2], null, .06);
+    for (const sx of [-.27, .27]) part(buf, F, sx, 1.47 * h, 0, .17, .16, .17, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, null, 0, SH.ELL);
+    const eb = pose === POSE.RUN || pose === POSE.FLEE ? 1.3 : pose === POSE.PHONE ? 1.9 : pose === POSE.TALK ? .8 : pose === POSE.COWER ? 1.3 : pose === POSE.SIT || pose === POSE.TYPE ? 1 : pose === POSE.WAVE ? .6 : pose === POSE.WALK ? .35 : pose === POSE.HANG ? 0 : .2;
+    const sw = pose === POSE.PUNCH && L.sw ? 0 : 1;
+    arm(buf, .27, h, armA, pose === POSE.PUNCH ? (L.sw ? .1 : 1.2) : eb, s, k, L.slv, pose === POSE.PHONE);
+    arm(buf, -.27, h, armB, pose === POSE.PUNCH ? 1.45 : eb, s, k, L.slv, false);
+  } else {
+    part(buf, F, 0, 1.2 * h, 0, .42, .64 * h, .24, M.SOLID, s[0], s[1], s[2], null, .1);
+    if (dist < 60) part(buf, F, 0, 1.47 * h, 0, .5, .14, .24, M.SOLID, s[0], s[1], s[2], null, 0, SH.CAPX);
+    limb(buf, F, .27, 1.47 * h, 0, armA, 0, -.3 * h, 0, .13, .64 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
+    limb(buf, F, -.27, 1.47 * h, 0, armB, 0, -.3 * h, 0, .13, .64 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
+    if (dist < 45) {
+      limb(buf, F, .27, 1.47 * h, 0, armA, 0, -.65 * h, 0, .11, .13, .11, M.SOLID, k[0], k[1], k[2], SH.ELL);
+      limb(buf, F, -.27, 1.47 * h, 0, armB, 0, -.65 * h, 0, .11, .13, .11, M.SOLID, k[0], k[1], k[2], SH.ELL);
+    }
   }
   part(buf, F, 0, 1.58 * h, 0, .1, .12, .1, M.SOLID, k[0], k[1], k[2], null, 0, SH.CYLY);
   part(buf, F, 0, 1.69 * h, .01, .22, .27, .24, M.SOLID, k[0], k[1], k[2], null, 0, SH.ELL);
   const r = L.hair;
-  part(buf, F, 0, 1.75 * h, -.025, .245, .2, .26, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
-  if (L.long && dist < 50) part(buf, F, 0, 1.6 * h, -.1, .24, .38, .1, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
+  if (L.hs !== 3) part(buf, F, 0, 1.75 * h, -.025, .245, .2, .26, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
+  if (L.hs === 1 && dist < 50) part(buf, F, 0, 1.6 * h, -.1, .24, .38, .1, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
+  if (L.hs === 2 && dist < 40) part(buf, F, 0, 1.78 * h, -.17, .1, .1, .1, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);       // a bun
+  if (dist < 16) {       // a face: eyes, brows, nose, ears
+    for (const sx of [-.056, .056]) {
+      part(buf, F, sx, 1.7 * h, .108, .05, .035, .03, M.SOLID, .96, .96, .96, null, 0, SH.ELL);
+      part(buf, F, sx, 1.7 * h, .12, .026, .026, .02, M.SOLID, .08, .06, .05, null, 0, SH.ELL);
+      part(buf, F, sx, 1.735 * h, .105, .06, .014, .03, M.SOLID, r[0] * .8, r[1] * .8, r[2] * .8);
+      part(buf, F, sx * 2.1, 1.69 * h, 0, .03, .07, .05, M.SOLID, k[0] * .94, k[1] * .94, k[2] * .94, null, 0, SH.ELL);
+    }
+    part(buf, F, 0, 1.665 * h, .125, .04, .06, .05, M.SOLID, k[0] * .9, k[1] * .86, k[2] * .84, null, 0, SH.ELL);
+    part(buf, F, 0, 1.625 * h, .115, .07, .014, .03, M.SOLID, k[0] * .72, k[1] * .5, k[2] * .46);
+  }
   if (L.brolly && S.wet > .3 && dist < 90 && (pose === POSE.WALK || pose === POSE.IDLE || pose === POSE.TALK || pose === POSE.SIT)) {
     const u = L.brolly;
     part(buf, F, -.2, 1.95 * h, .1, .03, .9, .03, M.METAL, .2, .2, .2, null, 0, SH.CYLY);
     part(buf, F, -.2, 2.42 * h, .1, 1.15, .32, 1.15, M.SOLID, u[0], u[1], u[2], null, 0, SH.ELL);
   }
-  if (pose === POSE.PHONE && dist < 40) limb(buf, F, .29, 1.47 * h, 0, armA, .02, -.66 * h, .06, .06, .14, .03, M.SOLID, .1, .1, .1);
+  if (pose === POSE.PHONE && dist >= 30 && dist < 40) limb(buf, F, .29, 1.47 * h, 0, armA, .02, -.66 * h, .06, .06, .14, .03, M.SOLID, .1, .1, .1);
   if (sh && pose !== POSE.SWIM && pose !== POSE.HANG) sh.add(x, y, z, yaw, .38, .3, .45);
 }
 function drawDog(buf, sh, x, y, z, yaw, ph, col, dist) {
@@ -94,7 +140,7 @@ function drawDog(buf, sh, x, y, z, yaw, ph, col, dist) {
 }
 
 // ═══════════════════════════════ civilians ═══════════════════════════════
-const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11, WAIT: 12, BOARD: 13 };
+const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11, WAIT: 12, BOARD: 13, FIGHT: 14, DRAG: 15 };
 const civs = [];
 let benches = [];
 const CIV_CAP = [70, 140, 220];
@@ -145,7 +191,7 @@ function spawnCiv(v, c, px, pz) {
   }
 }
 function fleeFrom(v, x, z, t = rr(7, 12)) {
-  if (v.state === ST.RAG || v.state === ST.DOWN) return;
+  if (v.state === ST.RAG || v.state === ST.DOWN || v.state === ST.FIGHT || v.state === ST.DRAG) return;
   if (v.state === ST.WAIT) stops[v.stop].wait--;
   if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
   if (v.partner) { v.partner.partner = null; v.partner = null; }
@@ -168,6 +214,22 @@ export function knock(v, vx, vy, vz) {
   if (S.sound) S.sound.oof();
 }
 
+// A blow lands: civilians have hit points. Most flee when hurt, some stand and fight back; a kick or the last hit puts them down.
+export function hurtCiv(v, dmg, dx, dz, down) {
+  if (v.state === ST.RAG || v.state === ST.DOWN) return;
+  if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .3; }
+  v.hp -= dmg;
+  if (v.hp <= 0 || down) { knock(v, dx * (down ? 9 : 6) + rr(-1, 1), down ? 4 : 3, dz * (down ? 9 : 6) + rr(-1, 1)); if (v.hp <= 0) v.hp = 14; return; }
+  v.x += dx * .3; v.z += dz * .3;                                    // a stagger, not a launch
+  if (v.state === ST.FIGHT) return;
+  if (v.brave) {
+    if (v.state === ST.WAIT) stops[v.stop].wait--;
+    if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
+    if (v.partner) { v.partner.partner = null; v.partner = null; }
+    v.state = ST.FIGHT; v.t = 14; v.cd = .4; v.sw = 0; v.hit = false;
+    if (S.sound) S.sound.oof();
+  }
+}
 function stepCiv(v, dt, px, pz) {
   v.t -= dt;
   const moveTo = (tx, tz, sp) => {
@@ -226,6 +288,26 @@ function stepCiv(v, dt, px, pz) {
     case ST.FLEE: {
       v.pose = POSE.FLEE;
       if (moveTo(v.tx, v.tz, v.speed)) { if (v.t < 0) { v.state = ST.WALK; v.speed = rr(1.1, 1.6); v.t = rr(10, 30); nextNode(v); } else nextNode(v, v.danger); }
+      break;
+    }
+    case ST.DRAG: {                                                  // hauled out through the door: slides from the seat to the kerb, then hits the ground
+      const D = v.drag, c = D.car, u = clamp(1 - v.t / D.dur, 0, 1), e = u * u * (3 - 2 * u), fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+      const sd = c.st.w * .22 + e * (c.st.w * .5 + .5 - c.st.w * .22), fw = .3 * (1 - e);
+      v.x = c.x + D.lx * sd + fx * fw; v.z = c.z + D.lz * sd + fz * fw; v.y = c.y + (c.st.body === 'bus' ? 1 : .15) * (1 - e) + .02;
+      v.yaw = c.yaw + D.side * e * 1.2; v.pose = u < .45 ? POSE.RIDE : POSE.COWER; v.ph += dt * 6;
+      if (v.t < 0) { const d = v.drag; v.drag = null; knock(v, d.lx * 5 - fx * 1.5, 2.5, d.lz * 5 - fz * 1.5); }
+      break;
+    }
+    case ST.FIGHT: {
+      const dx = px - v.x, dz = pz - v.z, d = Math.hypot(dx, dz);
+      v.yaw += wrapA(Math.atan2(dx, dz) - v.yaw) * damp(12, dt);
+      if (v.hp < 12 || v.t < 0 || d > 25 || (S.player && S.player.hp <= 0)) { v.sw = 0; v.state = ST.WALK; v.t = 10; if (v.hp < 12 && v.city) { snapToLattice(v); fleeFrom(v, px, pz); } else if (v.city) { snapToLattice(v); nextNode(v); } break; }
+      if (v.sw > 0) {                                                // mid-swing: the fist lands halfway
+        v.pose = POSE.PUNCH; v.sw += dt / .42;
+        if (!v.hit && v.sw > .5) { v.hit = true; if (d < 1.7 && S.hurtPlayer) S.hurtPlayer(rr(4, 7), v.x, v.z); }
+        if (v.sw >= 1) v.sw = 0;
+      } else if (d > 1.25) { v.pose = POSE.RUN; const st = Math.min(d - 1.1, 3.4 * dt); v.x += dx / d * st; v.z += dz / d * st; v.ph += 3.4 * dt * 3.4; }
+      else { v.pose = POSE.PUNCH; v.cd -= dt; if (v.cd <= 0) { v.sw = .001; v.hit = false; v.cd = rr(.9, 1.5); } }
       break;
     }
     case ST.COWER: v.pose = POSE.COWER; if (v.t < 0) { v.state = ST.WALK; v.t = 20; snapToLattice(v); } break;
@@ -407,7 +489,7 @@ function busStop(car, ai, dt, target, fx, fz) {
 }
 function spawnAt(v, x, z) {
   randomLook(v); v.x = x; v.z = z; v.y = v.city.y + .1; v.yaw = rr(0, 6.28);
-  v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = rr(1.1, 1.6); v.jog = false; v.state = ST.WALK; v.t = rr(10, 30); v.pi = undefined;
+  v.active = true; v.hp = undefined; v.sw = 0; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = rr(1.1, 1.6); v.jog = false; v.state = ST.WALK; v.t = rr(10, 30); v.pi = undefined;
   snapToLattice(v); nextNode(v);
 }
 // a motorbike went into something hard: the rider comes off
@@ -547,7 +629,7 @@ function onBlast(x, y, z, power) {
   }
 }
 // someone fired near these people
-export function alarm(x, z, r = 35) { for (const v of civs) if (v.active && Math.abs(v.x - x) < r && Math.abs(v.z - z) < r && v.state !== ST.RAG) fleeFrom(v, x, z); }
+export function alarm(x, z, r = 35) { for (const v of civs) if (v.active && Math.abs(v.x - x) < r && Math.abs(v.z - z) < r && v.state !== ST.RAG && v.state !== ST.FIGHT && v.state !== ST.DRAG) fleeFrom(v, x, z); }
 
 let frame = 0;
 export function updateLife(dt) {
@@ -621,7 +703,12 @@ export function drawLife(buf, sh, cx, cy, cz) {
 }
 // pop a driver out of a hijacked car: they run off
 export function ejectDriver(car) {
-  const v = civs.find(c => !c.active);
+  let v = civs.find(c => !c.active);
+  if (!v && car.ai) {                      // every civilian is out on the street: recycle the one farthest from this car
+    let bd = -1;
+    for (const c of civs) { if (c.state === ST.RAG || c.state === ST.DOWN || c.state === ST.FIGHT || c.state === ST.DRAG) continue; const d = Math.hypot(c.x - car.x, c.z - car.z); if (d > bd) { bd = d; v = c; } }
+    if (v) { if (v.state === ST.WAIT) stops[v.stop].wait--; if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; } if (v.partner) { v.partner.partner = null; v.partner = null; } }
+  }
   if (!v || !car.ai) return null;
   const city = cityAt(car.x, car.z, 10);
   v.city = city; randomLook(v); if (car.look) Object.assign(v, { shirt: car.look.shirt, pants: car.look.pants, skin: car.look.skin, hair: car.look.hair });
@@ -641,7 +728,7 @@ export function pullDriver(car, lx, lz) {
   if (car.st.body === 'moto') { throwRider(car, 6); return; }
   const d = ejectDriver(car); car.driver = null;
   if (!d) return;
-  d.x = car.x + lx * (car.st.w / 2 + .3); d.z = car.z + lz * (car.st.w / 2 + .3); d.y = car.y + .6;
-  knock(d, lx * 5 - Math.sin(car.yaw) * 1.5, 2.5, lz * 5 - Math.cos(car.yaw) * 1.5);
+  if (d.bench >= 0) d.bench = -1;
+  d.state = ST.DRAG; d.t = .5; d.drag = { car, lx, lz, dur: .5, side: lx * Math.cos(car.yaw) - lz * Math.sin(car.yaw) > 0 ? 1 : -1 }; d.pose = POSE.RIDE;
 }
 export const lifeStats = () => ({ civs: civs.filter(c => c.active).length, cars: traffic.length });

@@ -1,4 +1,4 @@
-# ComboTest
+# DefinitelyNotGTA
 
 An open-world sandbox in the browser: three cities on two islands. **Port Calder** (harbour downtown) and **Northfield** (with the airport) share the main island and a highway. **Mesa Ridge** sits across the strait, so you reach it by boat, by the ferry or by plane.
 

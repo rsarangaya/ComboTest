@@ -19,7 +19,7 @@ const inCity = i => { const c = cityAt(here().x, here().z, 20); return !!c && ci
 const doorT = (b, label) => b && b.door ? { x: b.door.x + b.door.nx * 1.5, z: b.door.z + b.door.nz * 1.5, label: label || b.name, b } : null;
 function nearestBuilding(city, type, from = here()) {
   let best = null, bd = 1e18;
-  for (const b of S.buildings) if (b.door && !b.vox && b.type === type && (city < 0 || b.city === city)) { const d = (b.door.x - from.x) ** 2 + (b.door.z - from.z) ** 2; if (d < bd) { bd = d; best = b; } }
+  for (const b of S.buildings) if (b.door && b.type === type && (city < 0 || b.city === city)) { const d = (b.door.x - from.x) ** 2 + (b.door.z - from.z) ** 2; if (d < bd) { bd = d; best = b; } }
   return best;
 }
 function nearestVehicle(kind, parkedOnly) {

@@ -1,8 +1,8 @@
-// ComboTest: boot, input, player, camera, HUD, audio and the frame loop.
+// DefinitelyNotGTA: boot, input, player, camera, HUD, audio and the frame loop.
 import { createGfx, UBO_FLOATS } from './gfx.js';
 import { HALF, N, GRID, M } from './world.js';
 import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp, lerp, rr, wrapA, damp, initGround, groundAt, water, cityAt, toast, terrainAt } from './common.js';
-import { restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
+import { damageOf, restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
 import { initLife, updateLife, drawLife, drawPerson, POSE, ejectDriver, alarm, lifeStats, throwRider, civsNear } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
@@ -55,7 +55,20 @@ progress(.9, 'Waking the city');
 
 // ───────────────────────── player ─────────────────────────
 const P = S.player = { x: w.spawns.player[0], y: w.spawns.player[1], z: w.spawns.player[2], vx: 0, vy: 0, vz: 0, yaw: w.spawns.player[3], ph: 0, ground: true,
-  look: { skin: [.86, .66, .5], hair: [.12, .08, .05], shirt: [.85, .25, .15], pants: [.18, .2, .28], long: false, h: 1 }, chute: false, deck: null, fireCD: 0, aim: 0, pose: POSE.IDLE, weapon: 'fists' };
+  look: { skin: [.86, .66, .5], hair: [.12, .08, .05], shirt: [.85, .25, .15], pants: [.18, .2, .28], long: false, h: 1 }, chute: false, deck: null, fireCD: 0, aim: 0, pose: POSE.IDLE, weapon: 'fists', hp: 100, hurtT: 99 };
+S.hurtPlayer = (dmg, fromX, fromZ) => {              // a punch lands on you
+  if (S.vehicle || P.hp <= 0) return;
+  P.hp = Math.max(0, P.hp - dmg); P.hurtT = 0; S.shake = Math.max(S.shake, .3); S.hurtFlash = 1;
+  if (S.sound) S.sound.oof();
+  if (P.hp <= 0) knockedOut();
+};
+function knockedOut() {
+  const lost = Math.min(Q.money, Math.max(10, Math.round(Q.money * .15)));
+  Q.money -= lost; P.hp = 60; P.hurtT = 0; fight.move = null;
+  if (S.mode === 'inside') leaveBuilding();
+  const sp = w.spawns.player; P.x = sp[0]; P.y = sp[1]; P.z = sp[2]; P.vx = P.vy = P.vz = 0; P.yaw = sp[3]; cam.yaw = P.yaw;
+  toast(`Knocked out. You come to near where you started, $${lost} lighter.`, 4, 'bad');
+}
 S.arms = { launcher: false };            // you start with your hands; the lighthouse keeper gives you a launcher
 const outside = { x: 0, y: 0, z: 0, yaw: 0 };   // where to come back to after an interior
 
@@ -177,8 +190,11 @@ function exitVehicle() {
 }
 
 // ───────────────────────── buildings: in and out ─────────────────────────
+// a building you are sent to stays enterable when damaged; any other is closed once half of it is gone
+const questB = () => { const t = questTarget(); return t && t.b && !t.red ? t.b : null; };
+const closed = b => b.condemned || (b.vox && damageOf(b) >= .5 && b !== questB());
 function enterBuilding(b) {
-  if (b.vox) { toast('Building damaged — can\'t enter', 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
+  if (b.vox && closed(b) && !b.condemned) { toast('Building too damaged — can\'t enter', 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
   if (b.condemned) { toast('Condemned — boarded up', 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
   outside.x = b.door.x + b.door.nx * 1.6; outside.z = b.door.z + b.door.nz * 1.6; outside.y = b.y0 + .1; outside.yaw = Math.atan2(b.door.nx, b.door.nz);
   buildInterior(b);
@@ -482,7 +498,7 @@ function drawPlayer(buf, sh) {
   if (S.vehicle) return;
   const d = Math.hypot(P.x - cam.x, P.y - cam.y, P.z - cam.z);
   if (d < .5) return;
-  if (S.mode === 'inside' || !drawFighter(buf, sh, P, P.look)) drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
+  if (!drawFighter(buf, sh, P, P.look)) drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
   if (S.mode === 'foot' && P.weapon === 'launcher' && !fight.move) {          // rocket launcher on the right shoulder
     {
       qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
@@ -533,7 +549,7 @@ function updateHud(stats) {
       const b = doorNear(P.x, P.z, 2.6);
       const gv = giverNear(P.x, P.z);
       if (gv) pr = `<b>${keyOf('interact')}</b> Talk to ${gv.name}`;
-      else if (b) { pr = (pr ? pr + ' &nbsp;·&nbsp; ' : '') + (b.vox || b.condemned ? `<span style="color:#ff8b7b">${b.name}: ${b.vox ? 'damaged' : 'boarded up'}</span>` : `<b>${keyOf('interact')}</b> Enter ${b.name}`); }
+      else if (b) { pr = (pr ? pr + ' &nbsp;·&nbsp; ' : '') + (closed(b) ? `<span style="color:#ff8b7b">${b.name}: ${b.condemned ? 'boarded up' : 'too damaged'}</span>` : `<b>${keyOf('interact')}</b> Enter ${b.name}`); }
       S.door = b;
     }
     if (P.deck && P.deck.type === 'ferry') pr = (pr ? pr + ' · ' : '') + 'Riding the ferry';
@@ -717,11 +733,16 @@ function frame(now) {
 
   // ── control ──
   const v = S.vehicle;
-  if (running) { stepQuests(dt); updateRoute(dt); }
+  if (running) { stepQuests(dt); updateRoute(dt); P.hurtT += dt; if (P.hp < 100 && P.hurtT > 6) P.hp = Math.min(100, P.hp + 4 * dt); }
+  { const hpEl = $('hp'), bar = hpEl.firstChild, hurt = $('hurt'); show(hpEl, running && P.hp < 99.5); if (P.hp < 99.5) { const wd = P.hp.toFixed(0) + '%'; if (bar._w !== wd) { bar._w = wd; bar.style.width = wd; } }
+    if (S.hurtFlash > 0) { S.hurtFlash = Math.max(0, S.hurtFlash - dt * 2.5); hurt.style.opacity = S.hurtFlash.toFixed(2); } else if (hurt._o !== '0') { hurt._o = '0'; hurt.style.opacity = 0; } }
   if (!running) {}
   else if (dialogOpen()) { if (v) v.step(dt, v.kind === 'plane' ? planeCtl : IDLEC); }
   else if (S.mode === 'inside') {
     stepInside(dt);
+    stepFight(dt, P);
+    P.weapon = 'fists';
+    if (locked() && !fight.jack) { if (mouseClicked) punch(); if (rightClicked || tap('kick')) kick(); }
     if (tap('interact') && Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) leaveBuilding();
   } else if (v) {
     if (v.wrecked && S.mode !== 'plane') { toast(v.kind === 'car' ? 'Car destroyed' : 'Boat destroyed', 2, 'bad'); exitVehicle(); }

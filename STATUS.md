@@ -48,12 +48,13 @@ A headless player bot follows the compass, the GPS line and the prompts, using o
 
 **Flight play-test (2026-12-02):** the bot taxied from the apron to the runway, took off (rolled 13 s, lifted at about 187 km/h), flew a right-hand circuit over land at 150 to 200 m, and landed on the runway at 124 km/h with a 2 m lateral error, stopping in 6 s. Findings: a bank-limited trainer turns in about 375 m, so waypoints need a capture radius over 250 m or the pilot orbits forever; the first landing came down 64 m short on rising ground at the runway's west end (a pilot tuning problem, not a game bug). Nothing in the game needed fixing.
 
+**Round 2026-12-02b (user feedback):** renamed DefinitelyNotGTA (save keys keep the `combo.` prefix so old saves load). Civilians have hit points (about 5 punches; a kick or the last hit knocks them down) and about 3 in 10 fight back; the same holds for people inside buildings, and you can now punch and kick indoors. You have 100 health with a bar, a red vignette, regeneration after 6 s unhurt, and a knock-out that costs 15% of your money and wakes you at the start point. Two-piece legs and arms, shoes, hands, belt, shoulders, face (eyes, brows, nose, ears) and hair styles on people near the camera; no extra draw calls (3.4k boxes, 8.4k round, 9 calls). Smoke puffs: 80% fewer and half the size (the renderer has no translucency, so this stands in for opacity). A building closes only when 50% is gone, and never when it is the current quest target (quest lookups no longer skip damaged buildings). Pulled drivers now slide out of the door and drop to the road; the cause of "nobody shown" was a full civilian pool, so the farthest civilian is recycled. Road flicker: highway slabs overlapped coplanar at every joint; alternate segments now sit 4 cm higher (not confirmed by eye: no GPU here).
+
 ## Known rough edges
 
 - Driving at speed through grid corners is easy to clip; there is no lane assist. The new car model is tested by script only; it still needs a real-device feel pass (steering rate, assist strength, per-style grip) and an AI traffic check at corners.
 - The bot has now flown take-off, a full circuit and a landing (`tools/flight.cjs`, run with `node tools/bot.cjs ./flight.cjs` from `tools/` while `node serve.mjs` is up; the pilot runs inside the page because polling from outside is too slow on a software renderer). It still has not played the ferry, the lighthouse, the condemned tower or the side-job chains end to end.
-- Civilians don't fight back, and there's no police response to crime.
-- The player has no health: explosions and falls only shake the camera.
+- There's no police response to crime. Explosions, falls and crashes still don't hurt the player (only punches do).
 - Saves drop an active side job.
 - AI traffic doesn't collide with other AI traffic (it brakes instead).
 - Saves live in the browser's local storage, so they don't carry over to another browser or device.
