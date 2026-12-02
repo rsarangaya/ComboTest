@@ -16,6 +16,7 @@ const SHIRT = [[.85, .2, .2], [.2, .4, .8], [.95, .95, .92], [.2, .6, .35], [.95
 const PANTS = [[.15, .2, .35], [.2, .2, .22], [.5, .42, .3], [.3, .3, .32], [.1, .1, .12], [.6, .55, .45]];
 export function randomLook(o = {}) {
   o.skin = pick(SKIN); o.hair = pick(HAIR); o.shirt = pick(SHIRT); o.pants = pick(PANTS); o.long = Math.random() < .45; o.h = rr(.92, 1.08);
+  o.brolly = Math.random() < .6 ? pick([[.1, .1, .12], [.75, .1, .12], [.15, .3, .6], [.9, .75, .1], [.2, .5, .3]]) : null;
   return o;
 }
 // pose-driven person. q (optional) overrides the upright yaw frame (ragdolls, lying down)
@@ -67,6 +68,11 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
   const r = L.hair;
   part(buf, F, 0, 1.75 * h, -.025, .245, .2, .26, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
   if (L.long && dist < 50) part(buf, F, 0, 1.6 * h, -.1, .24, .38, .1, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
+  if (L.brolly && S.wet > .3 && dist < 90 && (pose === POSE.WALK || pose === POSE.IDLE || pose === POSE.TALK || pose === POSE.SIT)) {
+    const u = L.brolly;
+    part(buf, F, -.2, 1.95 * h, .1, .03, .9, .03, M.METAL, .2, .2, .2, null, 0, SH.CYLY);
+    part(buf, F, -.2, 2.42 * h, .1, 1.15, .32, 1.15, M.SOLID, u[0], u[1], u[2], null, 0, SH.ELL);
+  }
   if (pose === POSE.PHONE && dist < 40) limb(buf, F, .29, 1.47 * h, 0, armA, .02, -.66 * h, .06, .06, .14, .03, M.SOLID, .1, .1, .1);
   if (sh && pose !== POSE.SWIM && pose !== POSE.HANG) sh.add(x, y, z, yaw, .38, .3, .45);
 }
@@ -472,7 +478,7 @@ export function updateLife(dt) {
   const P = S.player, px = S.camX ?? P.x, pz = S.camZ ?? P.z;
   // civilians: only in the city the player is in or near
   const city = cityAt(P.x, P.z, 160);
-  const cap = CIV_CAP[S.quality];
+  const cap = Math.round(CIV_CAP[S.quality] * (S.night > .6 ? .45 : 1) * (S.wet > .5 ? .75 : 1));
   let n = 0;
   for (let i = 0; i < civs.length; i++) {
     const v = civs[i];

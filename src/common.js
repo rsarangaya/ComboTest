@@ -8,7 +8,7 @@ export const S = {
   player: null, vehicle: null, inside: null,
   vehicles: [], buildings: [], cities: [],
   quality: 1,              // 0 low, 1 medium, 2 high
-  shake: 0, msg: null,
+  shake: 0, msg: null, rough: 1,
 };
 
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -137,7 +137,7 @@ export function onRoad(x, z) {        // paved? (cars grip, civilians avoid)
   }
   return roadAt(x, z) > -1e8;
 }
-export const water = (x, z) => waveHeight(x, z, S.t);
+export const water = (x, z) => waveHeight(x, z, S.t) * S.rough;
 export function cityAt(x, z, m = 0) {
   for (const c of S.world.cities) if (x > c.x0 - m && x < c.x1 + m && z > c.z0 - m && z < c.z1 + m) return c;
   return null;

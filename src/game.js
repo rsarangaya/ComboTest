@@ -6,6 +6,8 @@ import { initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, v
 import { Car, Boat, Plane } from './vehicles.js';
 import { initLife, updateLife, drawLife, drawPerson, POSE, ejectDriver, alarm, lifeStats } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
+import { initQuests, stepQuests, drawQuests, questHud, questTarget, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
+import { env, updateEnv, drawRain, LABEL, clockText, skipHours, KINDS } from './env.js';
 
 const $ = id => document.getElementById(id);
 const T0 = performance.now();
@@ -45,6 +47,7 @@ const dyn = new Inst(20000, 16000), dynBuf = gfx.instances(dyn.cap), dynRoundBuf
 const shadows = new Shadows(2500), shadowBuf = gfx.instances(shadows.cap, 8);
 const roomBuf = gfx.instances(room.inst.cap), roomRoundBuf = gfx.instances(room.inst.r.cap);
 initLife(w);
+initQuests(); showQuestUi(false);
 progress(.9, 'Waking the city');
 
 // ───────────────────────── player ─────────────────────────
@@ -83,6 +86,7 @@ function initAudio() {
   const loopNoise = (type, f) => { const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const fl = AC.createBiquadFilter(); fl.type = type; fl.frequency.value = f; const g = AC.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(master); s.start(); return { g, fl }; };
   wind = loopNoise('bandpass', 600);
   const sea = loopNoise('lowpass', 380); sea.g.gain.value = .05; S.seaGain = sea.g;
+  S.rainGain = loopNoise('highpass', 2500).g;
   const o = AC.createOscillator(); o.type = 'sawtooth'; const o2 = AC.createOscillator(); o2.type = 'square';
   const fl = AC.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 500; const g = AC.createGain(); g.gain.value = 0;
   o.connect(fl); o2.connect(fl); fl.connect(g).connect(master); o.start(); o2.start();
@@ -166,6 +170,7 @@ function exitVehicle() {
 // ───────────────────────── buildings: in and out ─────────────────────────
 function enterBuilding(b) {
   if (b.vox) { toast('Building damaged — can\'t enter', 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
+  if (b.condemned) { toast('Condemned — boarded up', 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
   outside.x = b.door.x + b.door.nx * 1.6; outside.z = b.door.z + b.door.nz * 1.6; outside.y = b.y0 + .1; outside.yaw = Math.atan2(b.door.nx, b.door.nz);
   buildInterior(b);
   roomBuf.write(room.inst.d, room.inst.n); roomRoundBuf.write(room.inst.r.d, room.inst.r.n);
@@ -182,7 +187,7 @@ function leaveBuilding() {
   cam.yaw = P.yaw; cam.pitch = -.1;
   if (S.sound) S.sound.door();
 }
-S.onDamage = b => { if (S.inside === b) leaveBuilding(); };
+S.onDamage = b => { if (S.inside === b) leaveBuilding(); S.onBuildingDamaged?.(b); };
 
 // ───────────────────────── stepping on boats ─────────────────────────
 function deckAt(x, z, y) {
@@ -381,9 +386,10 @@ function fillUniforms(aspect, indoor) {
     U[c * 4 + r] = s;
   }
   U[16] = ex; U[17] = ey; U[18] = ez; U[19] = S.t;
-  U[20] = SUN[0]; U[21] = SUN[1]; U[22] = SUN[2]; U[23] = indoor ? 1 : 0;
-  U[24] = .7; U[25] = .79; U[26] = .88; U[27] = 1 / 3300;
-  U[28] = gfx.reversedZ ? 1 : 0;
+  U[20] = env.sun[0]; U[21] = env.sun[1]; U[22] = env.sun[2]; U[23] = indoor ? 1 : 0;
+  U[24] = env.fogCol[0]; U[25] = env.fogCol[1]; U[26] = env.fogCol[2]; U[27] = env.fogK;
+  U[28] = gfx.reversedZ ? 1 : 0; U[29] = env.night; U[30] = env.cloud; U[31] = S.wet;
+  U[44] = env.sunCol[0]; U[45] = env.sunCol[1]; U[46] = env.sunCol[2]; U[47] = env.flash * (1 - env.night * .3); U[48] = env.rough; U[49] = env.storm;
   const ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * aspect;
   U[32] = rx * tx; U[33] = ry * tx; U[34] = rz * tx; U[36] = ux * ty; U[37] = uy * ty; U[38] = uz * ty; U[40] = f[0]; U[41] = f[1]; U[42] = f[2];
 }
@@ -424,7 +430,7 @@ function placeName() {
   return P.x > 900 ? 'Mesa Island' : 'Countryside';
 }
 const HINT = {
-  foot: 'WASD move · Shift run · Space jump · Click fire · E door · F vehicle · M map',
+  foot: 'WASD move · Shift run · Space jump · Click fire · E door/talk · F vehicle · M map · J journal',
   swim: 'WASD swim · Space climb out · F board a boat',
   car: 'W/S drive · A/D steer · Space handbrake · H horn · F get out',
   boat: 'W/S throttle · A/D steer · F get out',
@@ -434,7 +440,7 @@ const HINT = {
 let promptFor = null;
 function updateHud(stats) {
   const v = S.vehicle;
-  setText(hud.where, placeName() + '<small>' + HINT[S.mode] + '</small>');
+  setText(hud.where, placeName() + ` <span class="clk">${clockText(env.hour)} · ${LABEL[env.kind]}</span><small>` + HINT[S.mode] + '</small>');
   // what can I do here?
   let pr = '';
   promptFor = null;
@@ -443,7 +449,10 @@ function updateHud(stats) {
     if (veh) { pr = `<b>F</b> ${veh.kind === 'car' ? (veh.ai && !veh.ai.parked ? 'Take this car' : 'Drive') : veh.kind === 'boat' ? (veh.type === 'ferry' ? 'Captain the ferry' : 'Take the boat') : 'Fly the ' + veh.sp.name}`; promptFor = veh; }
     if (S.mode === 'foot') {
       const b = doorNear(P.x, P.z, 2.6);
-      if (b) { pr = (pr ? pr + ' &nbsp;·&nbsp; ' : '') + (b.vox ? `<span style="color:#ff8b7b">${b.name}: damaged</span>` : `<b>E</b> Enter ${b.name}`); S.door = b; } else S.door = null;
+      const gv = giverNear(P.x, P.z);
+      if (gv) pr = `<b>E</b> Talk to ${gv.name}`;
+      else if (b) { pr = (pr ? pr + ' &nbsp;·&nbsp; ' : '') + (b.vox || b.condemned ? `<span style="color:#ff8b7b">${b.name}: ${b.vox ? 'damaged' : 'boarded up'}</span>` : `<b>E</b> Enter ${b.name}`); }
+      S.door = b;
     }
     if (P.deck && P.deck.type === 'ferry') pr = (pr ? pr + ' · ' : '') + 'Riding the ferry';
   } else if (S.mode === 'inside') {
@@ -510,6 +519,12 @@ function drawMinimap() {
     c.fillRect(x - 2, y - 2, 4, 4);
   }
   c.restore();
+  const qt = questTarget();
+  if (qt) {
+    let x = (qt.x - P.x) * scale, y = (qt.z - P.z) * scale; const l = Math.hypot(x, y); if (l > 80) { x *= 80 / l; y *= 80 / l; }
+    const a = cam.yaw + Math.PI, rx = x * Math.cos(a) - y * Math.sin(a), ry = x * Math.sin(a) + y * Math.cos(a);
+    c.fillStyle = qt.red ? '#ff4a3a' : '#ffcf3b'; c.strokeStyle = '#000'; c.beginPath(); c.arc(90 + rx, 90 + ry, 5, 0, 6.283); c.fill(); c.stroke();
+  }
   c.save(); c.translate(90, 90); c.rotate(cam.yaw - (S.vehicle ? S.vehicle.yaw : P.yaw));
   c.fillStyle = '#ff7043'; c.strokeStyle = '#000'; c.beginPath(); c.moveTo(0, -8); c.lineTo(6, 6); c.lineTo(0, 3); c.lineTo(-6, 6); c.closePath(); c.fill(); c.stroke();
   c.restore();
@@ -528,6 +543,7 @@ function drawBigMap() {
     c.fillStyle = v.kind === 'plane' ? '#ffe27a' : v.type === 'ferry' ? '#7fd3ff' : '#e8f4ff';
     c.beginPath(); c.arc(m(v.x), m(v.z), v.type === 'cargo' ? 6 : 4, 0, 6.283); c.fill();
   }
+  const qt = questTarget(); if (qt) { c.fillStyle = qt.red ? '#ff4a3a' : '#ffcf3b'; c.strokeStyle = '#000'; c.lineWidth = 2; c.beginPath(); c.moveTo(m(qt.x), m(qt.z) - 12); c.lineTo(m(qt.x) + 8, m(qt.z)); c.lineTo(m(qt.x), m(qt.z) + 12); c.lineTo(m(qt.x) - 8, m(qt.z)); c.closePath(); c.fill(); c.stroke(); }
   c.fillStyle = '#ff5722'; c.beginPath(); c.arc(m(S.vehicle ? S.vehicle.x : S.mode === 'inside' ? outside.x : P.x), m(S.vehicle ? S.vehicle.z : S.mode === 'inside' ? outside.z : P.z), 8, 0, 6.283); c.fill();
   c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
   c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(0, W - 30, W, 30); c.fillStyle = '#fff'; c.font = '14px system-ui';
@@ -563,17 +579,20 @@ function resize(force) {
 
 // ───────────────────────── the frame ─────────────────────────
 let last = performance.now(), fpsT = 0, fpsN = 0, fps = 0, frameMs = 0, cpuMs = 0, lastStats = { calls: 0, tris: 0 }, slow = 0, fast = 0, hudT = 0, miniT = 0;
-const IDLEC = { throttle: 0, steer: 0, brake: true };
+const IDLEC = { throttle: 0, steer: 0, brake: true }, INDOOR = [.1, .09, .08];
+S.wet = 0;
+function thunder(delay) { if (S.sound) setTimeout(() => S.sound.boom(400 + delay * 300, 3), delay * 1000); }
 const carCtl = { throttle: 0, steer: 0, brake: false };
 const planeCtl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
 S.throttle = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min((now - last) / 1000, 1 / 20); last = now;
+  const real = (now - last) / 1000, dt = Math.min(real, 1 / 20); last = now;
   const c0 = performance.now();
-  frameMs += (dt * 1000 - frameMs) * .05;
+  frameMs += (real * 1000 - frameMs) * .05;
   if (paused || !running) { pressed.clear(); mouseClicked = false; return; }
   S.t += dt; S.dt = dt;
+  updateEnv(S.t, dt, thunder); S.rough = env.rough; S.night = env.night; S.wet += (Math.min(1, env.rain * 1.3) - S.wet) * damp(env.rain > S.wet ? .15 : .03, dt);
   if (gfx.lost) { window.failStart('Graphics device lost: ' + gfx.lost.message + '. Reload the page.'); pause(true); return; }
   if (S.msg) { S.msg.t -= dt; if (S.msg.t <= 0) S.msg = null; }
   P.fireCD -= dt; P.aim -= dt;
@@ -581,10 +600,15 @@ function frame(now) {
   // global keys
   if (tap('KeyM')) { mapOpen = !mapOpen; show(big, mapOpen); }
   if (tap('KeyP') || tap('F3')) showPerf = !showPerf;
+  if (tap('KeyJ')) toggleJournal();
+  if (tap('KeyX')) dropJob();
+  if (tap('KeyT')) { skipHours(1); toast(clockText((env.hour + 1) % 24), 1); }
 
   // ── control ──
   const v = S.vehicle;
-  if (S.mode === 'inside') {
+  stepQuests(dt);
+  if (dialogOpen()) { if (v) v.step(dt, v.kind === 'plane' ? planeCtl : IDLEC); }
+  else if (S.mode === 'inside') {
     stepInside(dt);
     if (tap('KeyE') && Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) leaveBuilding();
   } else if (v) {
@@ -594,6 +618,7 @@ function frame(now) {
       if (keys.has('ControlLeft') || keys.has('ControlRight')) S.throttle = Math.max(0, S.throttle - dt * .7);
       planeCtl.pitch = k('KeyS') - k('KeyW'); planeCtl.roll = k('KeyD') - k('KeyA'); planeCtl.yaw = k('KeyE') - k('KeyQ');
       planeCtl.throttle = S.throttle; planeCtl.brake = keys.has('Space');
+      if (env.storm > .2 && !v.onGround) { const g = env.storm * (.35 + .25 * Math.sin(S.t * 1.7)); planeCtl.pitch += Math.sin(S.t * 3.1) * Math.sin(S.t * .7) * g; planeCtl.roll += Math.sin(S.t * 2.3 + 1) * g; }
       v.step(dt, planeCtl);
       if (mouseDown && !v.wrecked) fireFromPlane(v);
       if (v.wrecked) {             // thrown clear of the wreck
@@ -613,7 +638,9 @@ function frame(now) {
   } else {
     stepFoot(dt);
     if (tap('KeyF')) { const nv = nearestVehicle(); if (nv) enterVehicle(nv); }
-    if (tap('KeyE') && S.door && S.mode === 'foot') enterBuilding(S.door);
+    const gv = giverNear(P.x, P.z);
+    if (tap('KeyE') && gv) talkTo(gv);
+    else if (tap('KeyE') && S.door && S.mode === 'foot') enterBuilding(S.door);
     if (mouseDown && S.mode === 'foot' && locked()) fireFromPlayer();
   }
 
@@ -645,6 +672,7 @@ function frame(now) {
       if (d < lim) o.draw(dyn, shadows, d);
     }
     drawLife(dyn, shadows, cam.x, cam.y, cam.z);
+    drawQuests(dyn, shadows, cam.x, cam.z);
     drawPlayer(dyn, shadows);
     stepRockets(dt, dyn);
     stepParticles(dt, dyn);
@@ -658,14 +686,16 @@ function frame(now) {
   fillUniforms(canvas.width / canvas.height, !outdoor);
   const boxes = outdoor ? [staticBuf, intactBuf, voxBuf, dynBuf] : [roomBuf, dynBuf];
   const rounds = outdoor ? [staticRoundBuf, dynRoundBuf] : [roomRoundBuf, dynRoundBuf];
-  lastStats = gfx.render({ u: U, outdoor, boxes, rounds, shadows: shadowBuf, clear: outdoor ? [.7, .79, .88] : [.1, .09, .08] });
+  lastStats = gfx.render({ u: U, outdoor, boxes, rounds, shadows: shadowBuf, clear: outdoor ? env.fogCol : INDOOR });
+  drawRain(dt, !outdoor || (S.mode === 'car' && cam.cockpit), -Math.sin(cam.yaw) * .2);
+  if (S.rainGain) S.rainGain.gain.value = outdoor ? env.rain * .16 : env.rain * .04;
   pressed.clear(); mouseClicked = false;
   if (S.seaGain) S.seaGain.gain.value = outdoor ? clamp(.1 - Math.abs(cam.y) * .001, .02, .1) : 0;
   if (engine) updateEngine(dt);
 
   // ── stats, adaptive resolution, HUD ──
   cpuMs += (performance.now() - c0 - cpuMs) * .05;
-  fpsN++; fpsT += dt;
+  fpsN++; fpsT += real;
   if (fpsT > .5) {
     fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
     if (fps < 50) { slow++; fast = 0; } else if (fps > 58) { fast++; slow = 0; }
@@ -678,7 +708,7 @@ function frame(now) {
     const ls = lifeStats();
     const stats = `${fps.toFixed(0)} fps · ${frameMs.toFixed(1)} ms (cpu ${cpuMs.toFixed(1)})\n${lastStats.calls} draw calls · ${(lastStats.tris / 1000).toFixed(0)}k tris\n` +
       `${(staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count).toLocaleString()} boxes · ${(staticRoundBuf.count + dynRoundBuf.count).toLocaleString()} round · ${ls.civs} people · ${ls.cars} cars\n${gfx.backend} · ${canvas.width}×${canvas.height} · load ${(loadMs / 1000).toFixed(2)} s`;
-    updateHud(stats);
+    updateHud(stats); questHud(cam.yaw);
     S.perf = { fps, frameMs, cpuMs, calls: lastStats.calls, tris: lastStats.tris, boxes: staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count, round: staticRoundBuf.count + dynRoundBuf.count, backend: gfx.backend, w: canvas.width, h: canvas.height, loadMs, civs: ls.civs, cars: ls.cars };
   }
   if (miniT <= 0) { miniT = 1 / 15; if (outdoor) drawMinimap(); if (mapOpen) drawBigMap(); }
@@ -712,10 +742,10 @@ const playBtn = $('play');
 playBtn.classList.remove('hidden');
 const start = () => {
   if (running) return;
-  running = true; $('load').classList.add('hidden'); show($('hud'), true);
+  running = true; $('load').classList.add('hidden'); show($('hud'), true); showQuestUi(true);
   lockPointer(); initAudio(); toast('Welcome to Port Calder', 2.5, 'good');
 };
 playBtn.onclick = start;
 if (params.has('autostart')) start();
-window.__combo = { S, P, cam, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
+window.__combo = { S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
 requestAnimationFrame(frame);

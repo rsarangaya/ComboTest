@@ -23,11 +23,11 @@ const WAVE_WGSL = WK.map(w => `vec4f(${f(w[0])}, ${f(w[1])}, ${f(w[2])}, ${f(w[3
 const OMEGA_WGSL = WK.map(w => f(w[4])).join(', ');
 const WAVE_GLSL = WK.map(w => `vec4(${f(w[0])}, ${f(w[1])}, ${f(w[2])}, ${f(w[3])})`).join(', ');
 
-export const UBO_FLOATS = 48;   // vp(16) eye(4) sun(4) fog(4) prm(4) camR(4) camU(4) camF(4) ext(4)
+export const UBO_FLOATS = 52;   // vp(16) eye(4) sun(4) fog(4) prm(4: reversedZ, night, cloud, wet) camR camU camF ext(4: sun colour, lightning) wx(4: wave roughness, storm)
 
 // ════════════════════════════════ WGSL ════════════════════════════════
 const W_COMMON = /* wgsl */`
-struct U { vp: mat4x4f, eye: vec4f, sun: vec4f, fog: vec4f, prm: vec4f, camR: vec4f, camU: vec4f, camF: vec4f, ext: vec4f };
+struct U { vp: mat4x4f, eye: vec4f, sun: vec4f, fog: vec4f, prm: vec4f, camR: vec4f, camU: vec4f, camF: vec4f, ext: vec4f, wx: vec4f };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var bathyTex: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -42,22 +42,26 @@ fn vnoise(p: vec2f) -> f32 {
 fn sunDir() -> vec3f { return u.sun.xyz; }
 fn horizon(d: vec3f) -> vec3f {
   let s = max(dot(d, sunDir()), 0.0);
-  return u.fog.rgb + vec3f(1.0, 0.72, 0.42) * pow(s, 6.0) * 0.35;
+  return u.fog.rgb + vec3f(1.0, 0.72, 0.42) * pow(s, 6.0) * 0.35 * (1.0 - u.prm.z) * (1.0 - u.prm.y);
 }
 fn skyColor(d: vec3f) -> vec3f {
-  let h = clamp(d.y, 0.0, 1.0);
-  var c = mix(horizon(d), vec3f(0.18, 0.38, 0.72), pow(h, 0.5));
+  let h = clamp(d.y, 0.0, 1.0); let night = u.prm.y; let cloud = u.prm.z;
+  let zen = mix(mix(vec3f(0.18, 0.38, 0.72), vec3f(0.42, 0.45, 0.5), cloud), vec3f(0.008, 0.014, 0.04), night);
+  var c = mix(horizon(d), zen, pow(h, 0.5));
   let s = max(dot(d, sunDir()), 0.0);
-  c += vec3f(1.0, 0.85, 0.6) * (pow(s, 900.0) * 6.0 + pow(s, 40.0) * 0.18);
+  c += u.ext.rgb * (pow(s, 900.0) * 6.0 + pow(s, 40.0) * 0.16) * (1.0 - cloud) * (1.0 - cloud);
   if (d.y > 0.01) {
-    let uv = d.xz / (d.y + 0.08) * 0.9 + vec2f(u.eye.w * 0.004, u.eye.w * 0.0015);
-    var n = vnoise(uv * 1.3) * 0.55 + vnoise(uv * 2.9 + 7.0) * 0.3 + vnoise(uv * 6.1 - 3.0) * 0.15;
-    let cov = smoothstep(0.52, 0.78, n) * smoothstep(0.01, 0.2, d.y);
-    let lit = vec3f(1.0, 0.97, 0.92) * (0.85 + 0.25 * s);
-    c = mix(c, lit, cov * 0.85);
+    let uv = d.xz / (d.y + 0.08) * 0.9 + vec2f(u.eye.w * 0.004, u.eye.w * 0.0015) * (1.0 + u.wx.y * 3.0);
+    let st = step(0.9965, hash2(floor(d.xz / (d.y + 0.3) * 260.0))) * night * (1.0 - cloud) * smoothstep(0.05, 0.3, d.y);
+    c += vec3f(st);
+    let n = vnoise(uv * 1.3) * 0.55 + vnoise(uv * 2.9 + 7.0) * 0.3 + vnoise(uv * 6.1 - 3.0) * 0.15;
+    let cov = smoothstep(0.52 - cloud * 0.5, 0.78 - cloud * 0.3, n) * smoothstep(0.01, 0.2, d.y);
+    let lit = mix(vec3f(1.0, 0.97, 0.92) * (0.85 + 0.25 * s), vec3f(0.36, 0.38, 0.42), cloud * 0.55 + u.wx.y * 0.35) * mix(vec3f(1.0), u.ext.rgb * 0.7 + 0.2, 0.5) * (1.0 - night * 0.88) + u.ext.w * 0.8;
+    c = mix(c, lit, cov * (0.85 + cloud * 0.15));
   }
   return c;
 }
+fn skyCheap(d: vec3f) -> vec3f { return mix(horizon(d), mix(mix(vec3f(0.18, 0.38, 0.72), vec3f(0.42, 0.45, 0.5), u.prm.z), vec3f(0.008, 0.014, 0.04), u.prm.y), sqrt(clamp(d.y, 0.0, 1.0))); }
 fn fogged(c: vec3f, w: vec3f) -> vec3f {
   let v = w - u.eye.xyz; let d = length(v);
   let k = d * u.fog.w;
@@ -75,11 +79,14 @@ fn shade(base: vec3f, n: vec3f, w: vec3f, emit: vec3f, spec: f32) -> vec3f {
   }
   let l = sunDir();
   let sun = max(dot(n, l), 0.0);
-  let amb = mix(vec3f(0.3, 0.27, 0.25), vec3f(0.42, 0.5, 0.66), n.y * 0.5 + 0.5);
-  c = base * (amb + vec3f(1.12, 0.98, 0.82) * sun) + emit;
-  if (spec > 0.0) {
+  let wet = u.prm.w * smoothstep(0.4, 0.9, n.y);
+  var b = base * (1.0 - wet * 0.35);
+  let amb = mix(vec3f(0.3, 0.27, 0.25), vec3f(0.42, 0.5, 0.66), n.y * 0.5 + 0.5) * (1.0 - u.prm.y * 0.84) * (1.0 - u.prm.z * 0.2) + u.ext.w * 0.7;
+  c = b * (amb + u.ext.rgb * sun) + emit;
+  let sp = spec + wet * 0.8;
+  if (sp > 0.0) {
     let v = normalize(u.eye.xyz - w); let h = normalize(v + l);
-    c += vec3f(1.0, 0.9, 0.75) * pow(max(dot(n, h), 0.0), 60.0) * spec * sun;
+    c += u.ext.rgb * pow(max(dot(n, h), 0.0), 60.0) * sp * sun;
   }
   return fogged(c, w);
 }
@@ -146,10 +153,10 @@ fn windows(cell: vec2f, fw: vec2f, x0: f32, x1: f32, y0: f32, y1: f32) -> f32 {
       else { win = windows(cell, fw, 0.4, 0.6, 0.4, 0.7) * step(0.66, fract(cell.x / 3.0)); base = mix(base, vec3f(0.78, 0.16, 0.13), step(0.5, fract(w.y / 6.0))); }
       win = mix(win, select(0.45, 0.25, style >= 1u), far);
       let v = normalize(w - u.eye.xyz);
-      let refl = skyColor(reflect(v, n));
+      let refl = skyCheap(reflect(v, n));
       let glass = mix(vec3f(0.05, 0.08, 0.12), refl * 0.55, 0.45 + 0.3 * r);
       base = mix(base, glass, win);
-      emit = vec3f(1.0, 0.7, 0.38) * win * step(0.9, r) * (1.0 - far) * 0.35;
+      emit = vec3f(1.0, 0.72, 0.4) * win * step(0.9 - u.prm.y * 0.42, r) * mix(1.0 - far, 0.7, u.prm.y) * (0.35 + u.prm.y * 1.3);
       spec = win * 0.8;
       if (mat == 1u) { base *= 0.68 + 0.32 * smoothstep(0.0, 3.0, i.lp.y + i.size.y * 0.5); }
     } else { base *= 0.55 + 0.1 * hash2(floor(w.xz * 2.0)); }
@@ -193,7 +200,7 @@ fn windows(cell: vec2f, fw: vec2f, x0: f32, x1: f32, y0: f32, y1: f32) -> f32 {
   } else if (mat == 5u) {                        // glass
     let v = normalize(w - u.eye.xyz);
     let fr = 0.15 + 0.85 * pow(1.0 - abs(dot(v, n)), 4.0);
-    base = mix(base * 0.4, skyColor(reflect(v, n)) * 0.7, fr); spec = 1.0;
+    base = mix(base * 0.4, skyCheap(reflect(v, n)) * 0.7, fr); spec = 1.0;
   } else if (mat == 6u) { base *= 0.72 + 0.5 * hash3(floor(w * 1.7));
   } else if (mat == 7u) {                        // floor tiles
     let t = fract((w.xz + 0.5) / 1.2);
@@ -293,7 +300,7 @@ struct FOut { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 };
   var base = i.color; var emit = vec3f(0); var spec = 0.0;
   if (i.mat == 6u) { base *= (0.7 + 0.45 * vnoise(w.xz * 1.6 + vec2f(w.y * 1.3, 0.0))) * (0.72 + 0.28 * (n.y * 0.5 + 0.5)); }
   else if (i.mat == 2u) { emit = i.color; base = i.color * 0.3; }
-  else if (i.mat == 5u) { let v = normalize(w - u.eye.xyz); base = mix(base * 0.4, skyColor(reflect(v, n)) * 0.7, 0.2 + 0.8 * pow(1.0 - abs(dot(v, n)), 4.0)); spec = 1.0; }
+  else if (i.mat == 5u) { let v = normalize(w - u.eye.xyz); base = mix(base * 0.4, skyCheap(reflect(v, n)) * 0.7, 0.2 + 0.8 * pow(1.0 - abs(dot(v, n)), 4.0)); spec = 1.0; }
   else if (i.mat == 10u) { spec = 0.7; }
   else { spec = 0.12; }
   let clip = u.vp * vec4f(w, 1.0);
@@ -335,7 +342,7 @@ fn seabed(p: vec2f) -> f32 { return textureSampleLevel(bathyTex, samp, (p + ${f(
   for (var k = 0; k < 4; k++) {
     let W = WAVES[k];
     let ph = dot(W.xy, base) * W.z - OMEGA[k] * u.eye.w;
-    let a = W.w * att * fade;
+    let a = W.w * att * fade * u.wx.x;
     p.y += a * sin(ph);
     p.x -= W.x * a * 1.1 * cos(ph); p.z -= W.y * a * 1.1 * cos(ph);
   }
@@ -348,7 +355,7 @@ fn seabed(p: vec2f) -> f32 { return textureSampleLevel(bathyTex, samp, (p + ${f(
   for (var k = 0; k < 4; k++) {
     let W = WAVES[k];
     let ph = dot(W.xy, i.base) * W.z - OMEGA[k] * t;
-    g += W.xy * (W.w * att * W.z * cos(ph)) * clamp(2.0 - d * W.z / 150.0, 0.0, 1.0);
+    g += W.xy * (W.w * att * u.wx.x * W.z * cos(ph)) * clamp(2.0 - d * W.z / 150.0, 0.0, 1.0);
   }
   let rf = exp(-d * 0.006);
   let b = i.base;
@@ -363,10 +370,10 @@ fn seabed(p: vec2f) -> f32 { return textureSampleLevel(bathyTex, samp, (p + ${f(
   let shallow = exp(-i.depth / 5.0);
   var body = mix(vec3f(0.02, 0.1, 0.17), vec3f(0.06, 0.36, 0.4), shallow);
   body = mix(body, vec3f(0.42, 0.55, 0.45), exp(-i.depth / 1.2) * 0.7);
-  body *= 0.55 + 0.45 * max(dot(n, sunDir()), 0.0);
+  body *= (0.55 + 0.45 * max(dot(n, sunDir()), 0.0)) * (1.0 - u.prm.y * 0.85) * (1.0 - u.prm.z * 0.3);
   var col = mix(body, refl, fr);
   let h = normalize(v + sunDir());
-  col += vec3f(1.0, 0.9, 0.7) * pow(max(dot(n, h), 0.0), 380.0) * 4.0;
+  col += u.ext.rgb * pow(max(dot(n, h), 0.0), 380.0) * 4.0 * (1.0 - u.prm.z * 0.8);
   let foam = smoothstep(0.6, 0.1, i.depth) * (0.4 + 0.4 * sin(t * 1.7 + (b.x + b.y) * 0.25)) * (0.5 + vnoise(b * 0.3 + t * 0.2));
   let crest = smoothstep(0.42, 0.62, w.y) * 0.35;
   col = mix(col, vec3f(0.92, 0.95, 0.95), clamp(foam * 0.7 + crest * vnoise(b * 0.8 + t * 0.3), 0.0, 0.85));
@@ -402,7 +409,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1
 // ════════════════════════════════ GLSL ES 3.0 ════════════════════════════════
 const G_HEAD = `#version 300 es
 precision highp float; precision highp int;
-layout(std140) uniform U { mat4 vp; vec4 eye; vec4 sun; vec4 fog; vec4 prm; vec4 camR; vec4 camU; vec4 camF; vec4 ext; };
+layout(std140) uniform U { mat4 vp; vec4 eye; vec4 sun; vec4 fog; vec4 prm; vec4 camR; vec4 camU; vec4 camF; vec4 ext; vec4 wx; };
 uniform sampler2D bathyTex;
 `;
 const G_COMMON = G_HEAD + `
@@ -413,20 +420,24 @@ float hash3(vec3 q) { vec3 p3 = fract(q * 0.1031); p3 += dot(p3, p3.zyx + 31.32)
 float vnoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y); }
 vec3 sunDir() { return sun.xyz; }
-vec3 horizon(vec3 d) { float s = max(dot(d, sunDir()), 0.0); return fog.rgb + vec3(1.0, 0.72, 0.42) * pow(s, 6.0) * 0.35; }
+vec3 horizon(vec3 d) { float s = max(dot(d, sunDir()), 0.0); return fog.rgb + vec3(1.0, 0.72, 0.42) * pow(s, 6.0) * 0.35 * (1.0 - prm.z) * (1.0 - prm.y); }
 vec3 skyColor(vec3 d) {
-  float h = clamp(d.y, 0.0, 1.0);
-  vec3 c = mix(horizon(d), vec3(0.18, 0.38, 0.72), pow(h, 0.5));
+  float h = clamp(d.y, 0.0, 1.0); float night = prm.y; float cloud = prm.z;
+  vec3 zen = mix(mix(vec3(0.18, 0.38, 0.72), vec3(0.42, 0.45, 0.5), cloud), vec3(0.008, 0.014, 0.04), night);
+  vec3 c = mix(horizon(d), zen, pow(h, 0.5));
   float s = max(dot(d, sunDir()), 0.0);
-  c += vec3(1.0, 0.85, 0.6) * (pow(s, 900.0) * 6.0 + pow(s, 40.0) * 0.18);
+  c += ext.rgb * (pow(s, 900.0) * 6.0 + pow(s, 40.0) * 0.16) * (1.0 - cloud) * (1.0 - cloud);
   if (d.y > 0.01) {
-    vec2 uv = d.xz / (d.y + 0.08) * 0.9 + vec2(eye.w * 0.004, eye.w * 0.0015);
+    vec2 uv = d.xz / (d.y + 0.08) * 0.9 + vec2(eye.w * 0.004, eye.w * 0.0015) * (1.0 + wx.y * 3.0);
+    c += vec3(step(0.9965, hash2(floor(d.xz / (d.y + 0.3) * 260.0))) * night * (1.0 - cloud) * smoothstep(0.05, 0.3, d.y));
     float n = vnoise(uv * 1.3) * 0.55 + vnoise(uv * 2.9 + 7.0) * 0.3 + vnoise(uv * 6.1 - 3.0) * 0.15;
-    float cov = smoothstep(0.52, 0.78, n) * smoothstep(0.01, 0.2, d.y);
-    c = mix(c, vec3(1.0, 0.97, 0.92) * (0.85 + 0.25 * s), cov * 0.85);
+    float cov = smoothstep(0.52 - cloud * 0.5, 0.78 - cloud * 0.3, n) * smoothstep(0.01, 0.2, d.y);
+    vec3 lit = mix(vec3(1.0, 0.97, 0.92) * (0.85 + 0.25 * s), vec3(0.36, 0.38, 0.42), cloud * 0.55 + wx.y * 0.35) * mix(vec3(1.0), ext.rgb * 0.7 + 0.2, 0.5) * (1.0 - night * 0.88) + ext.w * 0.8;
+    c = mix(c, lit, cov * (0.85 + cloud * 0.15));
   }
   return c;
 }
+vec3 skyCheap(vec3 d) { return mix(horizon(d), mix(mix(vec3(0.18, 0.38, 0.72), vec3(0.42, 0.45, 0.5), prm.z), vec3(0.008, 0.014, 0.04), prm.y), sqrt(clamp(d.y, 0.0, 1.0))); }
 vec3 fogged(vec3 c, vec3 w) { vec3 v = w - eye.xyz; float d = length(v); float k = d * fog.w; return mix(c, horizon(v / max(d, 0.001)), clamp(1.0 - exp(-k * k), 0.0, 1.0)); }
 vec3 shade(vec3 base, vec3 n, vec3 w, vec3 emit, float spec) {
   if (sun.w > 0.5) {
@@ -435,9 +446,12 @@ vec3 shade(vec3 base, vec3 n, vec3 w, vec3 emit, float spec) {
     return mix(c, vec3(0.12, 0.11, 0.1), clamp(length(w - eye.xyz) / 90.0, 0.0, 0.6));
   }
   vec3 l = sunDir(); float sn = max(dot(n, l), 0.0);
-  vec3 amb = mix(vec3(0.3, 0.27, 0.25), vec3(0.42, 0.5, 0.66), n.y * 0.5 + 0.5);
-  vec3 c = base * (amb + vec3(1.12, 0.98, 0.82) * sn) + emit;
-  if (spec > 0.0) { vec3 v = normalize(eye.xyz - w); vec3 h = normalize(v + l); c += vec3(1.0, 0.9, 0.75) * pow(max(dot(n, h), 0.0), 60.0) * spec * sn; }
+  float wet = prm.w * smoothstep(0.4, 0.9, n.y);
+  vec3 b = base * (1.0 - wet * 0.35);
+  vec3 amb = mix(vec3(0.3, 0.27, 0.25), vec3(0.42, 0.5, 0.66), n.y * 0.5 + 0.5) * (1.0 - prm.y * 0.84) * (1.0 - prm.z * 0.2) + ext.w * 0.7;
+  vec3 c = b * (amb + ext.rgb * sn) + emit;
+  float sp = spec + wet * 0.8;
+  if (sp > 0.0) { vec3 v = normalize(eye.xyz - w); vec3 h = normalize(v + l); c += ext.rgb * pow(max(dot(n, h), 0.0), 60.0) * sp * sn; }
   return fogged(c, w);
 }
 vec3 qrot(vec4 q, vec3 v) { vec3 t = 2.0 * cross(q.xyz, v); return v + q.w * t + cross(q.xyz, t); }
@@ -497,9 +511,9 @@ void main() {
       else { win = windows(cell, fw, 0.4, 0.6, 0.4, 0.7) * step(0.66, fract(cell.x / 3.0)); base = mix(base, vec3(0.78, 0.16, 0.13), step(0.5, fract(w.y / 6.0))); }
       win = mix(win, style >= 1u ? 0.25 : 0.45, far);
       vec3 v = normalize(w - eye.xyz);
-      vec3 glass = mix(vec3(0.05, 0.08, 0.12), skyColor(reflect(v, n)) * 0.55, 0.45 + 0.3 * r);
+      vec3 glass = mix(vec3(0.05, 0.08, 0.12), skyCheap(reflect(v, n)) * 0.55, 0.45 + 0.3 * r);
       base = mix(base, glass, win);
-      emit = vec3(1.0, 0.7, 0.38) * win * step(0.9, r) * (1.0 - far) * 0.35;
+      emit = vec3(1.0, 0.72, 0.4) * win * step(0.9 - prm.y * 0.42, r) * mix(1.0 - far, 0.7, prm.y) * (0.35 + prm.y * 1.3);
       spec = win * 0.8;
       if (mat == 1u) base *= 0.68 + 0.32 * smoothstep(0.0, 3.0, vlp.y + vsize.y * 0.5);
     } else base *= 0.55 + 0.1 * hash2(floor(w.xz * 2.0));
@@ -539,7 +553,7 @@ void main() {
   } else if (mat == 5u) {
     vec3 v = normalize(w - eye.xyz);
     float fr = 0.15 + 0.85 * pow(1.0 - abs(dot(v, n)), 4.0);
-    base = mix(base * 0.4, skyColor(reflect(v, n)) * 0.7, fr); spec = 1.0;
+    base = mix(base * 0.4, skyCheap(reflect(v, n)) * 0.7, fr); spec = 1.0;
   } else if (mat == 6u) { base *= 0.72 + 0.5 * hash3(floor(w * 1.7));
   } else if (mat == 7u) {
     vec2 t = fract((w.xz + 0.5) / 1.2);
@@ -631,7 +645,7 @@ void main() {
   vec3 base = vcolor; vec3 emit = vec3(0); float spec = 0.0;
   if (vmat == 6u) base *= (0.7 + 0.45 * vnoise(w.xz * 1.6 + vec2(w.y * 1.3, 0.0))) * (0.72 + 0.28 * (n.y * 0.5 + 0.5));
   else if (vmat == 2u) { emit = vcolor; base = vcolor * 0.3; }
-  else if (vmat == 5u) { vec3 v = normalize(w - eye.xyz); base = mix(base * 0.4, skyColor(reflect(v, n)) * 0.7, 0.2 + 0.8 * pow(1.0 - abs(dot(v, n)), 4.0)); spec = 1.0; }
+  else if (vmat == 5u) { vec3 v = normalize(w - eye.xyz); base = mix(base * 0.4, skyCheap(reflect(v, n)) * 0.7, 0.2 + 0.8 * pow(1.0 - abs(dot(v, n)), 4.0)); spec = 1.0; }
   else if (vmat == 10u) spec = 0.7;
   else spec = 0.12;
   vec4 clip = vp * vec4(w, 1.0);
@@ -669,7 +683,7 @@ void main() {
   float fade = clamp(1.6 - g.z / 2500.0, 0.0, 1.0);
   vec3 p = vec3(base.x, 0.0, base.y);
   for (int k = 0; k < 4; k++) {
-    vec4 W = WAVES[k]; float ph = dot(W.xy, base) * W.z - OMEGA[k] * eye.w; float a = W.w * att * fade;
+    vec4 W = WAVES[k]; float ph = dot(W.xy, base) * W.z - OMEGA[k] * eye.w; float a = W.w * att * fade * wx.x;
     p.y += a * sin(ph); p.x -= W.x * a * 1.1 * cos(ph); p.z -= W.y * a * 1.1 * cos(ph);
   }
   vw = p; vbase = base; vdepth = depth; gl_Position = vp * vec4(p, 1.0);
@@ -680,7 +694,7 @@ void main() {
   vec3 w = vw; float d = distance(eye.xyz, w); float t = eye.w;
   float att = clamp(vdepth / 7.0, 0.12, 1.0);
   vec2 g = vec2(0);
-  for (int k = 0; k < 4; k++) { vec4 W = WAVES[k]; float ph = dot(W.xy, vbase) * W.z - OMEGA[k] * t; g += W.xy * (W.w * att * W.z * cos(ph)) * clamp(2.0 - d * W.z / 150.0, 0.0, 1.0); }
+  for (int k = 0; k < 4; k++) { vec4 W = WAVES[k]; float ph = dot(W.xy, vbase) * W.z - OMEGA[k] * t; g += W.xy * (W.w * att * wx.x * W.z * cos(ph)) * clamp(2.0 - d * W.z / 150.0, 0.0, 1.0); }
   float rf = exp(-d * 0.006); vec2 b = vbase;
   g += vec2(cos(b.x * 0.9 + b.y * 0.4 - t * 2.6), cos(b.y * 1.1 - b.x * 0.3 - t * 2.2)) * 0.06 * rf;
   g += vec2(cos(b.x * 2.3 - b.y * 1.7 + t * 3.7), cos(b.y * 2.9 + b.x * 1.3 - t * 3.1)) * 0.035 * rf;
@@ -693,10 +707,10 @@ void main() {
   float shallow = exp(-vdepth / 5.0);
   vec3 body = mix(vec3(0.02, 0.1, 0.17), vec3(0.06, 0.36, 0.4), shallow);
   body = mix(body, vec3(0.42, 0.55, 0.45), exp(-vdepth / 1.2) * 0.7);
-  body *= 0.55 + 0.45 * max(dot(n, sunDir()), 0.0);
+  body *= (0.55 + 0.45 * max(dot(n, sunDir()), 0.0)) * (1.0 - prm.y * 0.85) * (1.0 - prm.z * 0.3);
   vec3 col = mix(body, refl, fr);
   vec3 h = normalize(v + sunDir());
-  col += vec3(1.0, 0.9, 0.7) * pow(max(dot(n, h), 0.0), 380.0) * 4.0;
+  col += ext.rgb * pow(max(dot(n, h), 0.0), 380.0) * 4.0 * (1.0 - prm.z * 0.8);
   float foam = smoothstep(0.6, 0.1, vdepth) * (0.4 + 0.4 * sin(t * 1.7 + (b.x + b.y) * 0.25)) * (0.5 + vnoise(b * 0.3 + t * 0.2));
   float crest = smoothstep(0.42, 0.62, w.y) * 0.35;
   col = mix(col, vec3(0.92, 0.95, 0.95), clamp(foam * 0.7 + crest * vnoise(b * 0.8 + t * 0.3), 0.0, 0.85));

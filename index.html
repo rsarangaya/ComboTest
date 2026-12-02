@@ -31,6 +31,7 @@
   .hidden { display: none !important; }
   #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
   #where { position: absolute; left: 16px; top: 14px; font-weight: 700; font-size: 18px; text-shadow: 0 1px 3px #000; }
+  #where .clk { font-weight: 500; font-size: 13px; color: var(--dim); margin-left: 8px; }
   #where small { display: block; font-weight: 400; font-size: 12.5px; color: var(--dim); margin-top: 3px; max-width: 46vw; }
   #perf { position: absolute; right: 12px; top: 10px; font: 12px/1.4 ui-monospace, Menlo, monospace; background: var(--panel); padding: 6px 9px; border-radius: 6px; white-space: pre; text-align: right; }
   #cross { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; }
@@ -51,6 +52,7 @@
   #keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 18px; font-size: 13px; color: var(--dim); }
   #keys b { color: var(--ink); display: block; margin-bottom: 2px; } kbd { font: 11px ui-monospace, monospace; background: #26303d; border: 1px solid #3a4658; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--ink); }
   #info { font: 12px ui-monospace, monospace; color: var(--dim); }
+  @media (max-width: 900px) { #where small { display: none; } #qbox { top: 58px !important; max-width: 56vw !important; } }
   @media (max-width: 600px) { #mini { width: 120px; height: 120px; } #gauge { min-width: 110px; } #gauge .v { font-size: 22px; } #perf { font-size: 10px; } }
 </style>
 </head>
@@ -87,7 +89,7 @@
       <div><b>Car</b><kbd>W</kbd>/<kbd>S</kbd> drive/brake · <kbd>A</kbd>/<kbd>D</kbd> steer<br><kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>F</kbd> get out</div>
       <div><b>Boat</b><kbd>W</kbd>/<kbd>S</kbd> throttle/reverse · <kbd>A</kbd>/<kbd>D</kbd> steer<br><kbd>F</kbd> get out (onto the deck or a pier)</div>
       <div><b>Plane</b><kbd>Shift</kbd>/<kbd>Ctrl</kbd> throttle · <kbd>W</kbd>/<kbd>S</kbd> nose down/up<br><kbd>A</kbd>/<kbd>D</kbd> roll · <kbd>Q</kbd>/<kbd>E</kbd> rudder · <kbd>Space</kbd> brakes<br><kbd>Click</kbd> rockets · <kbd>V</kbd> cockpit · <kbd>F</kbd> exit / bail out</div>
-      <div><b>Anywhere</b><kbd>M</kbd> map · <kbd>P</kbd> performance stats · <kbd>Esc</kbd> pause</div>
+      <div><b>Anywhere</b><kbd>M</kbd> map · <kbd>J</kbd> jobs &amp; quests · <kbd>T</kbd> skip an hour · <kbd>P</kbd> performance stats · <kbd>Esc</kbd> pause</div>
     </div>
     <div id="info"></div>
   </div>

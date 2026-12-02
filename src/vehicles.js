@@ -55,7 +55,7 @@ export class Car extends Vehicle {
       if (ctl.brake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 9 * dt);
       this.steer += (ctl.steer * .6 / (1 + Math.abs(vf) / 16) - this.steer) * damp(8, dt);
       this.yaw -= vf * Math.tan(this.steer) / (st.l * .62) * dt;
-      vs *= Math.exp(-(ctl.brake ? 1.6 : 9) * dt);
+      vs *= Math.exp(-(ctl.brake ? 1.6 : 9 - (S.wet || 0) * 4) * dt);
     }
     const nfx = Math.sin(this.yaw), nfz = Math.cos(this.yaw);
     this.vx = nfx * vf + -nfz * vs; this.vz = nfz * vf + nfx * vs;

@@ -287,7 +287,7 @@ export function explode(x, y, z, power = 6, from = null) {
   if (wet) splash(x, z, 40, power * 2.2);
   else carve(x, y, z, power * .9, 16);
   for (let i = 0; i < 14 + power * 3; i++) fire(x + rr(-1, 1) * power * .3, y + rr(-.5, 1) * power * .3, z + rr(-1, 1) * power * .3, rr(.8, 2) * power * .35);
-  for (let i = 0; i < 8 + power; i++) smoke(x + rr(-2, 2), y + rr(0, 2), z + rr(-2, 2), rr(1.5, 3) * power * .3, rr(.15, .35));
+  for (let i = 0; i < 8 + power; i++) smoke(x + rr(-2, 2), y + rr(0, 2), z + rr(-2, 2), rr(1.2, 2.4) * power * .3, rr(.32, .55));
   for (let i = 0; i < 12; i++) particle(1, x, y, z, rr(.2, .4), 1, .85, .4, rr(-20, 20), rr(5, 25), rr(-20, 20), rr(.3, .7));
   const d = S.player ? Math.hypot(S.player.x - x, S.player.y - y, S.player.z - z) : 999;
   S.shake = Math.max(S.shake, clamp(power * 2 / (d + 5), 0, 1.4));
