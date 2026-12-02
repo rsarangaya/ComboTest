@@ -2,7 +2,8 @@
 
 An open-world sandbox in the browser: three cities on two islands. **Port Calder** (harbour downtown) and **Northfield** (with the airport) share the main island and a highway. **Mesa Ridge** sits across the strait, so you reach it by boat, by the ferry or by plane.
 
-- Walk, drive any car (or take one from traffic), sail boats or captain the ferry, fly three planes.
+- Walk, drive any of 19 vehicle types (or take one from traffic), sail boats or captain the ferry, fly three planes. Road vehicles: sedan, hatchback, wagon, coupe, muscle car, sports car, limo, SUV, pickup, van, ambulance, police car, taxi, box truck, city bus, double-decker, coach, motorbike and scooter. Bikes lean into turns, and a hard crash throws the rider off.
+- Buses stop at shelters around the cities, where people wait, board and get off.
 - Every building can be entered, and its interior is built from its type (café, shop, office, bank, gym, terminal, hangar…). Every building can also be destroyed voxel by voxel. A damaged building can't be entered.
 - Civilians walk the pavements, chat, sit on benches, walk dogs, carry umbrellas in the rain and flee from explosions. Traffic follows the road graph, and boats and planes move around the islands.
 - A day and night cycle (24 minutes) and random weather that changes on its own: clear, cloudy, rain, storms with lightning, and fog. Weather feeds into the waves, wet roads, car grip and air turbulence.

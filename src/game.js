@@ -4,7 +4,7 @@ import { HALF, N, GRID, M } from './world.js';
 import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp, lerp, rr, wrapA, damp, initGround, groundAt, water, cityAt, toast, terrainAt } from './common.js';
 import { initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
-import { initLife, updateLife, drawLife, drawPerson, POSE, ejectDriver, alarm, lifeStats } from './life.js';
+import { initLife, updateLife, drawLife, drawPerson, POSE, ejectDriver, alarm, lifeStats, throwRider } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
 import { initQuests, stepQuests, drawQuests, questHud, questTarget, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
 import { env, updateEnv, drawRain, LABEL, clockText, skipHours, KINDS } from './env.js';
@@ -187,6 +187,12 @@ function leaveBuilding() {
   cam.yaw = P.yaw; cam.pitch = -.1;
   if (S.sound) S.sound.door();
 }
+S.onBikeCrash = (bike, impact) => {
+  if (bike.driver === 'player') {
+    exitVehicle(); P.x = bike.x; P.z = bike.z; P.y = bike.y + 1; P.vx = bike.vx * .8; P.vz = bike.vz * .8; P.vy = 5 + impact * .15; P.ground = false;
+    bike.vx *= .2; bike.vz *= .2; toast('Thrown off the bike!', 2, 'bad'); S.shake = .8;
+  } else throwRider(bike, impact);
+};
 S.onDamage = b => { if (S.inside === b) leaveBuilding(); S.onBuildingDamaged?.(b); };
 
 // ───────────────────────── stepping on boats ─────────────────────────
@@ -446,7 +452,7 @@ function updateHud(stats) {
   promptFor = null;
   if (S.mode === 'foot' || S.mode === 'swim') {
     const veh = nearestVehicle();
-    if (veh) { pr = `<b>F</b> ${veh.kind === 'car' ? (veh.ai && !veh.ai.parked ? 'Take this car' : 'Drive') : veh.kind === 'boat' ? (veh.type === 'ferry' ? 'Captain the ferry' : 'Take the boat') : 'Fly the ' + veh.sp.name}`; promptFor = veh; }
+    if (veh) { pr = `<b>F</b> ${veh.kind === 'car' ? (veh.st.body === 'moto' ? (veh.driver === 'ai' ? 'Take this bike' : 'Ride') : veh.st.body === 'bus' ? 'Drive the bus' : veh.ai && !veh.ai.parked ? 'Take this car' : 'Drive') : veh.kind === 'boat' ? (veh.type === 'ferry' ? 'Captain the ferry' : 'Take the boat') : 'Fly the ' + veh.sp.name}`; promptFor = veh; }
     if (S.mode === 'foot') {
       const b = doorNear(P.x, P.z, 2.6);
       const gv = giverNear(P.x, P.z);

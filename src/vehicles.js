@@ -2,6 +2,7 @@
 // Local axes: +z forward, +y up, +x to the vehicle's left.
 import { M } from './world.js';
 import { S, SH, Frame, part, qYPR, qMul, qAxis, qNorm, qRot, clamp, rr, damp, groundAt, water, wrapA, toast } from './common.js';
+import { drawPerson, POSE } from './life.js';
 import { hit, hitPoint, carve, explode, smoke, fire, splash, particle, supportBelow } from './city.js';
 
 const F = new Frame();
@@ -27,15 +28,30 @@ class Vehicle {
 }
 
 // ═══════════════════════════════ cars ═══════════════════════════════
+// body: how it is drawn. w/h/l body size, cab/cabH/cz cabin length/height/offset, wr wheel radius, max speed (m/s), acc, r collision radius
 export const CAR_STYLES = {
-  sedan: { w: 1.9, h: .72, l: 4.4, cab: 2.2, cabH: .62, max: 44, acc: 9, r: 2.6 },
-  hatch: { w: 1.8, h: .7, l: 3.8, cab: 2.0, cabH: .66, max: 38, acc: 8, r: 2.3 },
-  van:   { w: 2.1, h: 1.5, l: 5, cab: 1.2, cabH: .5, max: 34, acc: 6, r: 2.9 },
-  taxi:  { w: 1.9, h: .72, l: 4.5, cab: 2.2, cabH: .62, max: 42, acc: 9, r: 2.6 },
-  sport: { w: 2, h: .55, l: 4.5, cab: 1.6, cabH: .45, max: 58, acc: 14, r: 2.6 },
-  bus:   { w: 2.6, h: 2.8, l: 11, cab: 0, cabH: 0, max: 24, acc: 4, r: 6 },
-  police:{ w: 1.95, h: .72, l: 4.6, cab: 2.2, cabH: .62, max: 50, acc: 11, r: 2.6 },
+  sedan:  { body: 'car', w: 1.9, h: .72, l: 4.4, cab: 2.2, cabH: .62, cz: -.15, max: 44, acc: 9, r: 2.6 },
+  hatch:  { body: 'car', w: 1.8, h: .7, l: 3.8, cab: 2.0, cabH: .66, cz: -.35, max: 38, acc: 8, r: 2.3 },
+  wagon:  { body: 'car', w: 1.9, h: .72, l: 4.8, cab: 3.0, cabH: .64, cz: -.5, max: 42, acc: 8, r: 2.7 },
+  coupe:  { body: 'car', w: 1.95, h: .6, l: 4.3, cab: 1.8, cabH: .5, cz: -.3, max: 52, acc: 11, r: 2.5 },
+  muscle: { body: 'car', w: 2.0, h: .7, l: 5.0, cab: 1.8, cabH: .52, cz: -.7, max: 58, acc: 13, r: 2.8, stripes: true },
+  sport:  { body: 'car', w: 2.0, h: .55, l: 4.5, cab: 1.6, cabH: .45, cz: -.25, max: 64, acc: 15, r: 2.6, spoiler: true },
+  limo:   { body: 'car', w: 1.95, h: .75, l: 7.2, cab: 4.8, cabH: .6, cz: -.5, max: 40, acc: 6, r: 3.9 },
+  taxi:   { body: 'car', w: 1.9, h: .72, l: 4.5, cab: 2.2, cabH: .62, cz: -.15, max: 42, acc: 9, r: 2.6, sign: true },
+  police: { body: 'car', w: 1.95, h: .72, l: 4.6, cab: 2.2, cabH: .62, cz: -.15, max: 52, acc: 11, r: 2.6, siren: true },
+  suv:    { body: 'car', w: 2.05, h: 1.0, l: 4.8, cab: 2.9, cabH: .78, cz: -.4, max: 44, acc: 9, r: 2.8, wr: .42, rack: true },
+  pickup: { body: 'pickup', w: 2.0, h: .95, l: 5.4, cab: 1.9, cabH: .75, cz: .55, max: 40, acc: 8, r: 3, wr: .42 },
+  van:    { body: 'van', w: 2.1, h: 1.9, l: 5, max: 34, acc: 6, r: 2.9, wr: .38 },
+  ambulance: { body: 'van', w: 2.2, h: 2.1, l: 5.6, max: 42, acc: 8, r: 3.1, wr: .4, siren: true },
+  truck:  { body: 'truck', w: 2.5, h: 2.7, l: 8, max: 30, acc: 4, r: 4.5, wr: .5 },
+  bus:    { body: 'bus', w: 2.6, h: 2.9, l: 12, max: 24, acc: 4, r: 6.5, wr: .5 },
+  double: { body: 'bus', w: 2.6, h: 4.3, l: 11, max: 22, acc: 3.5, r: 6, wr: .5, decks: 2 },
+  coach:  { body: 'bus', w: 2.6, h: 3.4, l: 13, max: 32, acc: 4, r: 7, wr: .5, coach: true },
+  moto:   { body: 'moto', w: .8, h: .9, l: 2.1, max: 60, acc: 17, r: 1.3, wr: .33 },
+  scooter:{ body: 'moto', w: .7, h: .8, l: 1.8, max: 26, acc: 8, r: 1.2, wr: .26, scooter: true },
 };
+export const isBus = c => c.kind === 'car' && c.st.body === 'bus';
+export const isBike = c => c.kind === 'car' && c.st.body === 'moto';
 export class Car extends Vehicle {
   constructor(x, z, yaw, style = 'sedan', color = [.7, .1, .1]) {
     super('car', x, groundAt(x, z), z, yaw);
@@ -54,7 +70,7 @@ export class Car extends Vehicle {
       else vf -= Math.sign(vf) * Math.min(Math.abs(vf), (1.2 + Math.abs(vf) * .04) * dt);
       if (ctl.brake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 9 * dt);
       this.steer += (ctl.steer * .6 / (1 + Math.abs(vf) / 16) - this.steer) * damp(8, dt);
-      this.yaw -= vf * Math.tan(this.steer) / (st.l * .62) * dt;
+      this.yaw -= vf * Math.tan(this.steer) / (st.l * (st.body === 'moto' ? .75 : .62)) * dt;
       vs *= Math.exp(-(ctl.brake ? 1.6 : 9 - (S.wet || 0) * 4) * dt);
     }
     const nfx = Math.sin(this.yaw), nfz = Math.cos(this.yaw);
@@ -81,7 +97,8 @@ export class Car extends Vehicle {
     const gl = groundAt(this.x - nfz * W, this.z + nfx * W, this.y + 1), gr = groundAt(this.x + nfz * W, this.z - nfx * W, this.y + 1);
     if (!this.air) {
       this.pitch += (clamp(Math.atan2(gf - gb, L * 2), -.5, .5) - this.pitch) * damp(10, dt);
-      this.roll += (clamp(Math.atan2(gr - gl, W * 2), -.4, .4) - this.roll) * damp(10, dt);
+      const lean = st.body === 'moto' ? (Math.abs(vf) < 1.5 ? -.12 : clamp(this.steer * vf / 9, -.75, .75)) : clamp(Math.atan2(gr - gl, W * 2), -.4, .4);
+      this.roll += (lean - this.roll) * damp(st.body === 'moto' ? 6 : 10, dt);
     }
     qYPR(this.q, this.yaw, this.pitch, this.roll);
     this.wheel += vf * dt / .35;
@@ -100,6 +117,7 @@ export class Car extends Vehicle {
     if (!b) return;
     if (axis === 0) this.x -= d; else this.z -= d;
     const v = axis === 0 ? this.vx : this.vz, impact = Math.abs(v);
+    if (this.st.body === 'moto' && impact > 8 && S.onBikeCrash) S.onBikeCrash(this, impact);
     if (impact > 13) {
       const s = Math.sign(v);
       carve(this.x + (axis === 0 ? s * (h + 1.6) : 0), this.y + 1, this.z + (axis === 2 ? s * (h + 1.6) : 0), clamp(impact * .1, 1.5, 4), 10);
@@ -110,39 +128,115 @@ export class Car extends Vehicle {
     if (axis === 0) this.vx *= -.25; else this.vz *= -.25;
   }
   draw(buf, sh, dist) {
-    const st = this.st, c = this.wrecked ? [.12, .11, .1] : this.color;
+    const st = this.st, c = this.wrecked ? WRECK : this.color, wr = st.wr || .35;
     F.set(this.x, this.y, this.z, this.q);
     sh.add(this.x, this.y, this.z, this.yaw, st.w * .75, st.l * .6, .55);
-    if (this.style === 'bus') {
-      part(buf, F, 0, 1.75, 0, st.w, st.h, st.l, M.SOLID, c[0], c[1], c[2], null, .4);
-      if (dist > 160) return;
-      part(buf, F, 0, 2.2, .3, st.w + .04, 1, st.l - 1.6, M.GLASS, .2, .25, .3);
-      part(buf, F, 0, 1.0, st.l / 2 - .2, st.w - .3, 1.4, .1, M.GLASS, .2, .25, .3);
-      for (const z of [-3.6, 3.2]) for (const x of [-1.2, 1.2]) part(buf, F, x, .45, z, .35, .9, .9, M.SOLID, .06, .06, .06, null, 0, SH.CYLX);
-      part(buf, F, 0, 3.15, 0, st.w - .2, .1, st.l - .4, M.SOLID, .9, .9, .9);
-      return;
+    const lit = this.wrecked ? 0 : 1, far = dist > 140;
+    let ly = wr + Math.min(st.h, 1) * .55, lx = st.w * .32;          // where the lights sit
+    switch (st.body) {
+      case 'car': {
+        const by = wr + st.h / 2, top = wr + st.h;
+        part(buf, F, 0, by, 0, st.w, st.h, st.l, M.SOLID, c[0], c[1], c[2], null, Math.min(.32, st.h * .42));
+        part(buf, F, 0, top + st.cabH / 2, st.cz, st.w - .16, st.cabH, st.cab, M.GLASS, .15, .18, .22, null, .22);
+        part(buf, F, 0, top + st.cabH + .03, st.cz - .05, st.w - .26, .08, st.cab - .4, M.SOLID, c[0], c[1], c[2], null, .04);
+        if (far) break;
+        if (st.stripes) for (const x of [-.22, .22]) { part(buf, F, x, top + .005, st.l * .25, .16, .01, st.l * .45, M.SOLID, .95, .95, .95); part(buf, F, x, top + st.cabH + .075, st.cz, .16, .01, st.cab - .5, M.SOLID, .95, .95, .95); }
+        if (st.spoiler) { part(buf, F, 0, top + .32, -st.l / 2 + .25, st.w - .2, .06, .4, M.SOLID, .1, .1, .1); for (const x of [-.6, .6]) part(buf, F, x, top + .15, -st.l / 2 + .25, .06, .3, .1, M.SOLID, .1, .1, .1); }
+        if (st.rack) for (const x of [-.6, .6]) part(buf, F, x, top + st.cabH + .14, st.cz, .06, .06, st.cab - .5, M.METAL, .25, .25, .25);
+        if (st.sign) part(buf, F, 0, top + st.cabH + .2, st.cz - .05, .7, .25, .3, M.EMIT, 1, .85, .3);
+        if (st.siren) siren(buf, 0, top + st.cabH + .15, st.cz - .05, .5);
+        break;
+      }
+      case 'pickup': {
+        const by = wr + st.h / 2, top = wr + st.h;
+        part(buf, F, 0, by, 0, st.w, st.h, st.l, M.SOLID, c[0], c[1], c[2], null, .25);
+        part(buf, F, 0, top + st.cabH / 2, st.cz, st.w - .16, st.cabH, st.cab, M.GLASS, .15, .18, .22, null, .18);
+        part(buf, F, 0, top + st.cabH + .03, st.cz, st.w - .26, .08, st.cab - .3, M.SOLID, c[0], c[1], c[2], null, .04);
+        if (far) break;
+        const bz = -st.l / 2 + 1.25;
+        part(buf, F, 0, top + .01, bz, st.w - .3, .02, 2.3, M.SOLID, .1, .1, .1);
+        for (const x of [-st.w / 2 + .05, st.w / 2 - .05]) part(buf, F, x, top + .25, bz, .1, .5, 2.4, M.SOLID, c[0], c[1], c[2]);
+        part(buf, F, 0, top + .25, -st.l / 2 + .05, st.w, .5, .1, M.SOLID, c[0], c[1], c[2]);
+        break;
+      }
+      case 'van': {
+        const by = wr + .1 + st.h / 2, amb = this.style === 'ambulance';
+        part(buf, F, 0, by, 0, st.w, st.h, st.l, M.SOLID, c[0], c[1], c[2], null, .3);
+        part(buf, F, 0, wr + st.h * .72, st.l / 2 - .02, st.w - .25, st.h * .32, .08, M.GLASS, .15, .18, .22, null, .05);
+        if (far) break;
+        for (const x of [-st.w / 2, st.w / 2]) part(buf, F, x, wr + st.h * .72, st.l * .3, .03, st.h * .3, st.l * .25, M.GLASS, .15, .18, .22);
+        if (amb) { for (const x of [-st.w / 2 - .005, st.w / 2 + .005]) part(buf, F, x, wr + st.h * .45, -.2, .02, .28, st.l * .8, M.SOLID, .85, .1, .1); siren(buf, 0, wr + .1 + st.h + .1, st.l * .3, .7); }
+        part(buf, F, 0, wr + st.h * .55, -st.l / 2 - .01, .02, st.h * .7, .02, M.SOLID, .1, .1, .1);
+        ly = wr + .6;
+        break;
+      }
+      case 'truck': {
+        const cz = st.l / 2 - 1.15;
+        part(buf, F, 0, wr + .2 + 1, cz, st.w, 2, 2.3, M.SOLID, c[0], c[1], c[2], null, .3);
+        part(buf, F, 0, wr + 1.75, st.l / 2 - .02, st.w - .3, .8, .08, M.GLASS, .15, .18, .22, null, .05);
+        const cargo = this.cargo || (this.cargo = [[.95, .95, .93], [.85, .2, .15], [.2, .4, .7], [.95, .75, .2]][Math.abs(this.x * 7 | 0) % 4]);
+        part(buf, F, 0, wr + .35 + st.h / 2, -1.25, st.w + .1, st.h, st.l - 2.5, M.RIBBED, cargo[0], cargo[1], cargo[2], null, .1);
+        if (!far) part(buf, F, 0, wr + .15, -1.2, st.w - .3, .3, st.l - 2.5, M.METAL, .2, .2, .22);
+        ly = wr + .7;
+        break;
+      }
+      case 'bus': {
+        const by = .35 + st.h / 2, decks = st.decks || 1;
+        part(buf, F, 0, by, 0, st.w, st.h, st.l, M.SOLID, c[0], c[1], c[2], null, .4);
+        for (let d = 0; d < decks; d++) part(buf, F, 0, (st.coach ? 2.3 : 2) + d * 2.05, -.3, st.w + .03, st.coach ? 1.1 : 1.05, st.l - 2.4, M.GLASS, .16, .2, .25);
+        part(buf, F, 0, 1.4 + (decks - 1) * .6, st.l / 2 + .01, st.w - .25, 1.9 + (decks - 1) * 1.2, .06, M.GLASS, .16, .2, .25);
+        if (far) break;
+        part(buf, F, 0, st.h + .05, st.l / 2 + .02, st.w - .7, .3, .04, M.EMIT, 1, .75, .2);
+        if (!st.coach) for (const z of [st.l * .38, -st.l * .02]) part(buf, F, -st.w / 2 - .01, 1.35, z, .03, 2.1, 1.1, M.GLASS, .1, .12, .15);
+        else for (const x of [-st.w / 2 - .01, st.w / 2 + .01]) { part(buf, F, x, .85, 0, .02, .9, st.l - 4, M.RIBBED, c[0] * .8, c[1] * .8, c[2] * .8); part(buf, F, x, 1.55, 0, .02, .12, st.l - .4, M.SOLID, .1, .3, .6); }
+        part(buf, F, 0, .35 + st.h + .2, -st.l * .2, st.w - .6, .4, 2.2, M.SOLID, .8, .8, .8, null, .1);
+        ly = .9; lx = st.w * .35;
+        break;
+      }
+      case 'moto': return this.drawBike(buf, sh, dist, c, lit);
     }
-    const by = .35 + st.h / 2;
-    part(buf, F, 0, by, 0, st.w, st.h, st.l, M.SOLID, c[0], c[1], c[2], null, Math.min(.32, st.h * .45));
-    if (st.cab) {
-      part(buf, F, 0, .35 + st.h + st.cabH / 2, -.15, st.w - .16, st.cabH, st.cab, M.GLASS, .15, .18, .22, null, .22);
-      part(buf, F, 0, .35 + st.h + st.cabH + .03, -.2, st.w - .26, .08, st.cab - .4, M.SOLID, c[0], c[1], c[2], null, .04);
+    if (!far) {
+      const wz = st.body === 'bus' ? st.l * .32 : st.l * .32, wy = st.body === 'bus' ? .5 : wr;
+      const axles = st.body === 'truck' ? [st.l / 2 - 1.2, -st.l / 2 + 1.6, -st.l / 2 + 2.8] : [wz, -wz];
+      for (const z of axles) for (const x of [-st.w / 2 + .12, st.w / 2 - .12]) {
+        part(buf, F, x, wy, z, .3, wy * 2, wy * 2, M.SOLID, .07, .07, .08, null, 0, SH.CYLX);
+        if (dist < 40) part(buf, F, x * 1.04, wy, z, .28, wy, wy, M.METAL, .6, .6, .62, null, 0, SH.CYLX);
+      }
     }
-    if (dist > 140) return;
-    const wz = st.l * .32;
-    for (const z of [-wz, wz]) for (const x of [-st.w / 2 + .12, st.w / 2 - .12]) { part(buf, F, x, .35, z, .28, .7, .7, M.SOLID, .07, .07, .08, null, 0, SH.CYLX); if (dist < 40) part(buf, F, x * 1.04, .35, z, .26, .36, .36, M.METAL, .6, .6, .62, null, 0, SH.CYLX); }
-    const lit = this.wrecked ? 0 : 1;
-    part(buf, F, .6, by + .1, st.l / 2, .4, .16, .06, M.EMIT, lit, lit * .95, lit * .8);
-    part(buf, F, -.6, by + .1, st.l / 2, .4, .16, .06, M.EMIT, lit, lit * .95, lit * .8);
-    part(buf, F, .65, by + .1, -st.l / 2, .35, .14, .06, M.EMIT, .9 * lit, .05, .05);
-    part(buf, F, -.65, by + .1, -st.l / 2, .35, .14, .06, M.EMIT, .9 * lit, .05, .05);
-    if (this.style === 'taxi') part(buf, F, 0, .35 + st.h + st.cabH + .2, -.2, .7, .25, .3, M.EMIT, 1, .85, .3);
-    if (this.style === 'police') {
-      const on = (S.t * 4 | 0) % 2;
-      part(buf, F, .35, .35 + st.h + st.cabH + .15, -.2, .5, .2, .3, M.EMIT, on ? 1 : .2, .05, .05);
-      part(buf, F, -.35, .35 + st.h + st.cabH + .15, -.2, .5, .2, .3, M.EMIT, .05, .1, on ? .2 : 1);
+    for (const x of [-lx, lx]) {
+      part(buf, F, x, ly, st.l / 2, .38, .16, .06, M.EMIT, lit, lit * .95, lit * .8);
+      part(buf, F, x, ly, -st.l / 2, .34, .14, .06, M.EMIT, .9 * lit, .05, .05);
     }
   }
+  drawBike(buf, sh, dist, c, lit) {
+    const st = this.st, wr = st.wr, sc = st.scooter;
+    for (const z of [-st.l * .34, st.l * .34]) part(buf, F, 0, wr, z, .13, wr * 2, wr * 2, M.SOLID, .06, .06, .07, null, 0, SH.CYLX);
+    if (sc) {
+      part(buf, F, 0, wr + .1, -.05, .4, .12, st.l * .6, M.SOLID, c[0], c[1], c[2], null, .05);
+      part(buf, F, 0, wr + .5, st.l * .3, .45, .8, .14, M.SOLID, c[0], c[1], c[2], null, .07);
+      part(buf, F, 0, wr + .35, -st.l * .2, .5, .45, .7, M.SOLID, c[0], c[1], c[2], null, 0, SH.ELL);
+      part(buf, F, 0, wr + .62, -st.l * .15, .3, .1, .6, M.SOLID, .1, .1, .1, null, .04);
+    } else {
+      part(buf, F, 0, wr + .2, 0, .3, .38, .55, M.METAL, .35, .35, .37, null, .06);
+      part(buf, F, 0, wr + .5, .25, .36, .3, .62, M.SOLID, c[0], c[1], c[2], null, 0, SH.ELL);
+      part(buf, F, 0, wr + .52, -.35, .28, .12, .7, M.SOLID, .08, .08, .08, null, .05);
+      part(buf, F, 0, wr + .3, -st.l * .34 + .2, .2, .08, .5, M.SOLID, c[0], c[1], c[2], null, .03);
+      qAxis(_q, 1, 0, 0, -.4);
+      part(buf, F, 0, wr + .45, st.l * .3, .07, .75, .07, M.METAL, .5, .5, .52, _q, 0, SH.CYLY);
+    }
+    part(buf, F, 0, wr + .85, st.l * .26, .7, .05, .05, M.METAL, .3, .3, .3, null, 0, SH.CYLX);
+    part(buf, F, 0, wr + .72, st.l * .4, .18, .18, .12, M.EMIT, lit, lit, lit * .85, null, 0, SH.ELL);
+    part(buf, F, 0, wr + .5, -st.l * .45, .15, .08, .05, M.EMIT, .9 * lit, .05, .05);
+    // the rider sits on it and leans with it
+    const rider = this.driver === 'player' ? S.player.look : this.driver === 'ai' ? this.look : null;
+    if (rider && !this.wrecked) { qRot(this.q, 0, wr + .02, -.3, _w); drawPerson(buf, null, this.x + _w[0], this.y + _w[1], this.z + _w[2], this.yaw, POSE.RIDE, 0, rider, dist, this.q); }
+  }
+}
+const WRECK = [.12, .11, .1];
+function siren(buf, x, y, z, w) {
+  const on = (S.t * 4 | 0) % 2;
+  part(buf, F, x + w * .3, y, z, w * .5, .18, .3, M.EMIT, on ? 1 : .2, .05, .05);
+  part(buf, F, x - w * .3, y, z, w * .5, .18, .3, M.EMIT, .05, .1, on ? .2 : 1);
 }
 const IDLE = { throttle: 0, steer: 0, brake: true };
 

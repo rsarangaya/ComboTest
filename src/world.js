@@ -226,6 +226,7 @@ export function generate(progress = () => {}) {
   const trunks = [];                         // tree colliders: x,z,r
   const buildings = [];
   const parks = [];                          // x0,z0,x1,z1,y per park lot
+  const stops = [];                          // bus stops: x,y,z,yaw (people wait on the -z side, facing the road)
 
   const tree = (x, y, z, kind, s = 1) => {
     if (kind === 0) {           // broadleaf: a trunk and three overlapping crowns
@@ -276,6 +277,17 @@ export function generate(progress = () => {}) {
       const lx0 = ox + 9, lz0 = oz + 9, lx1 = ox + 39, lz1 = oz + 39;   // lot inside the pavement
       // street lamps at the block corners
       lamp(ox + 7.5, y, oz + 7.5); if (rnd() < .5) lamp(ox + 40.5, y, oz + 24);
+      // a bus stop on the block's north pavement, every few blocks
+      if ((bx + bz * 3 + ci) % 3 === 0) {
+        const sx = ox + 24, sz = oz + 7.6;
+        box(S, sx, y + 2.6, sz + .2, M.GLASS, 4.2, .12, 1.8, 0, [.3, .4, .45]);
+        box(S, sx, y + 1.35, sz + 1.05, M.GLASS, 4, 2.4, .08, 0, [.35, .45, .5]);
+        for (const e of [-2, 2]) box(S, sx + e, y + 1.3, sz + .4, M.METAL, .1, 2.6, .1, 0, [.25, .26, .28], 0, 0, CYLY);
+        box(S, sx, y + .45, sz + .7, M.WOOD, 3, .1, .45, 0, [.5, .34, .2]);
+        box(S, sx - 2.6, y + 1.3, sz - .9, M.METAL, .08, 2.6, .08, 0, [.25, .26, .28], 0, 0, CYLY);
+        box(S, sx - 2.6, y + 2.5, sz - .9, M.EMIT, .5, .5, .06, 0, [.2, .55, 1]);
+        stops.push(sx, y + .1, sz, 0);
+      }
       if (kind === 'plaza' || kind === 'park') {
         box(S, ox + 24, y + .05, oz + 24, kind === 'park' ? M.GRASS : M.TILE, 30, .2, 30, 0, kind === 'park' ? [.3, .5, .22] : [.72, .68, .6]);
         parks.push(lx0, lz0, lx1, lz1, y);
@@ -454,7 +466,7 @@ export function generate(progress = () => {}) {
     heights: H, verts, index, bathy, statics: new Float32Array(S), staticsRound: new Float32Array(SR),
     buildings, cities: CITIES.map(c => ({ name: c.name, cx: c.cx, cz: c.cz, R: c.R, y: c.y, x0: c.x0, x1: c.x1, z0: c.z0, z1: c.z1, harbour: c.harbour || '', blocks: c.blocks })),
     zones, segs: SEG, roadNodes: new Float32Array(nodes), roadEdges: new Uint32Array(edges),
-    platforms: new Float32Array(plat), benches: new Float32Array(benches), trunks: new Float32Array(trunks), parks: new Float32Array(parks),
+    platforms: new Float32Array(plat), busStops: new Float32Array(stops), benches: new Float32Array(benches), trunks: new Float32Array(trunks), parks: new Float32Array(parks),
     spawns, piers, airport: AIRPORT, lighthouse: LIGHTHOUSE,
   };
 }

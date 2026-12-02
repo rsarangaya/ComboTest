@@ -9,7 +9,7 @@ const F = new Frame();
 const _q = [0, 0, 0, 1], _q2 = [0, 0, 0, 1];
 
 // ═══════════════════════════════ people (shared with interiors) ═══════════════════════════════
-export const POSE = { WALK: 0, RUN: 1, IDLE: 2, SIT: 3, PHONE: 4, TALK: 5, RAG: 6, LIE: 7, COWER: 8, TYPE: 9, FLEE: 10, SWIM: 11, HANG: 12, WAVE: 13 };
+export const POSE = { WALK: 0, RUN: 1, IDLE: 2, SIT: 3, PHONE: 4, TALK: 5, RAG: 6, LIE: 7, COWER: 8, TYPE: 9, FLEE: 10, SWIM: 11, HANG: 12, WAVE: 13, RIDE: 14 };
 const SKIN = [[.96, .8, .66], [.86, .66, .5], [.64, .45, .32], [.45, .3, .2], [.98, .86, .74]];
 const HAIR = [[.1, .07, .05], [.3, .2, .12], [.6, .45, .25], [.85, .75, .5], [.5, .5, .5], [.55, .2, .1]];
 const SHIRT = [[.85, .2, .2], [.2, .4, .8], [.95, .95, .92], [.2, .6, .35], [.95, .75, .2], [.5, .3, .6], [.15, .15, .18], [.9, .5, .6], [.3, .7, .8], [.7, .45, .3]];
@@ -36,6 +36,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     case POSE.PHONE: armA = -2.7; armB = .05; break;
     case POSE.WAVE: armA = -2.9 + Math.sin(ph * 6) * .4; armB = .05; break;
     case POSE.COWER: legA = legB = -1.1; armA = armB = -2.6; dy = -.45; break;
+    case POSE.RIDE: dy = -.38; armA = armB = -1.15; break;
     case POSE.SIT: case POSE.TYPE: dy = -.38; armA = armB = pose === POSE.TYPE ? -1.2 + Math.sin(ph * 9) * .12 : -.5; if (pose === POSE.TYPE) armB = -1.2 + Math.sin(ph * 9 + 2) * .12; break;
     case POSE.SWIM: lean = 1.35; armA = Math.sin(ph) * 2.5 - 1.5; armB = Math.sin(ph + 3.1) * 2.5 - 1.5; legA = Math.sin(ph * 2) * .3; legB = -legA; dy = .2; break;
     case POSE.HANG: armA = armB = -2.9; legA = Math.sin(ph) * .1; legB = -legA; break;
@@ -46,7 +47,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
   if (lean || dy) {               // lean forward about the hips (local pitch), drop for sitting
     if (!q) { qAxis(_q2, 1, 0, 0, lean); qMul(_q2, F.q, _q2); F.set(x, y + dy * h, z, _q2); } else F.y += dy * h;
   }
-  if (pose === POSE.SIT || pose === POSE.TYPE) {
+  if (pose === POSE.SIT || pose === POSE.TYPE || pose === POSE.RIDE) {
     for (const sx of [-.1, .1]) {
       part(buf, F, sx * h, .9 * h, .22 * h, .17, .18, .52 * h, M.SOLID, p[0], p[1], p[2], null, 0, SH.CAPZ);
       part(buf, F, sx * h, .68 * h, .44 * h, .16, .46 * h, .16, M.SOLID, p[0], p[1], p[2], null, 0, SH.CAPY);
@@ -93,7 +94,7 @@ function drawDog(buf, sh, x, y, z, yaw, ph, col, dist) {
 }
 
 // ═══════════════════════════════ civilians ═══════════════════════════════
-const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11 };
+const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11, WAIT: 12, BOARD: 13 };
 const civs = [];
 let benches = [];
 const CIV_CAP = [70, 140, 220];
@@ -138,9 +139,14 @@ function spawnCiv(v, c, px, pz) {
   v.pi = undefined; v.bench = -1; v.partner = null; v.active = true; v.vx = v.vy = v.vz = 0; v.lod = 0;
   v.pose = POSE.WALK; v.yaw = rr(0, 6.28); v.q = v.q || [0, 0, 0, 1];
   nextNode(v);
+  if (Math.random() < .14) {             // waiting for a bus
+    const k = stops.findIndex(st => st.city === c && st.wait < 3 && Math.hypot(st.x - v.x, st.z - v.z) < 120 && Math.hypot(st.x - px, st.z - pz) > 25);
+    if (k >= 0) { const st = stops[k]; v.x = st.x - 1.2 + st.wait * 1.1; v.z = st.z + .3; v.yaw = Math.PI; v.state = ST.WAIT; v.stop = k; st.wait++; v.pose = Math.random() < .4 ? POSE.PHONE : POSE.IDLE; v.t = rr(40, 120); }
+  }
 }
 function fleeFrom(v, x, z, t = rr(7, 12)) {
   if (v.state === ST.RAG || v.state === ST.DOWN) return;
+  if (v.state === ST.WAIT) stops[v.stop].wait--;
   if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
   if (v.partner) { v.partner.partner = null; v.partner = null; }
   v.state = Math.random() < .15 ? ST.COWER : ST.FLEE; v.t = t; v.danger = [x, z]; v.speed = rr(5, 6.5);
@@ -154,6 +160,7 @@ function snapToLattice(v) {
   v.i = bi; v.j = bj; v.tx = latX(c, bi); v.tz = latZ(c, bj);
 }
 export function knock(v, vx, vy, vz) {
+  if (v.state === ST.WAIT) stops[v.stop].wait--;
   if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
   if (v.partner) { v.partner.partner = null; v.partner = null; }
   v.state = ST.RAG; v.vx = vx; v.vy = vy; v.vz = vz; v.t = 0; v.spin = [rr(-6, 6), rr(-3, 3), rr(-6, 6)];
@@ -241,6 +248,19 @@ function stepCiv(v, dt, px, pz) {
       break;
     }
     case ST.DOWN: v.pose = POSE.LIE; if (v.t < 0) { qYaw(v.q, v.yaw); if (v.city && cityAt(v.x, v.z)) fleeFrom(v, v.x - Math.sin(v.yaw), v.z - Math.cos(v.yaw)); else v.active = false; } break;
+    case ST.WAIT: {
+      const st = stops[v.stop];
+      v.ph += dt;
+      if (st.bus && st.bus.ai && st.bus.ai.dwell > .8) { v.state = ST.BOARD; st.wait--; break; }
+      if (v.t < 0) { st.wait--; v.state = ST.WALK; v.t = rr(10, 30); nextNode(v); }
+      break;
+    }
+    case ST.BOARD: {
+      const st = stops[v.stop], d = st.door || [st.x, st.z - 3];
+      v.pose = POSE.WALK;
+      if (moveTo(d[0], d[1], 1.8) || !st.bus) v.active = false;
+      break;
+    }
     case ST.SWIM: v.pose = POSE.SWIM; v.y = water(v.x, v.z) - 1.1; v.ph += dt * 3; if (v.t < 0) v.active = false; break;
   }
   // the dog trots along behind
@@ -256,11 +276,23 @@ let NODES, adj;
 const traffic = [];
 const CAR_CAP = [16, 30, 46];
 const COLORS = [[.75, .08, .08], [.1, .2, .5], [.9, .9, .9], [.12, .12, .14], [.55, .58, .6], [.15, .4, .25], [.85, .55, .1], [.35, .15, .4], [.6, .75, .85]];
+// what drives where: buses and taxis in town, trucks and coaches on the highway, a bit of everything everywhere
+const MIX_TOWN = [['sedan', 16], ['hatch', 12], ['wagon', 5], ['suv', 9], ['coupe', 4], ['sport', 3], ['muscle', 3], ['pickup', 5], ['van', 6], ['truck', 3],
+  ['moto', 6], ['scooter', 5], ['bus', 6], ['police', 3], ['ambulance', 1], ['limo', 1]];
+const MIX_ROAD = [['sedan', 14], ['suv', 10], ['wagon', 5], ['sport', 4], ['muscle', 4], ['pickup', 8], ['van', 6], ['truck', 12], ['coach', 6], ['moto', 7], ['police', 2]];
 function styleFor(city) {
-  const r = Math.random();
-  if (r < .05) return 'bus'; if (r < .08) return 'police'; if (r < .14) return 'sport'; if (r < .26) return 'van';
-  if (r < .4 && city === 0) return 'taxi'; if (r < .6) return 'hatch'; return 'sedan';
+  const mix = city < 0 ? MIX_ROAD : MIX_TOWN;
+  let r = Math.random() * mix.reduce((a, m) => a + m[1], 0);
+  for (const [s, w] of mix) if ((r -= w) < 0) {
+    if (city === 0 && s === 'sedan' && Math.random() < .45) return 'taxi';
+    if (city === 0 && s === 'bus' && Math.random() < .5) return 'double';
+    return s;
+  }
+  return 'sedan';
 }
+const FIXED = { taxi: [.95, .78, .1], police: [.92, .92, .95], ambulance: [.95, .95, .93], limo: [.05, .05, .06], bus: [.2, .45, .75], double: [.78, .1, .1], coach: [.93, .93, .9], truck: [.85, .86, .88] };
+const BRIGHT = [[.85, .1, .1], [.95, .55, .05], [.1, .35, .8], [.1, .1, .1], [.95, .85, .1], [.2, .6, .3], [.6, .1, .6]];
+const colorFor = st => FIXED[st] || (st === 'sport' || st === 'muscle' || st === 'moto' || st === 'scooter' || st === 'coupe' ? pick(BRIGHT) : pick(COLORS));
 function laneAt(a, b, t, off, out) {
   const ax = NODES[a * 3], az = NODES[a * 3 + 2], bx = NODES[b * 3], bz = NODES[b * 3 + 2];
   const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;
@@ -281,9 +313,11 @@ function spawnCar(px, pz, parked = false) {
     if (traffic.some(c => Math.hypot(c.x - _lane[0], c.z - _lane[1]) < 12)) continue;
     const yaw = Math.atan2(NODES[b * 3] - NODES[a * 3], NODES[b * 3 + 2] - NODES[a * 3 + 2]);
     const city = cityAt(_lane[0], _lane[1]);
-    const style = parked ? pick(['sedan', 'hatch', 'van', 'sedan']) : styleFor(city ? S.world.cities.indexOf(city) : -1);
+    const style = parked ? pick(['sedan', 'hatch', 'van', 'sedan', 'suv', 'wagon', 'pickup', 'moto', 'scooter', 'coupe', 'muscle']) : styleFor(city ? S.world.cities.indexOf(city) : -1);
     if (parked && !city) continue;
-    const car = new Car(_lane[0], _lane[1], yaw, style, style === 'taxi' ? [.95, .78, .1] : style === 'police' ? [.92, .92, .95] : style === 'bus' ? [.2, .45, .75] : pick(COLORS));
+    const big = style === 'bus' || style === 'double' || style === 'coach' || style === 'truck';
+    if (big && traffic.some(c => Math.hypot(c.x - _lane[0], c.z - _lane[1]) < 25)) continue;
+    const car = new Car(_lane[0], _lane[1], yaw, style, colorFor(style));
     car.ai = { a, b, t, parked, stuck: 0, ignore: 0, rx: _lane[0], rz: _lane[1], speed: 0 };
     car.driver = parked ? null : 'ai';
     car.look = randomLook({});
@@ -336,6 +370,7 @@ function driveAI(car, dt) {
     for (const v of civs) if (v.active && v.lod < 2 && v.state !== ST.SIT && Math.abs(v.x - car.x) < 25 && Math.abs(v.z - car.z) < 25) check(v.x, v.z, 1.4);
   }
   if (block < 1e9) target = Math.min(target, Math.max(0, (block - car.st.l / 2 - 2.5) * .9));
+  if (car.st.body === 'bus' && !hw) target = busStop(car, ai, dt, target, fx, fz);
   if (car.speed < .5 && target < .5) { ai.stuck += dt; if (ai.stuck > 5) { ai.ignore = 2; ai.stuck = 0; car.horn = .4; } } else ai.stuck = 0;
   const vf = car.vx * fx + car.vz * fz;
   ctl.throttle = clamp((target - vf) * .6, -1, 1);
@@ -344,6 +379,45 @@ function driveAI(car, dt) {
   car.step(dt, ctl);
 }
 const ctl0 = { throttle: 0, steer: 0, brake: true };
+
+// ═══════════════════════════════ buses and their stops ═══════════════════════════════
+let stops = [];
+function busStop(car, ai, dt, target, fx, fz) {
+  if (ai.dwell > 0) {
+    ai.dwell -= dt;
+    if (ai.dwell <= 0) { ai.last = ai.at; stops[ai.at].bus = null; }
+    return 0;
+  }
+  for (let k = 0; k < stops.length; k++) {
+    if (k === ai.last) continue;
+    const st = stops[k], rx = st.x - car.x, rz = st.z - car.z;
+    if (Math.abs(rx) > 40 || Math.abs(rz) > 40) continue;
+    const along = rx * fx + rz * fz, lat = rx * -fz + rz * fx;         // + is the bus's right, where the kerb is
+    if (lat < 3.5 || lat > 6.5 || along < -2 || along > 32) continue;
+    if (along < 1.5 && car.speed < 1) {
+      ai.dwell = 6; ai.at = k; st.bus = car; st.door = [car.x + -fz * 1.6 + fx * car.st.l * .3, car.z + fx * 1.6 + fz * car.st.l * .3];
+      // a couple of people get off
+      for (let n = (Math.random() * 3) | 0; n > 0; n--) { const v = civs.find(c => !c.active); if (!v || !st.city) break; v.city = st.city; spawnAt(v, st.door[0] + rr(-1, 1), st.door[1] + rr(-1, 1)); }
+      return 0;
+    }
+    return Math.min(target, Math.max(.6, (along - 1) * .5));
+  }
+  return target;
+}
+function spawnAt(v, x, z) {
+  randomLook(v); v.x = x; v.z = z; v.y = v.city.y + .1; v.yaw = rr(0, 6.28);
+  v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = rr(1.1, 1.6); v.jog = false; v.state = ST.WALK; v.t = rr(10, 30); v.pi = undefined;
+  snapToLattice(v); nextNode(v);
+}
+// a motorbike went into something hard: the rider comes off
+export function throwRider(bike, impact) {
+  if (bike.driver !== 'ai') return;
+  const v = civs.find(c => !c.active); bike.driver = null; if (bike.ai) bike.ai.parked = true;
+  if (!v) return;
+  v.city = cityAt(bike.x, bike.z, 10); Object.assign(v, randomLook({}), bike.look || {});
+  v.x = bike.x; v.z = bike.z; v.y = bike.y + .8; v.yaw = bike.yaw; v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0;
+  knock(v, bike.vx * .9 + rr(-2, 2), 5 + impact * .2, bike.vz * .9 + rr(-2, 2));
+}
 
 // ═══════════════════════════════ boats and planes ═══════════════════════════════
 const fleet = [];
@@ -430,6 +504,8 @@ export function initLife(w) {
   benches = [];
   for (let o = 0; o < B.length; o += 4) benches.push({ x: B[o], y: B[o + 1], z: B[o + 2], yaw: B[o + 3], used: 0 });
   for (let i = 0; i < CIV_CAP[2]; i++) civs.push({ active: false, q: [0, 0, 0, 1] });
+  const BS = w.busStops; stops = [];
+  for (let o = 0; o < BS.length; o += 4) stops.push({ x: BS[o], y: BS[o + 1], z: BS[o + 2], city: cityAt(BS[o], BS[o + 2]), wait: 0, bus: null });
   // boats: the player's at the piers, the ferry, the strait and open-sea traffic
   for (const [x, z, yaw, type] of w.spawns.boats) { const b = new Boat(x, z, yaw, type); b.parked = true; S.vehicles.push(b); }
   ferry = makeFerry(); S.vehicles.push(ferry); fleet.push(ferry);
@@ -487,7 +563,7 @@ export function updateLife(dt) {
       continue;
     }
     const d = Math.hypot(v.x - px, v.z - pz);
-    if (d > 260 || i >= cap || (v.city !== city && d > 120)) { v.active = false; if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; } continue; }
+    if (d > 260 || i >= cap || (v.city !== city && d > 120)) { v.active = false; if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; } if (v.state === ST.WAIT) stops[v.stop].wait--; v.state = ST.WALK; continue; }
     v.lod = d < 85 ? 0 : d < 170 ? 1 : 2;
     // far ones think less often
     if (v.lod === 0 || v.state === ST.RAG || (frame + i) % (v.lod === 1 ? 2 : 4) === 0) stepCiv(v, v.lod === 0 || v.state === ST.RAG ? dt : dt * (v.lod === 1 ? 2 : 4), px, pz);
