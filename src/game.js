@@ -4,9 +4,10 @@ import { HALF, N, GRID, M } from './world.js';
 import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp, lerp, rr, wrapA, damp, initGround, groundAt, water, cityAt, toast, terrainAt } from './common.js';
 import { restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
-import { initLife, updateLife, drawLife, drawPerson, POSE, ejectDriver, alarm, lifeStats, throwRider } from './life.js';
+import { initLife, updateLife, drawLife, drawPerson, POSE, ejectDriver, alarm, lifeStats, throwRider, civsNear } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
 import { route, updateRoute, initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
+import { fight, busy, punch, kick, stepFight, startJack, stepJack, drawFighter } from './combat.js';
 import { initMenu, title, pauseMenu, hideMenu, menuOpen, bind, settings, keyOf, readSlot } from './menu.js';
 import { Q } from './quests.js';
 import { env, updateEnv, drawRain, LABEL, clockText, skipHours, KINDS } from './env.js';
@@ -54,7 +55,8 @@ progress(.9, 'Waking the city');
 
 // ───────────────────────── player ─────────────────────────
 const P = S.player = { x: w.spawns.player[0], y: w.spawns.player[1], z: w.spawns.player[2], vx: 0, vy: 0, vz: 0, yaw: w.spawns.player[3], ph: 0, ground: true,
-  look: { skin: [.86, .66, .5], hair: [.12, .08, .05], shirt: [.85, .25, .15], pants: [.18, .2, .28], long: false, h: 1 }, chute: false, deck: null, fireCD: 0, aim: 0, pose: POSE.IDLE };
+  look: { skin: [.86, .66, .5], hair: [.12, .08, .05], shirt: [.85, .25, .15], pants: [.18, .2, .28], long: false, h: 1 }, chute: false, deck: null, fireCD: 0, aim: 0, pose: POSE.IDLE, weapon: 'fists' };
+S.arms = { launcher: false };            // you start with your hands; the lighthouse keeper gives you a launcher
 const outside = { x: 0, y: 0, z: 0, yaw: 0 };   // where to come back to after an interior
 
 // ───────────────────────── input ─────────────────────────
@@ -71,7 +73,9 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 addEventListener('mousemove', e => { if (locked()) { mdx += e.movementX; mdy += e.movementY; } });
-canvas.addEventListener('mousedown', e => { initAudio(); if (!locked()) { if (running) lockPointer(); return; } if (e.button === 0) { mouseDown = true; mouseClicked = true; } });
+canvas.addEventListener('mousedown', e => { initAudio(); if (!locked()) { if (running) lockPointer(); return; } if (e.button === 0) { mouseDown = true; mouseClicked = true; } if (e.button === 2) rightClicked = true; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+let rightClicked = false;
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; });
 document.addEventListener('pointerlockchange', () => { if (!locked() && running && !mapOpen && !paused) pause(true); });
 addEventListener('keydown', e => { if (e.code === 'Escape' && running && !paused && !mapOpen) pause(true); });
@@ -107,6 +111,7 @@ function initAudio() {
     whoosh: () => burst(.5, 3000, 600, .25, 'bandpass'),
     crunch: i => burst(.35, 1500, 200, clamp(i / 30, .1, .8)),
     rumble: () => burst(3, 300, 40, .6),
+    thud: f => burst(.12, 900, 120, clamp(f / 25, .05, .3)),
     oof: () => { if (Math.random() < .5) tone(rr(260, 420), .18, .05, 'triangle', rr(150, 220)); },
     horn: v => { const d = Math.hypot(v.x - P.x, v.z - P.z); const vol = clamp(.4 / (1 + d / 80), 0, .3); tone(110, 1.6, vol, 'sawtooth', 108); tone(138, 1.6, vol, 'sawtooth', 136); },
     beep: () => { tone(420, .3, .12, 'square'); tone(530, .3, .1, 'square'); },
@@ -138,8 +143,9 @@ function nearestVehicle() {
   }
   return best;
 }
-function enterVehicle(v) {
-  if (v.kind === 'car' && v.ai && !v.ai.parked) { ejectDriver(v); toast('Car taken', 1.5); }
+function enterVehicle(v, jacked = false) {
+  // somebody is driving it: stop them, pull them out first
+  if (v.kind === 'car' && v.ai && !v.ai.parked && v.driver === 'ai' && !jacked) { startJack(v); return; }
   v.ai = v.kind === 'car' ? null : v.ai;
   v.driver = 'player'; v.parked = false;
   S.vehicle = v; S.mode = v.kind; P.deck = null; P.chute = false;
@@ -218,7 +224,7 @@ function stepFoot(dt) {
   const fwd = k('forward') - k('back'), side = k('right') - k('left');
   const run = !!k('run');
   const swim = S.mode === 'swim';
-  const sp = swim ? (run ? 4 : 2.6) : P.chute ? 5 : run ? 8.5 : 4.2;
+  const sp = (swim ? (run ? 4 : 2.6) : P.chute ? 5 : run ? 8.5 : 4.2) * (busy() ? .25 : 1);
   const cy = cam.yaw, fx = Math.sin(cy), fz = Math.cos(cy), rx = -fz, rz = fx;
   let mx = fx * fwd + rx * side, mz = fz * fwd + rz * side;
   const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
@@ -226,6 +232,11 @@ function stepFoot(dt) {
   P.vx += (mx * sp - P.vx) * damp(acc, dt); P.vz += (mz * sp - P.vz) * damp(acc, dt);
   if (ml > 0) P.yaw += wrapA(Math.atan2(mx, mz) - P.yaw) * damp(12, dt);
   if (P.aim > 0) P.yaw += wrapA(cy - P.yaw) * damp(20, dt);
+  if (busy()) {                    // fighting: square up to where you look, or to someone right in front of you
+    let want = cy, bd = 2.4;
+    civsNear(P.x, P.z, 2.4, v => { const d = Math.hypot(v.x - P.x, v.z - P.z), a = Math.atan2(v.x - P.x, v.z - P.z); if (d < bd && Math.abs(wrapA(a - cy)) < 1) { bd = d; want = a; } });
+    P.yaw += wrapA(want - P.yaw) * damp(30, dt);
+  }
   // carried by a boat deck
   if (P.deck) {
     const b = P.deck, dy = b.yaw - P.deck.pyaw;
@@ -241,6 +252,7 @@ function stepFoot(dt) {
   };
   if (!tryMove(P.vx * dt, 0)) P.vx = 0;
   if (!tryMove(0, P.vz * dt)) P.vz = 0;
+  bumpPeople(); bumpVehicles();
   const wl = water(P.x, P.z);
   if (swim) {
     P.y += (wl - 1.15 - P.y) * damp(6, dt); P.vy = 0;
@@ -278,6 +290,67 @@ function stepFoot(dt) {
   const speed = Math.hypot(P.vx, P.vz);
   P.ph += speed * dt * 3;
   P.pose = P.chute ? POSE.HANG : !P.ground ? POSE.RUN : speed > 6 ? POSE.RUN : speed > .4 ? POSE.WALK : P.aim > 0 ? POSE.IDLE : POSE.IDLE;
+}
+// people and vehicles are solid: you shoulder past people and stop against cars (a moving one knocks you over)
+function bumpPeople() {
+  civsNear(P.x, P.z, 1, v => {
+    const dx = v.x - P.x, dz = v.z - P.z, d = Math.hypot(dx, dz), m = .62 - d;
+    if (m <= 0 || Math.abs(v.y - P.y) > 1.2 || d < 1e-4) return;
+    v.x += dx / d * m * .7; v.z += dz / d * m * .7; P.x -= dx / d * m * .3; P.z -= dz / d * m * .3;
+  });
+}
+function bumpVehicles() {
+  for (const v of S.vehicles) {
+    if (v.gone || v.kind === 'boat' || v === P.deck || Math.abs(v.x - P.x) > 16 || Math.abs(v.z - P.z) > 16) continue;
+    const top = v.kind === 'plane' ? 2.4 : (v.st.wr || .35) + v.st.h + (v.st.cabH || 0) + .2;
+    if (P.y > v.y + top - .3 || P.y < v.y - 1.6) continue;
+    const hw = v.kind === 'car' ? v.st.w / 2 : .8, hl = v.kind === 'car' ? v.st.l / 2 : v.sp.len / 2;
+    localOf(v, P.x, P.z, _lo);
+    const px = hw + R - Math.abs(_lo[0]), pz = hl + R - Math.abs(_lo[1]);
+    if (px <= 0 || pz <= 0) continue;
+    if (v.speed > 4) {                              // run over: knocked flying, not walked through
+      P.vx = v.vx * 1.05 + (Math.random() - .5) * 3; P.vz = v.vz * 1.05 + (Math.random() - .5) * 3; P.vy = 4 + v.speed * .15; P.ground = false;
+      S.shake = Math.max(S.shake, .5); toast('Hit by a ' + (v.kind === 'car' ? v.style : 'plane') + '!', 1.5, 'bad');
+    }
+    let l = _lo[0], f = _lo[1];
+    if (px < pz) l += Math.sign(l || 1) * px; else f += Math.sign(f || 1) * pz;
+    const sn = Math.sin(v.yaw), cs = Math.cos(v.yaw);
+    P.x = v.x + l * cs + f * sn; P.z = v.z - l * sn + f * cs;
+  }
+}
+// your vehicle against the rest of the traffic: they push apart, trade momentum, and a hard hit costs both
+const MASS = { bus: 4, truck: 3, moto: .3 };
+function bumpTraffic(me) {
+  if (me.kind !== 'car') return;
+  const mm = MASS[me.st.body] || 1;
+  for (const o of S.vehicles) {
+    if (o === me || o.gone || o.kind !== 'car' || Math.abs(o.x - me.x) > 16 || Math.abs(o.z - me.z) > 16) continue;
+    const fx = Math.sin(o.yaw), fz = Math.cos(o.yaw), h = o.st.l * .36;
+    for (let k = -1; k <= 1; k++) {
+      const qx = o.x + fx * h * k, qz = o.z + fz * h * k;
+      localOf(me, qx, qz, _lo);
+      const r = o.st.w / 2, px = me.st.w / 2 + r - Math.abs(_lo[0]), pz = me.st.l / 2 + r - Math.abs(_lo[1]);
+      if (px <= 0 || pz <= 0) continue;
+      // contact normal in world space, from me toward the other car
+      const sn = Math.sin(me.yaw), cs = Math.cos(me.yaw);
+      let nl = 0, nf = 0, pen;
+      if (px < pz) { nl = Math.sign(_lo[0] || 1); pen = px; } else { nf = Math.sign(_lo[1] || 1); pen = pz; }
+      const nx = nl * cs + nf * sn, nz = -nl * sn + nf * cs, om = MASS[o.st.body] || 1, wm = om / (mm + om), wo = mm / (mm + om);
+      me.x -= nx * pen * wm; me.z -= nz * pen * wm; o.x += nx * pen * wo; o.z += nz * pen * wo;
+      const vn = (o.vx - me.vx) * nx + (o.vz - me.vz) * nz;
+      if (vn < 0) {
+        const j = -1.3 * vn;
+        me.vx -= nx * j * wm; me.vz -= nz * j * wm; o.vx += nx * j * wo; o.vz += nz * j * wo;
+        if (-vn > 7) {
+          me.hurt(-vn * 1.2 * wm, 'collision ' + (-vn).toFixed(0) + ' m/s'); o.hurt(-vn * 1.2 * wo, 'collision');
+          if (o.ai && !o.ai.parked) o.ai.ignore = 0, o.ai.scared = 6;
+          S.shake = Math.max(S.shake, -vn / 30); if (S.sound) S.sound.crunch(-vn);
+          if (me.st.body === 'moto' && S.onBikeCrash) S.onBikeCrash(me, -vn);
+        }
+      }
+      break;
+    }
+  }
 }
 function stepInside(dt) {
   const fwd = k('forward') - k('back'), side = k('right') - k('left');
@@ -409,9 +482,9 @@ function drawPlayer(buf, sh) {
   if (S.vehicle) return;
   const d = Math.hypot(P.x - cam.x, P.y - cam.y, P.z - cam.z);
   if (d < .5) return;
-  drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
-  if (S.mode === 'foot' || S.mode === 'inside') {          // rocket launcher on the right shoulder
-    if (S.mode === 'foot') {
+  if (S.mode === 'inside' || !drawFighter(buf, sh, P, P.look)) drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
+  if (S.mode === 'foot' && P.weapon === 'launcher' && !fight.move) {          // rocket launcher on the right shoulder
+    {
       qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
       part(buf, F, -.32, 1.6, .1, .18, .18, 1.15, M.METAL, .22, .26, .2, null, 0, SH.CYLZ);
       part(buf, F, -.32, 1.6, .66, .24, .24, .1, M.SOLID, .1, .1, .1, null, 0, SH.CYLZ);
@@ -439,7 +512,7 @@ function placeName() {
   return P.x > 900 ? 'Mesa Island' : 'Countryside';
 }
 const HINTS = {
-  foot: () => `${keyOf('forward')}${keyOf('left')}${keyOf('back')}${keyOf('right')} move · ${keyOf('run')} run · ${keyOf('jump')} jump · Click fire · ${keyOf('interact')} door/talk · ${keyOf('vehicle')} vehicle · ${keyOf('map')} map · ${keyOf('journal')} journal`,
+  foot: () => `${keyOf('forward')}${keyOf('left')}${keyOf('back')}${keyOf('right')} move · ${keyOf('run')} run · ${keyOf('jump')} jump · ${P.weapon === 'fists' ? `Click punch · ${keyOf('kick')}/right-click kick` : 'Click fire'} · ${keyOf('fists')}/${keyOf('launcher')} weapons · ${keyOf('interact')} door/talk · ${keyOf('vehicle')} vehicle · ${keyOf('map')} map · ${keyOf('journal')} journal`,
   swim: () => `${keyOf('forward')}${keyOf('left')}${keyOf('back')}${keyOf('right')} swim · ${keyOf('jump')} climb out · ${keyOf('vehicle')} board a boat`,
   car: () => `${keyOf('forward')}/${keyOf('back')} drive · ${keyOf('left')}/${keyOf('right')} steer · ${keyOf('jump')} handbrake · ${keyOf('horn')} horn · ${keyOf('vehicle')} get out`,
   boat: () => `${keyOf('forward')}/${keyOf('back')} throttle · ${keyOf('left')}/${keyOf('right')} steer · ${keyOf('vehicle')} get out`,
@@ -481,7 +554,7 @@ function updateHud(stats) {
     setText(hud.gauge, html);
   }
   show(hud.gauge, !!v);
-  show(hud.cross, S.mode === 'foot' || (S.mode === 'plane' && !cam.cockpit));
+  show(hud.cross, (S.mode === 'foot' && P.weapon === 'launcher') || (S.mode === 'plane' && !cam.cockpit));
   if (S.msg) { setText(hud.toast, S.msg.text); hud.toast.className = S.msg.kind || ''; show(hud.toast, true); } else show(hud.toast, false);
   show(hud.perf, showPerf);
   if (showPerf) setText(hud.perf, stats);
@@ -591,13 +664,13 @@ function snapshot() {
   S.buildings.forEach((b, i) => { if (b.vox) dmg.push([i, packVox(b.vox)]); });
   const m = questLine();
   return { v: 1, when: Date.now(), t: S.t, seed: env.seed, dayOff: env.dayOff, p: [x, y, z, yaw],
-    q: { main: Q.main, money: Q.money, rep: Q.rep.slice(), done: Q.done }, dmg,
+    q: { main: Q.main, money: Q.money, rep: Q.rep.slice(), done: Q.done }, arms: { ...S.arms }, dmg,
     meta: { place: placeName(), story: m.title, money: Q.money, play: S.t } };
 }
 function applySave(s) {
   S.t = s.t; env.seed = s.seed; env.dayOff = s.dayOff;
   [P.x, P.y, P.z, P.yaw] = s.p; P.vx = P.vy = P.vz = 0; cam.yaw = P.yaw;
-  Q.main = s.q.main; Q.money = s.q.money; Q.rep = s.q.rep.slice(); Q.done = s.q.done; Q.job = null;
+  Object.assign(S.arms, s.arms || {}); Q.main = s.q.main; Q.money = s.q.money; Q.rep = s.q.rep.slice(); Q.done = s.q.done; Q.job = null;
   for (const [i, b64] of s.dmg) { const b = S.buildings[i]; if (b) restoreVox(b, unpackVox(b64, b.nx * b.ny * b.nz)); }
   S.mode = groundAt(P.x, P.z, P.y + 1) < water(P.x, P.z) - 1.3 ? 'swim' : 'foot';
 }
@@ -670,17 +743,23 @@ function frame(now) {
     } else {
       carCtl.throttle = k('forward') - k('back'); carCtl.steer = k('right') - k('left'); carCtl.brake = !!k('jump');
       v.step(dt, carCtl);
+      bumpTraffic(v);
       if (v.kind === 'car' && v.sink > 3) { toast('Sank!', 2, 'bad'); exitVehicle(); S.mode = 'swim'; }
       if (tap('horn') && S.sound) S.sound.horn(v);
     }
     if (tap('vehicle') && S.vehicle) exitVehicle();
   } else {
-    stepFoot(dt);
-    if (tap('vehicle')) { const nv = nearestVehicle(); if (nv) enterVehicle(nv); }
+    if (fight.jack) { if (!stepJack(dt, P, c => enterVehicle(c, true))) P.vx = P.vz = 0; }
+    else stepFoot(dt);
+    stepFight(dt, P);
+    if (tap('fists') && P.weapon !== 'fists') { P.weapon = 'fists'; toast('Fists', 1); }
+    if (tap('launcher')) { if (S.arms.launcher) { P.weapon = 'launcher'; toast('Rocket launcher', 1); } else toast('You do not have a launcher yet', 1.5); }
+    if (S.mode === 'foot' && P.weapon === 'fists' && locked() && !fight.jack) { if (mouseClicked) punch(); if (rightClicked || tap('kick')) kick(); }
+    if (!fight.jack && tap('vehicle')) { const nv = nearestVehicle(); if (nv) enterVehicle(nv); }
     const gv = giverNear(P.x, P.z);
     if (tap('interact') && gv) talkTo(gv);
     else if (tap('interact') && S.door && S.mode === 'foot') enterBuilding(S.door);
-    if (mouseDown && S.mode === 'foot' && locked()) fireFromPlayer();
+    if (mouseDown && S.mode === 'foot' && locked() && P.weapon === 'launcher') fireFromPlayer();
   }
 
   // ── world ──
@@ -728,7 +807,7 @@ function frame(now) {
   lastStats = gfx.render({ u: U, outdoor, boxes, rounds, shadows: shadowBuf, clear: outdoor ? env.fogCol : INDOOR });
   drawRain(dt, !outdoor || (S.mode === 'car' && cam.cockpit), -Math.sin(cam.yaw) * .2);
   if (S.rainGain) S.rainGain.gain.value = outdoor ? env.rain * .16 : env.rain * .04;
-  pressed.clear(); mouseClicked = false;
+  pressed.clear(); mouseClicked = false; rightClicked = false;
   if (S.seaGain) S.seaGain.gain.value = outdoor ? clamp(.1 - Math.abs(cam.y) * .001, .02, .1) : 0;
   if (engine) updateEngine(dt);
 
@@ -804,5 +883,5 @@ const lp = params.get('load');
 if (lp && readSlot(+lp)) { applySave(readSlot(+lp)); start(); }
 else if (params.has('play') || params.has('autostart')) start();
 else title();
-window.__combo = { route: () => route, snapshot, applySave, S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
+window.__combo = { fight, route: () => route, snapshot, applySave, S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
 requestAnimationFrame(frame);

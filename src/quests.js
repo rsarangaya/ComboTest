@@ -52,7 +52,8 @@ const MAIN = [
     after: ['A text from Nora: "Mesa Ridge! Did you see the lighthouse on the rock to the south-east? The keeper knows everyone."'] },
   { title: 'The Keeper', goal: 'Visit the lighthouse on Lighthouse Rock.', hint: 'It is on a small islet south-east of Mesa Ridge. Boats and planes both get there.',
     target: () => doorT(S.buildings.find(b => b.type === 'Lighthouse'), 'Lighthouse'), done: () => S.inside?.type === 'Lighthouse', reward: 250,
-    after: ['Keeper: "Mesa Ridge has a condemned tower nobody dares touch. The council pays well to have it gone."', 'Keeper: "It is marked with a red beacon. Mind the neighbours."'] },
+    give: () => { S.arms.launcher = true; },
+    after: ['Keeper: "Mesa Ridge has a condemned tower nobody dares touch. The council pays well to have it gone."', 'Keeper: "Take my old flare launcher. It does rather more than flares now. Press ' + keyOf('launcher') + ' to carry it."', 'Keeper: "The tower is marked with a red beacon. Mind the neighbours."'] },
   { title: 'Condemned', goal: 'Bring down the condemned tower in Mesa Ridge.', hint: 'Rockets (click) take floors out. Once enough is gone, the rest comes down.',
     target: () => Q.condemned && { x: Q.condemned.x + Q.condemned.nx * V / 2, z: Q.condemned.z + Q.condemned.nz * V / 2, label: 'Condemned tower', b: Q.condemned, red: true },
     done: () => Q.condemned && solidShare(Q.condemned) < .55, reward: 500,
@@ -78,6 +79,7 @@ const TPL = {
       ask: `"I need a lift to ${d.label}, and I am already late. Got wheels?"` };
   },
   demo: g => {
+    if (!S.arms?.launcher) return null;                // you need something heavier than fists
     const c = W().cities[g.city];
     const list = S.buildings.filter(b => b.city === g.city && !b.vox && b.mat === M.FACADE && b !== Q.condemned && b.ny >= 4 && b.nx <= 4);
     const b = pick(list); if (!b) return null;
@@ -127,7 +129,7 @@ export function stepQuests(dt) {
   const m = MAIN[Q.main];
   if (m && !Q.dialog && tick) {
     if (m.done()) {
-      Q.main++; pay(m.reward, m.title + ' complete');
+      Q.main++; pay(m.reward, m.title + ' complete'); m.give?.();
       if (m.after) say(m.after, () => announce()); else announce();
     }
   }

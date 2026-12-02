@@ -1,0 +1,57 @@
+# Status
+
+Last updated 2026-12-02. What works, what play-testing found, and what is known to be rough. The plan for what comes next is in [PLANS.md](PLANS.md).
+
+## What is in the game
+
+| Area | State |
+|---|---|
+| **World** | Two islands and a lighthouse islet, generated in a worker in about 0.2 s. Port Calder (harbour downtown) and Northfield (with the airport) share the main island and a highway. Mesa Ridge is across the strait. |
+| **Rendering** | WebGPU on the high-performance GPU, with an automatic WebGL2 fallback (`?gl` forces it). Instanced boxes plus ray-traced round shapes (ellipsoids, capsules, cylinders), bevelled edges, terrain, Gerstner water with shallows, sky with clouds and stars, blob shadows. 5 to 10 draw calls per frame. |
+| **Time and weather** | A 24-minute day and night cycle. Random weather spells (clear, cloudy, rain, storm with lightning, fog) that blend over about 35 s. The player can't change them. Weather drives the waves, wet roads, car grip, plane turbulence and umbrellas. |
+| **On foot** | Walk, run, jump, swim, climb out of the water, parachute on bail-out. Starts **bare-handed**: a jab, cross, hook and uppercut chain plus a muay thai kick (poses keyed after maneuvertest's CIVILIANBOI). The rocket launcher is earned from the lighthouse keeper. People and vehicles are solid; a moving vehicle knocks you over. |
+| **Vehicles** | 19 road vehicles (cars, SUV, pickup, van, ambulance, police, taxi, limo, box truck, city bus, double-decker, coach, motorbike, scooter), 5 boat types (speedboat, fishing boat, sailboat, ferry, cargo ship) and 3 planes. Taking an occupied car means pulling the driver out first. Bikes lean and throw their rider. Your car collides with traffic and trades momentum. |
+| **Life** | Civilians walk the pavement lattice, chat, sit on benches, walk dogs, wait at bus stops and board buses, carry umbrellas, and flee or get knocked over. Traffic follows the road graph and gives way. Buses serve stops. The ferry runs between Port Calder and Mesa Ridge, and you can ride it standing on deck. Planes circle overhead. |
+| **Buildings** | Every building can be entered, with an interior built from its type: café, diner, shop, bookstore, office, apartments, bank, gym, terminal, hangar, lighthouse. Every building is destructible voxel by voxel and collapses when undermined. A damaged building can't be entered. |
+| **Quests** | An 8-step story (Port Calder café, highway north, airport interview, first flight, Mesa Ridge, lighthouse, condemned tower). Side jobs come from **!** givers: courier, taxi, demolition and timed run, some with choices. There's money, reputation per city, a journal (J), a compass, light beacons and a GPS route on the minimap. |
+| **Menus and saves** | A title screen over a fly-by, a pause menu, and three save slots (position, story, money, standing, weapons, clock, weather, destroyed buildings). Options cover quality, mouse sensitivity and key rebinding. |
+
+## Performance (measured)
+
+There was no GPU in the build container, so these figures are from CPU-emulated rendering. Real frame rates need a real device: press **P** in game.
+
+- Load to playable: 0.26 to 0.46 s, of which world generation (in a worker) is about 0.2 s and pipeline compile about 0.17 s.
+- Download: about 290 KB uncompressed, about 90 KB gzipped, with no libraries or assets.
+- Draw calls: 9 outdoors (10 with wrecked buildings), 5 indoors.
+- Triangles: about 225k (terrain 131k).
+- Instances: about 3k boxes plus 8k round shapes.
+- JS time per frame: 1 to 2 ms normally, 3 to 5 ms in heavy destruction or traffic.
+- WebGPU on SwiftShader held 56 to 60 fps in the city and in flight. It isn't a GPU benchmark.
+
+## Play-test findings (bot playing with real key and mouse input)
+
+A headless player bot follows the compass, the GPS line and the prompts, using only key presses and mouse moves. It has found and confirmed these fixes:
+
+| Found | Fix |
+|---|---|
+| "Borrow a Car" pointed at moving traffic, which was gone by the time you got there | Points at the nearest parked vehicle first |
+| The compass is a straight line, but the cities are grids | GPS route along roads, drawn on the minimap and big map |
+| After losing your vehicle mid-quest, the arrow pointed 2 km away with no hint | On foot, the quest points to the nearest car |
+| A car turning beside a wall could get wedged forever | A car already touching a wall may always move out |
+| The GPS restarted from the junction behind you, so the line looped back | Skips a junction you have already passed |
+| The highway ran 3 to 4 m above the ground near Northfield (sheer sides) with a 1 m step at the city edge | The road is levelled after the city plateaus, and its ends are pinned before the grade limit |
+| The terminal door faced away from town, behind a 78 m wall | The terminal entrance faces the town and the hangars face the apron |
+| The terminal and hangars stood about 1 m above the ground | Landside paving under them, and the airport zone extended |
+| You walked through people and cars, and drove through traffic | Solid people and vehicles; car-to-car collisions with damage |
+| You always carried a launcher | Fists by default, with the launcher as a story reward |
+| Stealing a car made the driver vanish | Car-jack: stop, walk to the door, pull the driver out, get in |
+
+## Known rough edges
+
+- Driving at speed through grid corners is easy to clip; there is no lane assist.
+- The bot has not yet played take-off and landing, the ferry, the lighthouse or the side-job chains end to end. That's next in PLANS.md.
+- Civilians don't fight back, and there's no police response to crime.
+- The player has no health: explosions and falls only shake the camera.
+- Saves drop an active side job.
+- AI traffic doesn't collide with other AI traffic (it brakes instead).
+- Saves live in the browser's local storage, so they don't carry over to another browser or device.

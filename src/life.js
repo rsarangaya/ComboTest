@@ -346,6 +346,7 @@ function driveAI(car, dt) {
   const ai = car.ai;
   if (car.wrecked) { car.step(dt, ctl0); return; }
   if (ai.parked) { if (car.speed > .05 || car.air) car.step(dt, ctl0); return; }
+  if (ai.jacked) { car.step(dt, ctl0); return; }                     // someone is hauling the driver out
   if (ai.scared > 0) ai.scared -= dt;
   // keep the rabbit a little ahead
   const look = 7 + car.speed * .45;
@@ -621,12 +622,26 @@ export function drawLife(buf, sh, cx, cy, cz) {
 // pop a driver out of a hijacked car: they run off
 export function ejectDriver(car) {
   const v = civs.find(c => !c.active);
-  if (!v || !car.ai) return;
+  if (!v || !car.ai) return null;
   const city = cityAt(car.x, car.z, 10);
   v.city = city; randomLook(v); if (car.look) Object.assign(v, { shirt: car.look.shirt, pants: car.look.pants, skin: car.look.skin, hair: car.look.hair });
   v.x = car.x + Math.cos(car.yaw) * 1.8; v.z = car.z - Math.sin(car.yaw) * 1.8; v.y = car.y; v.yaw = car.yaw + 1.6;
   v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = 6; v.jog = false;
   if (city) { v.state = ST.FLEE; v.t = 10; v.danger = [car.x, car.z]; snapToLattice(v); nextNode(v, v.danger); }
   else { v.state = ST.COWER; v.t = 6; }
+  return v;
+}
+// people close to a point (for fists and for bumping into them)
+export function civsNear(x, z, r, fn) {
+  for (const v of civs) if (v.active && Math.abs(v.x - x) < r + 1 && Math.abs(v.z - z) < r + 1 && v.state !== ST.SWIM) fn(v);
+}
+// the driver comes out of the door and lands on the road, then runs
+export function pullDriver(car, lx, lz) {
+  if (!car.ai || car.ai.parked || car.driver !== 'ai') return;
+  if (car.st.body === 'moto') { throwRider(car, 6); return; }
+  const d = ejectDriver(car); car.driver = null;
+  if (!d) return;
+  d.x = car.x + lx * (car.st.w / 2 + .3); d.z = car.z + lz * (car.st.w / 2 + .3); d.y = car.y + .6;
+  knock(d, lx * 5 - Math.sin(car.yaw) * 1.5, 2.5, lz * 5 - Math.cos(car.yaw) * 1.5);
 }
 export const lifeStats = () => ({ civs: civs.filter(c => c.active).length, cars: traffic.length });
