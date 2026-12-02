@@ -46,10 +46,12 @@ A headless player bot follows the compass, the GPS line and the prompts, using o
 | You always carried a launcher | Fists by default, with the launcher as a story reward |
 | Stealing a car made the driver vanish | Car-jack: stop, walk to the door, pull the driver out, get in |
 
+**Flight play-test (2026-12-02):** the bot taxied from the apron to the runway, took off (rolled 13 s, lifted at about 187 km/h), flew a right-hand circuit over land at 150 to 200 m, and landed on the runway at 124 km/h with a 2 m lateral error, stopping in 6 s. Findings: a bank-limited trainer turns in about 375 m, so waypoints need a capture radius over 250 m or the pilot orbits forever; the first landing came down 64 m short on rising ground at the runway's west end (a pilot tuning problem, not a game bug). Nothing in the game needed fixing.
+
 ## Known rough edges
 
 - Driving at speed through grid corners is easy to clip; there is no lane assist. The new car model is tested by script only; it still needs a real-device feel pass (steering rate, assist strength, per-style grip) and an AI traffic check at corners.
-- The bot has not yet played take-off and landing, the ferry, the lighthouse or the side-job chains end to end. That's next in PLANS.md.
+- The bot has now flown take-off, a full circuit and a landing (`tools/flight.cjs`, run with `node tools/bot.cjs ./flight.cjs` from `tools/` while `node serve.mjs` is up; the pilot runs inside the page because polling from outside is too slow on a software renderer). It still has not played the ferry, the lighthouse, the condemned tower or the side-job chains end to end.
 - Civilians don't fight back, and there's no police response to crime.
 - The player has no health: explosions and falls only shake the camera.
 - Saves drop an active side job.

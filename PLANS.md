@@ -14,7 +14,7 @@ The next steps in order. Current state is in [STATUS.md](STATUS.md).
 
 0. **Car handling to Forza level (asked 2026-12-02; first pass done).** Tyre-force model is in. Left: tune by feel on a real device, tyre squeal sound (`S.sound.skid` hook exists, no sound yet), skid marks, a gear and RPM engine note, and a check that AI traffic cornering is smooth.
 
-1. **Finish the play-test pass.** Have the bot play take-off, a circuit and a landing; boat crossings and a ferry ride; the lighthouse; the condemned tower; and each side-job type including the choices. Fix what it finds.
+1. **Finish the play-test pass.** Take-off, circuit and landing are done (`tools/flight.cjs`). Left: boat crossings and a ferry ride; the lighthouse; the condemned tower; and each side-job type including the choices. Fix what it finds.
 2. **Fights with consequences.** Following CIVILIANBOI: people who get hit sometimes swing back (same punches), add the switch kick, add knockdowns, and make crowds react.
 3. **Player health.** Damage from hits, falls, crashes and blasts. On death you wake at the nearest clinic, losing some money. Add a health bar to the HUD.
 4. **Police.** Crime raises a wanted level. Patrol cars respond and give chase, and you lose them by hiding or changing vehicles. Police stations get interiors.
