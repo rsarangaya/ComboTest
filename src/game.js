@@ -1,0 +1,721 @@
+// ComboTest: boot, input, player, camera, HUD, audio and the frame loop.
+import { createGfx, UBO_FLOATS } from './gfx.js';
+import { HALF, N, GRID, M } from './world.js';
+import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp, lerp, rr, wrapA, damp, initGround, groundAt, water, cityAt, toast, terrainAt } from './common.js';
+import { initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
+import { Car, Boat, Plane } from './vehicles.js';
+import { initLife, updateLife, drawLife, drawPerson, POSE, ejectDriver, alarm, lifeStats } from './life.js';
+import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
+
+const $ = id => document.getElementById(id);
+const T0 = performance.now();
+const bar = $('bar').firstElementChild, label = $('loadLabel');
+const progress = (p, text) => { bar.style.width = (p * 100).toFixed(0) + '%'; if (text) label.textContent = text; };
+
+// ───────────────────────── boot: world in a worker, GPU in parallel ─────────────────────────
+progress(.02, 'Starting the graphics card');
+const worldP = new Promise((resolve, reject) => {
+  let worker;
+  try { worker = new Worker(new URL('./world.js', import.meta.url), { type: 'module' }); } catch (e) { worker = null; }
+  if (!worker) { import('./world.js').then(m => resolve(m.generate())).catch(reject); return; }
+  worker.onmessage = e => { if (e.data.world) { resolve(e.data.world); worker.terminate(); } else progress(.1 + e.data.progress * .6, e.data.label); };
+  worker.onerror = e => { worker.terminate(); import('./world.js').then(m => resolve(m.generate())).catch(reject); };
+  worker.postMessage(0);
+});
+let canvas = $('c');
+const params = new URLSearchParams(location.search);
+let gfx;
+try { gfx = await createGfx(canvas, { forceGL: params.has('gl') }); }
+catch (e) { window.failStart(e.message); throw e; }
+canvas = gfx.canvas;
+const tGfx = performance.now() - T0;
+progress(.12, 'Generating the islands');
+const w = await worldP;
+const tWorld = performance.now() - T0;
+progress(.8, 'Uploading');
+S.world = w; S.gfx = gfx; S.cities = w.cities;
+initGround(w);
+gfx.setTerrain(w.verts, w.index);
+gfx.setBathy(w.bathy);
+const staticBuf = gfx.instances(w.statics.length / 16), staticRoundBuf = gfx.instances(Math.max(1, w.staticsRound.length / 16));
+staticBuf.write(w.statics, w.statics.length / 16); staticRoundBuf.write(w.staticsRound, w.staticsRound.length / 16);
+initCity(w.buildings);
+const intactBuf = gfx.instances(intactInst.cap), voxBuf = gfx.instances(voxInst.cap);
+const dyn = new Inst(20000, 16000), dynBuf = gfx.instances(dyn.cap), dynRoundBuf = gfx.instances(dyn.r.cap);
+const shadows = new Shadows(2500), shadowBuf = gfx.instances(shadows.cap, 8);
+const roomBuf = gfx.instances(room.inst.cap), roomRoundBuf = gfx.instances(room.inst.r.cap);
+initLife(w);
+progress(.9, 'Waking the city');
+
+// ───────────────────────── player ─────────────────────────
+const P = S.player = { x: w.spawns.player[0], y: w.spawns.player[1], z: w.spawns.player[2], vx: 0, vy: 0, vz: 0, yaw: w.spawns.player[3], ph: 0, ground: true,
+  look: { skin: [.86, .66, .5], hair: [.12, .08, .05], shirt: [.85, .25, .15], pants: [.18, .2, .28], long: false, h: 1 }, chute: false, deck: null, fireCD: 0, aim: 0, pose: POSE.IDLE };
+const outside = { x: 0, y: 0, z: 0, yaw: 0 };   // where to come back to after an interior
+
+// ───────────────────────── input ─────────────────────────
+const keys = new Set(), pressed = new Set();
+let mdx = 0, mdy = 0, mouseDown = false, mouseClicked = false, lastMouse = -10;
+const locked = () => document.pointerLockElement === canvas;
+function lockPointer() { try { const r = canvas.requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch {} }
+addEventListener('keydown', e => {
+  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code) || (e.ctrlKey && e.code === 'KeyW')) e.preventDefault();
+  if (!keys.has(e.code)) pressed.add(e.code);
+  if (running) initAudio();
+  keys.add(e.code);
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+addEventListener('mousemove', e => { if (locked()) { mdx += e.movementX; mdy += e.movementY; } });
+canvas.addEventListener('mousedown', e => { initAudio(); if (!locked()) { if (running) lockPointer(); return; } if (e.button === 0) { mouseDown = true; mouseClicked = true; } });
+addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; });
+document.addEventListener('pointerlockchange', () => { if (!locked() && running && !mapOpen) pause(true); });
+const k = c => keys.has(c) ? 1 : 0;
+const tap = c => pressed.has(c);
+
+// ───────────────────────── audio (all synthesised) ─────────────────────────
+let AC = null, engine = null, wind = null, noiseBuf = null;
+function initAudio() {
+  if (AC) return;
+  try { AC = new AudioContext(); } catch { return; }
+  const master = AC.createGain(); master.gain.value = .6; master.connect(AC.destination);
+  noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
+  const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const loopNoise = (type, f) => { const s = AC.createBufferSource(); s.buffer = noiseBuf; s.loop = true; const fl = AC.createBiquadFilter(); fl.type = type; fl.frequency.value = f; const g = AC.createGain(); g.gain.value = 0; s.connect(fl).connect(g).connect(master); s.start(); return { g, fl }; };
+  wind = loopNoise('bandpass', 600);
+  const sea = loopNoise('lowpass', 380); sea.g.gain.value = .05; S.seaGain = sea.g;
+  const o = AC.createOscillator(); o.type = 'sawtooth'; const o2 = AC.createOscillator(); o2.type = 'square';
+  const fl = AC.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 500; const g = AC.createGain(); g.gain.value = 0;
+  o.connect(fl); o2.connect(fl); fl.connect(g).connect(master); o.start(); o2.start();
+  engine = { o, o2, g, fl };
+  const burst = (dur, f0, f1, vol, type = 'lowpass') => {
+    const s = AC.createBufferSource(); s.buffer = noiseBuf; const fl2 = AC.createBiquadFilter(); fl2.type = type;
+    const g2 = AC.createGain(); const t = AC.currentTime;
+    fl2.frequency.setValueAtTime(f0, t); fl2.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g2.gain.setValueAtTime(vol, t); g2.gain.exponentialRampToValueAtTime(.001, t + dur);
+    s.connect(fl2).connect(g2).connect(master); s.start(t, Math.random()); s.stop(t + dur);
+  };
+  const tone = (f, dur, vol, type = 'sine', f1 = f) => { const o3 = AC.createOscillator(); o3.type = type; const g3 = AC.createGain(); const t = AC.currentTime; o3.frequency.setValueAtTime(f, t); o3.frequency.exponentialRampToValueAtTime(f1, t + dur); g3.gain.setValueAtTime(vol, t); g3.gain.exponentialRampToValueAtTime(.001, t + dur); o3.connect(g3).connect(master); o3.start(t); o3.stop(t + dur); };
+  S.sound = {
+    boom: (d, p) => { const v = clamp(p * 1.2 / (1 + d / 60), .02, 1.2); burst(1.6, 1800, 60, v); tone(70, .8, v * .6, 'sine', 30); },
+    whoosh: () => burst(.5, 3000, 600, .25, 'bandpass'),
+    crunch: i => burst(.35, 1500, 200, clamp(i / 30, .1, .8)),
+    rumble: () => burst(3, 300, 40, .6),
+    oof: () => { if (Math.random() < .5) tone(rr(260, 420), .18, .05, 'triangle', rr(150, 220)); },
+    horn: v => { const d = Math.hypot(v.x - P.x, v.z - P.z); const vol = clamp(.4 / (1 + d / 80), 0, .3); tone(110, 1.6, vol, 'sawtooth', 108); tone(138, 1.6, vol, 'sawtooth', 136); },
+    beep: () => { tone(420, .3, .12, 'square'); tone(530, .3, .1, 'square'); },
+    door: () => tone(660, .12, .08, 'sine', 880),
+    nope: () => { tone(220, .15, .1, 'square'); setTimeout(() => tone(180, .2, .1, 'square'), 140); },
+  };
+}
+
+// ───────────────────────── vehicles: get in, get out ─────────────────────────
+function dims(v) {
+  if (v.kind === 'car') return [v.st.w / 2, v.st.l / 2];
+  if (v.kind === 'boat') return [v.bt.w / 2, v.bt.l / 2];
+  return [v.sp.span / 2, v.sp.len / 2];
+}
+function localOf(v, x, z, out) {           // (left, forward) in the vehicle's frame
+  const dx = x - v.x, dz = z - v.z, s = Math.sin(v.yaw), c = Math.cos(v.yaw);
+  out[0] = dx * c - dz * s; out[1] = dx * s + dz * c; return out;
+}
+const _lo = [0, 0];
+function nearestVehicle() {
+  let best = null, bd = 3.2;
+  for (const v of S.vehicles) {
+    if (v.gone || v.wrecked || v.sink || (v.kind === 'plane' && !v.onGround) || v.ai?.kind === 'circle') continue;
+    if (Math.abs(v.x - P.x) > 70 || Math.abs(v.z - P.z) > 70 || Math.abs(v.y - P.y) > 8) continue;
+    const [hw, hl] = dims(v);
+    localOf(v, P.x, P.z, _lo);
+    const d = Math.hypot(Math.max(0, Math.abs(_lo[0]) - hw), Math.max(0, Math.abs(_lo[1]) - hl));
+    if (d < bd) { bd = d; best = v; }
+  }
+  return best;
+}
+function enterVehicle(v) {
+  if (v.kind === 'car' && v.ai && !v.ai.parked) { ejectDriver(v); toast('Car taken', 1.5); }
+  v.ai = v.kind === 'car' ? null : v.ai;
+  v.driver = 'player'; v.parked = false;
+  S.vehicle = v; S.mode = v.kind; P.deck = null; P.chute = false;
+  if (v.kind === 'plane') S.throttle = 0;
+  cam.free = 0;
+  if (S.sound) S.sound.door();
+}
+function exitVehicle() {
+  const v = S.vehicle; if (!v) return;
+  const [hw] = dims(v);
+  const lx = Math.cos(v.yaw), lz = -Math.sin(v.yaw);
+  if (v.kind === 'plane' && (!v.onGround || v.speed > 6)) {           // bail out
+    P.x = v.x; P.y = v.y - 1.5; P.z = v.z; P.vx = v.vx * .7; P.vy = v.vy * .7 - 2; P.vz = v.vz * .7;
+    v.driver = null; S.throttle = 0; S.mode = 'foot'; S.vehicle = null; P.ground = false;
+    toast('Bailed out!', 2); return;
+  }
+  let placed = false;
+  for (const side of [1, -1]) {
+    const x = v.x + lx * (hw + .9) * side, z = v.z + lz * (hw + .9) * side;
+    const g = Math.max(groundAt(x, z, v.y + 2), supportBelow(x, z, v.y + 2, .3));
+    if (!hit(x - .3, g + .2, z - .3, x + .3, g + 1.8, z + .3) && g > water(x, z) - .5) { P.x = x; P.z = z; P.y = g; placed = true; break; }
+  }
+  if (!placed && v.kind === 'boat') { P.x = v.x; P.z = v.z; P.y = v.y + v.bt.h + .1; placed = true; }      // stand on the deck
+  if (!placed) { P.x = v.x + lx * (hw + 1); P.z = v.z + lz * (hw + 1); P.y = water(P.x, P.z) - 1.1; }
+  P.vx = P.vy = P.vz = 0; P.yaw = v.yaw;
+  v.driver = null; if (v.kind === 'car') { v.ai = null; }
+  S.mode = 'foot'; S.vehicle = null;
+  if (S.sound) S.sound.door();
+}
+
+// ───────────────────────── buildings: in and out ─────────────────────────
+function enterBuilding(b) {
+  if (b.vox) { toast('Building damaged — can\'t enter', 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
+  outside.x = b.door.x + b.door.nx * 1.6; outside.z = b.door.z + b.door.nz * 1.6; outside.y = b.y0 + .1; outside.yaw = Math.atan2(b.door.nx, b.door.nz);
+  buildInterior(b);
+  roomBuf.write(room.inst.d, room.inst.n); roomRoundBuf.write(room.inst.r.d, room.inst.r.n);
+  S.inside = b; S.mode = 'inside';
+  P.x = room.door.x; P.z = room.door.z + .6; P.y = 0; P.vx = P.vy = P.vz = 0; P.yaw = 0;
+  cam.yaw = 0; cam.pitch = -.15; clearRockets();
+  toast(b.name, 1.6);
+  if (S.sound) S.sound.door();
+}
+function leaveBuilding() {
+  const b = S.inside;
+  S.inside = null; S.mode = 'foot';
+  P.x = outside.x; P.z = outside.z; P.y = outside.y; P.yaw = outside.yaw; P.vx = P.vy = P.vz = 0;
+  cam.yaw = P.yaw; cam.pitch = -.1;
+  if (S.sound) S.sound.door();
+}
+S.onDamage = b => { if (S.inside === b) leaveBuilding(); };
+
+// ───────────────────────── stepping on boats ─────────────────────────
+function deckAt(x, z, y) {
+  let best = null, h = -1e9;
+  for (const v of S.vehicles) {
+    if (v.kind !== 'boat' || v.gone || Math.abs(v.x - x) > v.bt.l || Math.abs(v.z - z) > v.bt.l) continue;
+    localOf(v, x, z, _lo);
+    const top = v.y + v.bt.h;
+    if (Math.abs(_lo[0]) < v.bt.w / 2 - .15 && Math.abs(_lo[1]) < v.bt.l * .43 && y > top - 1.2 && top > h) { h = top; best = v; }
+  }
+  return best ? (deckHit.h = h, deckHit.v = best, deckHit) : null;
+}
+const deckHit = { h: 0, v: null };
+
+// ───────────────────────── player on foot ─────────────────────────
+const R = .32;
+function blocked(x, y, z) { return hit(x - R, y + .25, z - R, x + R, y + 1.75, z + R); }
+function stepFoot(dt) {
+  const fwd = k('KeyW') - k('KeyS'), side = k('KeyD') - k('KeyA');
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const swim = S.mode === 'swim';
+  const sp = swim ? (run ? 4 : 2.6) : P.chute ? 5 : run ? 8.5 : 4.2;
+  const cy = cam.yaw, fx = Math.sin(cy), fz = Math.cos(cy), rx = -fz, rz = fx;
+  let mx = fx * fwd + rx * side, mz = fz * fwd + rz * side;
+  const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
+  const acc = P.ground || swim ? 14 : P.chute ? 2 : 3;
+  P.vx += (mx * sp - P.vx) * damp(acc, dt); P.vz += (mz * sp - P.vz) * damp(acc, dt);
+  if (ml > 0) P.yaw += wrapA(Math.atan2(mx, mz) - P.yaw) * damp(12, dt);
+  if (P.aim > 0) P.yaw += wrapA(cy - P.yaw) * damp(20, dt);
+  // carried by a boat deck
+  if (P.deck) {
+    const b = P.deck, dy = b.yaw - P.deck.pyaw;
+    const ox = P.x - P.deck.ppx, oz = P.z - P.deck.ppz, c = Math.cos(dy), s = Math.sin(dy);
+    P.x = b.x + ox * c + oz * s; P.z = b.z - ox * s + oz * c; P.yaw += dy;
+  }
+  // horizontal moves, one axis at a time, stepping up small ledges
+  const tryMove = (dx, dz) => {
+    const nx = P.x + dx, nz = P.z + dz;
+    if (!blocked(nx, P.y, nz)) { P.x = nx; P.z = nz; return true; }
+    if (P.ground && !blocked(nx, P.y + .65, nz)) { P.x = nx; P.z = nz; P.y += .65; return true; }
+    return false;
+  };
+  if (!tryMove(P.vx * dt, 0)) P.vx = 0;
+  if (!tryMove(0, P.vz * dt)) P.vz = 0;
+  const wl = water(P.x, P.z);
+  if (swim) {
+    P.y += (wl - 1.15 - P.y) * damp(6, dt); P.vy = 0;
+    P.ph += dt * (ml ? 4 : 1.5); P.pose = POSE.SWIM;
+    const g = groundAt(P.x, P.z, P.y + 1);
+    if (g > wl - 1.25) { S.mode = 'foot'; P.y = Math.max(P.y, g); }
+    if (tap('Space')) {           // climb out onto a pier or a deck
+      for (const r of [1, 1.8]) {
+        const x = P.x + Math.sin(P.yaw) * r, z = P.z + Math.cos(P.yaw) * r;
+        const gp = groundAt(x, z, wl + 2.5), dk = deckAt(x, z, wl + 3);
+        const top = Math.max(gp, dk ? dk.h : -1e9);
+        if (top > wl - .2 && top < wl + 3.5 && !blocked(x, top, z)) { P.x = x; P.z = z; P.y = top; S.mode = 'foot'; P.vy = 0; break; }
+      }
+    }
+    return;
+  }
+  // vertical
+  if (P.ground && tap('Space')) { P.vy = 6.8; P.ground = false; P.deck = null; }
+  P.vy -= 24 * dt;
+  if (!P.ground && P.vy < -14 && P.y - groundAt(P.x, P.z, P.y) > 25) P.chute = true;
+  if (P.chute) P.vy = Math.max(P.vy, -5.5);
+  const ny = P.y + P.vy * dt;
+  const g = Math.max(groundAt(P.x, P.z, P.y + .4), supportBelow(P.x, P.z, P.y + .4, R * .8));
+  const dk = deckAt(P.x, P.z, P.y + .4);
+  const floor = dk && dk.h > g ? dk.h : g;
+  if (P.vy > 0 && blocked(P.x, ny + .1, P.z)) P.vy = 0;
+  if (ny <= floor && P.vy <= 0) {
+    if (!P.ground && P.vy < -18) { S.shake = .5; toast('Ouch!', 1); }
+    P.y = floor; P.vy = 0; P.ground = true; P.chute = false;
+    if (dk && dk.h >= g) { P.deck = dk.v; } else P.deck = null;
+  } else { P.y = ny; P.ground = ny - floor < .05; if (!P.ground) P.deck = null; }
+  if (P.deck) { P.deck.ppx = P.deck.x; P.deck.ppz = P.deck.z; P.deck.pyaw = P.deck.yaw; }
+  // into the sea
+  if (P.y < wl - 1 && floor < wl - 1.3) { S.mode = 'swim'; P.chute = false; P.deck = null; if (P.vy < -8) splash(P.x, P.z, 20, 4); }
+  const speed = Math.hypot(P.vx, P.vz);
+  P.ph += speed * dt * 3;
+  P.pose = P.chute ? POSE.HANG : !P.ground ? POSE.RUN : speed > 6 ? POSE.RUN : speed > .4 ? POSE.WALK : P.aim > 0 ? POSE.IDLE : POSE.IDLE;
+}
+function stepInside(dt) {
+  const fwd = k('KeyW') - k('KeyS'), side = k('KeyD') - k('KeyA');
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  const cy = cam.yaw, fx = Math.sin(cy), fz = Math.cos(cy);
+  let mx = fx * fwd - fz * side, mz = fz * fwd + fx * side;
+  const ml = Math.hypot(mx, mz); if (ml > 0) { mx /= ml; mz /= ml; }
+  const sp = run ? 5 : 2.6;
+  P.vx += (mx * sp - P.vx) * damp(14, dt); P.vz += (mz * sp - P.vz) * damp(14, dt);
+  collideRoom(P.x + P.vx * dt, P.z + P.vz * dt, .32, _lo); P.x = _lo[0]; P.z = _lo[1];
+  if (ml > 0) P.yaw += wrapA(Math.atan2(mx, mz) - P.yaw) * damp(12, dt);
+  const speed = Math.hypot(P.vx, P.vz); P.ph += speed * dt * 3;
+  P.pose = speed > 4 ? POSE.RUN : speed > .3 ? POSE.WALK : POSE.IDLE;
+  stepRoom(dt, P.x, P.z);
+}
+
+// ───────────────────────── firing ─────────────────────────
+function fireFromPlayer() {
+  if (P.fireCD > 0) return;
+  // aim through the crosshair: the first thing the centre of the screen hits
+  const d = cam.dir, t = raycast(cam.x, cam.y, cam.z, d[0], d[1], d[2], 600, 1);
+  const tx = cam.x + d[0] * t, ty = cam.y + d[1] * t, tz = cam.z + d[2] * t;
+  const sx = P.x - Math.cos(P.yaw) * .35, sy = P.y + 1.55, sz = P.z + Math.sin(P.yaw) * .35;
+  let dx = tx - sx, dy = ty - sy, dz = tz - sz; const l = Math.hypot(dx, dy, dz) || 1;
+  fireRocket(sx + dx / l * .8, sy + dy / l * .8, sz + dz / l * .8, dx / l, dy / l, dz / l, null);
+  P.fireCD = .7; P.aim = 1.2;
+  alarm(P.x, P.z, 40);
+}
+let wing = 1;
+function fireFromPlane(v) {
+  if (P.fireCD > 0) return;
+  qRot(v.q, 0, 0, 1, _f3); qRot(v.q, wing * v.sp.span * .3, .9, 1, _p3); wing = -wing;
+  fireRocket(v.x + _p3[0], v.y + _p3[1], v.z + _p3[2], _f3[0], _f3[1], _f3[2], v, 140 + v.airspeed);
+  P.fireCD = .25;
+}
+const _f3 = [0, 0, 0], _p3 = [0, 0, 0];
+
+// ───────────────────────── camera ─────────────────────────
+const cam = { yaw: P.yaw, pitch: -.12, x: P.x, y: P.y + 3, z: P.z - 6, dir: [0, 0, 1], up: [0, 1, 0], free: 0, fov: 70, cockpit: false, tx: 0, ty: 0, tz: 0 };
+function updateCamera(dt) {
+  const sens = .0023;
+  if (mdx || mdy) { cam.yaw -= mdx * sens; cam.pitch = clamp(cam.pitch - mdy * sens, -1.45, 1.3); cam.free = 2; lastMouse = S.t; }
+  mdx = mdy = 0;
+  cam.free -= dt;
+  let tx, ty, tz, dist, upx = 0, upy = 1, upz = 0;
+  const v = S.vehicle;
+  if (S.mode === 'plane' && v) {
+    qRot(v.q, 0, 0, 1, _f3); const f = _f3; const u = qRot(v.q, 0, 1, 0, _u3);
+    if (tap('KeyV')) cam.cockpit = !cam.cockpit;
+    if (cam.cockpit) {
+      cam.x = v.x + u[0] * 1.3 + f[0] * .6; cam.y = v.y + u[1] * 1.3 + f[1] * .6; cam.z = v.z + u[2] * 1.3 + f[2] * .6;
+      const ly = cam.free > 0 ? cam.yaw - v.yaw : 0;
+      const q2 = qMul(_cq, v.q, qYPR(_cq2, ly, cam.free > 0 ? cam.pitch : 0, 0));
+      qRot(q2, 0, 0, 1, cam.dir); qRot(v.q, 0, 1, 0, cam.up);
+      cam.fov = 75; return;
+    }
+    if (cam.free <= 0) { cam.yaw += wrapA(v.yaw - cam.yaw) * damp(3, dt); cam.pitch += (v.pitch * .6 - .12 - cam.pitch) * damp(3, dt); }
+    dist = v.sp.len + 11;
+    tx = v.x; ty = v.y + 1.5; tz = v.z;
+    const bank = clamp(v.roll, -1.2, 1.2) * .45;
+    upx = Math.cos(cam.yaw) * Math.sin(bank); upy = Math.cos(bank); upz = -Math.sin(cam.yaw) * Math.sin(bank);
+    cam.fov = lerp(cam.fov, 68 + clamp(v.airspeed / 8, 0, 14), damp(2, dt));
+  } else if ((S.mode === 'car' || S.mode === 'boat') && v) {
+    const sp = v.speed;
+    if (cam.free <= 0 && sp > 1.5) { const hv = Math.atan2(v.vx, v.vz); const fwd = (v.vx * Math.sin(v.yaw) + v.vz * Math.cos(v.yaw)) > -1 ? v.yaw : hv; cam.yaw += wrapA(fwd - cam.yaw) * damp(3.5, dt); cam.pitch += (-.2 - cam.pitch) * damp(2, dt); }
+    const L = v.kind === 'car' ? v.st.l : v.bt.l;
+    dist = L * 1.25 + 4.5 + sp * .04; tx = v.x; ty = v.y + (v.kind === 'car' ? 1.6 : v.bt.h + 1.5); tz = v.z;
+    cam.fov = lerp(cam.fov, 70 + clamp(sp / 4, 0, 12), damp(2, dt));
+  } else if (S.mode === 'inside') {
+    dist = 2.9; tx = P.x; ty = P.y + 1.55; tz = P.z; cam.fov = 72;
+  } else {
+    dist = S.mode === 'swim' ? 4 : 4.6; tx = P.x; ty = P.y + 1.6; tz = P.z; cam.fov = lerp(cam.fov, 70, damp(3, dt));
+  }
+  // orbit: back from the target, a little over the right shoulder on foot
+  const cp = Math.cos(cam.pitch), dx = Math.sin(cam.yaw) * cp, dy = Math.sin(cam.pitch), dz = Math.cos(cam.yaw) * cp;
+  const shoulder = S.mode === 'foot' || S.mode === 'swim' ? .55 : 0;
+  const ox = -Math.cos(cam.yaw) * shoulder, oz = Math.sin(cam.yaw) * shoulder;
+  let ex = tx + ox - dx * dist, ey = ty - dy * dist, ez = tz + oz - dz * dist;
+  if (S.mode === 'inside') {
+    ex = clamp(ex, -room.W / 2 + .3, room.W / 2 - .3); ez = clamp(ez, -room.D / 2 + .3, room.D / 2 - .3); ey = clamp(ey, .4, room.H - .3);
+  } else {
+    // keep the camera out of walls and the ground
+    const vx = ex - tx, vy = ey - ty, vz = ez - tz, vl = Math.hypot(vx, vy, vz);
+    const t = raycast(tx, ty, tz, vx / vl, vy / vl, vz / vl, vl, .35, false);
+    if (t < vl) { const s = Math.max(.6, t - .35) / vl; ex = tx + vx * s; ey = ty + vy * s; ez = tz + vz * s; }
+    ey = Math.max(ey, groundAt(ex, ez, ey) + .35, water(ex, ez) + .3);
+  }
+  // shake
+  if (S.shake > 0) { const s = S.shake * .35; ex += rr(-s, s); ey += rr(-s, s); ez += rr(-s, s); S.shake = Math.max(0, S.shake - dt * 1.8); }
+  cam.x = ex; cam.y = ey; cam.z = ez;
+  const lx = tx + ox + dx * 30 - ex, ly = ty + dy * 30 - ey, lz = tz + oz + dz * 30 - ez, ll = Math.hypot(lx, ly, lz);
+  cam.dir[0] = lx / ll; cam.dir[1] = ly / ll; cam.dir[2] = lz / ll;
+  cam.up[0] = upx; cam.up[1] = upy; cam.up[2] = upz;
+}
+
+// ───────────────────────── matrices ─────────────────────────
+const U = new Float32Array(UBO_FLOATS), _proj = new Float32Array(16), _u3 = [0, 0, 0], _cq = [0, 0, 0, 1], _cq2 = [0, 0, 0, 1];
+const SUN = (() => { const v = [.42, .62, -.66], l = Math.hypot(...v); return v.map(x => x / l); })();
+function fillUniforms(aspect, indoor) {
+  const f = cam.dir, upv = cam.up;
+  // right = f × up, true up = right × f
+  let rx = f[1] * upv[2] - f[2] * upv[1], ry = f[2] * upv[0] - f[0] * upv[2], rz = f[0] * upv[1] - f[1] * upv[0];
+  const rl = Math.hypot(rx, ry, rz) || 1; rx /= rl; ry /= rl; rz /= rl;
+  const ux = ry * f[2] - rz * f[1], uy = rz * f[0] - rx * f[2], uz = rx * f[1] - ry * f[0];
+  const ex = cam.x, ey = cam.y, ez = cam.z;
+  // view (column-major): rows are right, up, -forward
+  const v = [rx, ux, -f[0], 0, ry, uy, -f[1], 0, rz, uz, -f[2], 0, -(rx * ex + ry * ey + rz * ez), -(ux * ex + uy * ey + uz * ez), (f[0] * ex + f[1] * ey + f[2] * ez), 1];
+  const fy = 1 / Math.tan(cam.fov * Math.PI / 360), fxp = fy / aspect;
+  const near = indoor ? .08 : .3, far = 12000;
+  const p = _proj; p.fill(0);
+  p[0] = fxp; p[5] = fy; p[11] = -1;
+  if (gfx.reversedZ) { p[10] = 0; p[14] = near; } else { p[10] = (far + near) / (near - far); p[14] = 2 * far * near / (near - far); }
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0; for (let k2 = 0; k2 < 4; k2++) s += p[k2 * 4 + r] * v[c * 4 + k2];
+    U[c * 4 + r] = s;
+  }
+  U[16] = ex; U[17] = ey; U[18] = ez; U[19] = S.t;
+  U[20] = SUN[0]; U[21] = SUN[1]; U[22] = SUN[2]; U[23] = indoor ? 1 : 0;
+  U[24] = .7; U[25] = .79; U[26] = .88; U[27] = 1 / 3300;
+  U[28] = gfx.reversedZ ? 1 : 0;
+  const ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * aspect;
+  U[32] = rx * tx; U[33] = ry * tx; U[34] = rz * tx; U[36] = ux * ty; U[37] = uy * ty; U[38] = uz * ty; U[40] = f[0]; U[41] = f[1]; U[42] = f[2];
+}
+
+// ───────────────────────── drawing the player ─────────────────────────
+const F = new Frame(), _q = [0, 0, 0, 1];
+function drawPlayer(buf, sh) {
+  if (S.vehicle) return;
+  const d = Math.hypot(P.x - cam.x, P.y - cam.y, P.z - cam.z);
+  if (d < .5) return;
+  drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
+  if (S.mode === 'foot' || S.mode === 'inside') {          // rocket launcher on the right shoulder
+    if (S.mode === 'foot') {
+      qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
+      part(buf, F, -.32, 1.6, .1, .18, .18, 1.15, M.METAL, .22, .26, .2, null, 0, SH.CYLZ);
+      part(buf, F, -.32, 1.6, .66, .24, .24, .1, M.SOLID, .1, .1, .1, null, 0, SH.CYLZ);
+    }
+  }
+  if (P.chute) {
+    qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
+    part(buf, F, 0, 6.3, 0, 6, 1.6, 3, M.SOLID, .95, .45, .15, null, 0, SH.ELL);
+    for (const s of [-1, 1]) part(buf, F, s * 1.3, 4, 0, .03, 4.2, .03, M.SOLID, .2, .2, .2);
+  }
+}
+
+// ───────────────────────── HUD ─────────────────────────
+const hud = { where: $('where'), perf: $('perf'), prompt: $('prompt'), toast: $('toast'), gauge: $('gauge'), cross: $('cross') };
+const setText = (el, html) => { if (el._t !== html) { el._t = html; el.innerHTML = html; } };
+const show = (el, on) => { if (el._on !== on) { el._on = on; el.classList.toggle('hidden', !on); } };
+let showPerf = true;
+function placeName() {
+  if (S.mode === 'inside') return S.inside.name;
+  const c = cityAt(P.x, P.z, 40);
+  if (c) return c.name;
+  if (Math.abs(P.x - w.airport.x) < 600 && Math.abs(P.z - w.airport.z) < 160) return 'Northfield Airport';
+  if (Math.hypot(P.x - w.lighthouse.x, P.z - w.lighthouse.z) < 260) return 'Lighthouse Rock';
+  if (groundAt(P.x, P.z, P.y) < -1) return P.x > 500 && P.x < 1100 && P.z > -600 && P.z < 1300 ? 'Calder Strait' : 'Open sea';
+  return P.x > 900 ? 'Mesa Island' : 'Countryside';
+}
+const HINT = {
+  foot: 'WASD move · Shift run · Space jump · Click fire · E door · F vehicle · M map',
+  swim: 'WASD swim · Space climb out · F board a boat',
+  car: 'W/S drive · A/D steer · Space handbrake · H horn · F get out',
+  boat: 'W/S throttle · A/D steer · F get out',
+  plane: 'Shift/Ctrl throttle · W/S pitch · A/D roll · Q/E rudder · Click rockets · V view · F exit',
+  inside: 'Walk around · E at the door to leave',
+};
+let promptFor = null;
+function updateHud(stats) {
+  const v = S.vehicle;
+  setText(hud.where, placeName() + '<small>' + HINT[S.mode] + '</small>');
+  // what can I do here?
+  let pr = '';
+  promptFor = null;
+  if (S.mode === 'foot' || S.mode === 'swim') {
+    const veh = nearestVehicle();
+    if (veh) { pr = `<b>F</b> ${veh.kind === 'car' ? (veh.ai && !veh.ai.parked ? 'Take this car' : 'Drive') : veh.kind === 'boat' ? (veh.type === 'ferry' ? 'Captain the ferry' : 'Take the boat') : 'Fly the ' + veh.sp.name}`; promptFor = veh; }
+    if (S.mode === 'foot') {
+      const b = doorNear(P.x, P.z, 2.6);
+      if (b) { pr = (pr ? pr + ' &nbsp;·&nbsp; ' : '') + (b.vox ? `<span style="color:#ff8b7b">${b.name}: damaged</span>` : `<b>E</b> Enter ${b.name}`); S.door = b; } else S.door = null;
+    }
+    if (P.deck && P.deck.type === 'ferry') pr = (pr ? pr + ' · ' : '') + 'Riding the ferry';
+  } else if (S.mode === 'inside') {
+    if (Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) pr = '<b>E</b> Leave';
+  }
+  setText(hud.prompt, pr); show(hud.prompt, !!pr);
+  // gauge
+  if (v) {
+    let html = '';
+    if (v.kind === 'plane') {
+      const agl = v.y - groundAt(v.x, v.z, v.y);
+      html = `<div class="v">${(v.airspeed * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">ALT ${v.y.toFixed(0)} m · AGL ${agl.toFixed(0)} m</div><div class="row">THR ${(v.throttle * 100).toFixed(0)}% · ${v.sp.name}</div>` + (v.stall ? '<div class="warn">STALL</div>' : '') + (v.onGround ? '<div class="row">on the ground</div>' : '');
+    } else {
+      const sp = v.kind === 'car' ? (v.vx * Math.sin(v.yaw) + v.vz * Math.cos(v.yaw)) : v.v;
+      html = `<div class="v">${Math.abs(sp * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">${v.kind === 'car' ? v.style : v.type}${v.hp < 60 ? ` · <span class="warn">damage ${(100 - v.hp).toFixed(0)}%</span>` : ''}</div>`;
+    }
+    setText(hud.gauge, html);
+  }
+  show(hud.gauge, !!v);
+  show(hud.cross, S.mode === 'foot' || (S.mode === 'plane' && !cam.cockpit));
+  if (S.msg) { setText(hud.toast, S.msg.text); hud.toast.className = S.msg.kind || ''; show(hud.toast, true); } else show(hud.toast, false);
+  show(hud.perf, showPerf);
+  if (showPerf) setText(hud.perf, stats);
+}
+
+// ───────────────────────── maps ─────────────────────────
+const mapImg = document.createElement('canvas'); mapImg.width = mapImg.height = 600;
+{
+  const c = mapImg.getContext('2d'), img = c.createImageData(600, 600);
+  for (let j = 0; j < 600; j++) for (let i = 0; i < 600; i++) {
+    const x = -HALF + (i + .5) / 600 * HALF * 2, z = -HALF + (j + .5) / 600 * HALF * 2, h = terrainAt(x, z), o = (j * 600 + i) * 4;
+    const col = h < -1 ? [30 + h * .3, 70 + h * .6, 115 + h * .5] : h < 3 ? [214, 200, 150] : [70 + h * .5, 118 + h * .25, 64 + h * .3];
+    img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = 255;
+  }
+  c.putImageData(img, 0, 0);
+  const m = v => (v + HALF) / (HALF * 2) * 600;
+  c.strokeStyle = '#f2d45c'; c.lineWidth = 2.5; c.beginPath();
+  for (let s = 0; s < w.segs.length; s += 6) { c.moveTo(m(w.segs[s]), m(w.segs[s + 2])); c.lineTo(m(w.segs[s + 3]), m(w.segs[s + 5])); }
+  c.stroke();
+  for (const ct of w.cities) { c.fillStyle = 'rgba(205,200,190,.9)'; c.fillRect(m(ct.x0), m(ct.z0), m(ct.x1) - m(ct.x0), m(ct.z1) - m(ct.z0)); }
+  c.fillStyle = '#5a5f66'; for (const b of w.buildings) c.fillRect(m(b.x), m(b.z), Math.max(1, b.nx * 3 / 8), Math.max(1, b.nz * 3 / 8));
+  const A = w.airport; c.fillStyle = '#3a3d42'; c.fillRect(m(A.x - A.len / 2), m(A.z - A.wid / 2), A.len / 8, Math.max(3, A.wid / 8));
+  c.fillStyle = '#8a6a44'; const Pl = w.platforms; for (let o = 0; o < Pl.length; o += 6) c.fillRect(m(Pl[o]), m(Pl[o + 2]), Math.max(1, (Pl[o + 3] - Pl[o]) / 8), Math.max(1, (Pl[o + 5] - Pl[o + 2]) / 8));
+}
+const mini = $('mini').getContext('2d'), big = $('bigmap');
+let mapOpen = false;
+function drawMinimap() {
+  const c = mini, W = 180, scale = S.mode === 'plane' ? 600 / 4800 * .9 : 600 / 4800 * 3;   // map px per world m … zoom
+  c.save(); c.clearRect(0, 0, W, W);
+  c.beginPath(); c.arc(90, 90, 90, 0, 6.283); c.clip();
+  c.fillStyle = '#152a44'; c.fillRect(0, 0, W, W);
+  c.translate(90, 90); c.rotate(cam.yaw + Math.PI);
+  const k = scale / (600 / 4800);
+  c.scale(k, k);
+  c.drawImage(mapImg, -(P.x + HALF) / 8, -(P.z + HALF) / 8);
+  c.restore();
+  // vehicles of interest and the player arrow
+  c.save(); c.translate(90, 90); c.rotate(cam.yaw + Math.PI);
+  for (const v of S.vehicles) {
+    if (v.gone || v.kind === 'car' || v.wrecked) continue;
+    const x = (v.x - P.x) * scale, y = (v.z - P.z) * scale;
+    if (x * x + y * y > 85 * 85) continue;
+    c.fillStyle = v.kind === 'plane' ? '#ffe27a' : v.type === 'ferry' ? '#7fd3ff' : '#e8f4ff';
+    c.fillRect(x - 2, y - 2, 4, 4);
+  }
+  c.restore();
+  c.save(); c.translate(90, 90); c.rotate(cam.yaw - (S.vehicle ? S.vehicle.yaw : P.yaw));
+  c.fillStyle = '#ff7043'; c.strokeStyle = '#000'; c.beginPath(); c.moveTo(0, -8); c.lineTo(6, 6); c.lineTo(0, 3); c.lineTo(-6, 6); c.closePath(); c.fill(); c.stroke();
+  c.restore();
+  c.fillStyle = '#fff'; c.font = 'bold 12px system-ui'; c.textAlign = 'center';
+  const nx = Math.sin(cam.yaw + Math.PI) * 78, ny = -Math.cos(cam.yaw + Math.PI) * 78;
+  c.fillText('N', 90 - nx, 90 + ny + 4);
+}
+function drawBigMap() {
+  const c = big.getContext('2d'), W = 900, m = v => (v + HALF) / (HALF * 2) * W;
+  c.drawImage(mapImg, 0, 0, W, W);
+  c.font = 'bold 18px system-ui'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.7)'; c.fillStyle = '#fff';
+  for (const ct of w.cities) { c.strokeText(ct.name, m(ct.cx), m(ct.z0) - 8); c.fillText(ct.name, m(ct.cx), m(ct.z0) - 8); }
+  c.strokeText('Airport', m(w.airport.x), m(w.airport.z) - 14); c.fillText('Airport', m(w.airport.x), m(w.airport.z) - 14);
+  for (const v of S.vehicles) {
+    if (v.gone || v.kind === 'car' || v.wrecked) continue;
+    c.fillStyle = v.kind === 'plane' ? '#ffe27a' : v.type === 'ferry' ? '#7fd3ff' : '#e8f4ff';
+    c.beginPath(); c.arc(m(v.x), m(v.z), v.type === 'cargo' ? 6 : 4, 0, 6.283); c.fill();
+  }
+  c.fillStyle = '#ff5722'; c.beginPath(); c.arc(m(S.vehicle ? S.vehicle.x : S.mode === 'inside' ? outside.x : P.x), m(S.vehicle ? S.vehicle.z : S.mode === 'inside' ? outside.z : P.z), 8, 0, 6.283); c.fill();
+  c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+  c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(0, W - 30, W, 30); c.fillStyle = '#fff'; c.font = '14px system-ui';
+  c.fillText('You (orange) · planes (yellow) · ferry (blue) · boats (white) · M to close', W / 2, W - 10);
+}
+
+// ───────────────────────── menus ─────────────────────────
+let running = false, paused = false;
+const menu = $('menu');
+function pause(on) {
+  paused = on; show(menu, on);
+  if (on) { $('info').textContent = `${gfx.backend} · ${gfx.gpu}${gfx.fallbackReason ? ' (WebGPU unavailable: ' + gfx.fallbackReason + ')' : ''} · loaded in ${(loadMs / 1000).toFixed(2)} s`; if (document.pointerLockElement) document.exitPointerLock(); }
+}
+$('resume').onclick = () => { pause(false); lockPointer(); };
+for (const b of menu.querySelectorAll('[data-q]')) b.onclick = () => setQuality(+b.dataset.q);
+function setQuality(q) {
+  S.quality = q; for (const b of menu.querySelectorAll('[data-q]')) b.classList.toggle('on', +b.dataset.q === q);
+  renderScale = [.6, .85, 1][q]; resScale = renderScale; resize(true);
+  try { localStorage.setItem('combo.quality', q); } catch {}
+}
+
+// ───────────────────────── resolution ─────────────────────────
+let renderScale = 1, resScale = 1;
+function resize(force) {
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const budget = 2.6e6 * resScale * resScale;
+  const cw = Math.max(1, canvas.clientWidth), ch = Math.max(1, canvas.clientHeight);
+  const s = Math.min(dpr, Math.sqrt(budget / (cw * ch)));
+  const W = Math.max(1, cw * s | 0), H = Math.max(1, ch * s | 0);
+  if (!force && canvas.width === W && canvas.height === H) return;
+  canvas.width = W; canvas.height = H; gfx.resize(W, H);
+}
+
+// ───────────────────────── the frame ─────────────────────────
+let last = performance.now(), fpsT = 0, fpsN = 0, fps = 0, frameMs = 0, cpuMs = 0, lastStats = { calls: 0, tris: 0 }, slow = 0, fast = 0, hudT = 0, miniT = 0;
+const IDLEC = { throttle: 0, steer: 0, brake: true };
+const carCtl = { throttle: 0, steer: 0, brake: false };
+const planeCtl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
+S.throttle = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 1 / 20); last = now;
+  const c0 = performance.now();
+  frameMs += (dt * 1000 - frameMs) * .05;
+  if (paused || !running) { pressed.clear(); mouseClicked = false; return; }
+  S.t += dt; S.dt = dt;
+  if (gfx.lost) { window.failStart('Graphics device lost: ' + gfx.lost.message + '. Reload the page.'); pause(true); return; }
+  if (S.msg) { S.msg.t -= dt; if (S.msg.t <= 0) S.msg = null; }
+  P.fireCD -= dt; P.aim -= dt;
+
+  // global keys
+  if (tap('KeyM')) { mapOpen = !mapOpen; show(big, mapOpen); }
+  if (tap('KeyP') || tap('F3')) showPerf = !showPerf;
+
+  // ── control ──
+  const v = S.vehicle;
+  if (S.mode === 'inside') {
+    stepInside(dt);
+    if (tap('KeyE') && Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) leaveBuilding();
+  } else if (v) {
+    if (v.wrecked && S.mode !== 'plane') { toast(v.kind === 'car' ? 'Car destroyed' : 'Boat destroyed', 2, 'bad'); exitVehicle(); }
+    else if (S.mode === 'plane') {
+      if (keys.has('ShiftLeft') || keys.has('ShiftRight')) S.throttle = Math.min(1, S.throttle + dt * .7);
+      if (keys.has('ControlLeft') || keys.has('ControlRight')) S.throttle = Math.max(0, S.throttle - dt * .7);
+      planeCtl.pitch = k('KeyS') - k('KeyW'); planeCtl.roll = k('KeyD') - k('KeyA'); planeCtl.yaw = k('KeyE') - k('KeyQ');
+      planeCtl.throttle = S.throttle; planeCtl.brake = keys.has('Space');
+      v.step(dt, planeCtl);
+      if (mouseDown && !v.wrecked) fireFromPlane(v);
+      if (v.wrecked) {             // thrown clear of the wreck
+        S.vehicle = null; S.mode = 'foot'; v.driver = null;
+        P.x = v.x + rr(-4, 4); P.z = v.z + rr(-4, 4); P.y = Math.max(groundAt(P.x, P.z, v.y + 3), v.y) + 1; P.vx = rr(-5, 5); P.vy = 8; P.vz = rr(-5, 5);
+        const g = groundAt(P.x, P.z, P.y); if (g < water(P.x, P.z) - 1) S.mode = 'swim';
+        S.shake = 1.2;
+        respawnPlane(v);
+      }
+    } else {
+      carCtl.throttle = k('KeyW') - k('KeyS'); carCtl.steer = k('KeyD') - k('KeyA'); carCtl.brake = keys.has('Space');
+      v.step(dt, carCtl);
+      if (v.kind === 'car' && v.sink > 3) { toast('Sank!', 2, 'bad'); exitVehicle(); S.mode = 'swim'; }
+      if (tap('KeyH') && S.sound) S.sound.horn(v);
+    }
+    if (tap('KeyF') && S.vehicle) exitVehicle();
+  } else {
+    stepFoot(dt);
+    if (tap('KeyF')) { const nv = nearestVehicle(); if (nv) enterVehicle(nv); }
+    if (tap('KeyE') && S.door && S.mode === 'foot') enterBuilding(S.door);
+    if (mouseDown && S.mode === 'foot' && locked()) fireFromPlayer();
+  }
+
+  // ── world ──
+  let civN = 0;
+  dyn.reset(); shadows.n = 0;
+  if (S.mode !== 'inside') {
+    civN = updateLife(dt);
+    for (const o of S.vehicles) {            // things nobody is driving still float, roll and burn
+      if (o === S.vehicle || o.ai) continue;
+      if (o.kind === 'boat') o.step(dt, IDLEC);
+      else if (o.kind === 'car' && (o.speed > .05 || o.air || o.burn > 0 || o.sink)) o.step(dt, IDLEC);
+      else if (o.kind === 'plane' && (!o.onGround || o.burn > 0)) o.step(dt, null);
+    }
+    updateCollapse(dt);
+  }
+  updateCamera(dt);
+  S.camX = cam.x; S.camZ = cam.z;
+
+  // ── draw lists ──
+  let outdoor = S.mode !== 'inside';
+  if (outdoor) {
+    const ch = remesh(dt);
+    if (ch.intact) intactBuf.write(intactInst.d, intactInst.n);
+    if (ch.voxFrom >= 0) voxBuf.write(voxInst.d, voxInst.n, Math.min(ch.voxFrom, voxInst.n));
+    for (const o of S.vehicles) {
+      const d = Math.hypot(o.x - cam.x, o.y - cam.y, o.z - cam.z);
+      const lim = o.kind === 'car' ? 600 : o.kind === 'plane' ? 2500 : o.bt.l > 30 ? 4000 : 1500;
+      if (d < lim) o.draw(dyn, shadows, d);
+    }
+    drawLife(dyn, shadows, cam.x, cam.y, cam.z);
+    drawPlayer(dyn, shadows);
+    stepRockets(dt, dyn);
+    stepParticles(dt, dyn);
+  } else {
+    drawRoom(dyn, shadows, cam.x, cam.z);
+    drawPlayer(dyn, shadows);
+  }
+  dynBuf.write(dyn.d, dyn.n); dynRoundBuf.write(dyn.r.d, dyn.r.n);
+  shadowBuf.write(shadows.d, shadows.n);
+  resize(false);
+  fillUniforms(canvas.width / canvas.height, !outdoor);
+  const boxes = outdoor ? [staticBuf, intactBuf, voxBuf, dynBuf] : [roomBuf, dynBuf];
+  const rounds = outdoor ? [staticRoundBuf, dynRoundBuf] : [roomRoundBuf, dynRoundBuf];
+  lastStats = gfx.render({ u: U, outdoor, boxes, rounds, shadows: shadowBuf, clear: outdoor ? [.7, .79, .88] : [.1, .09, .08] });
+  pressed.clear(); mouseClicked = false;
+  if (S.seaGain) S.seaGain.gain.value = outdoor ? clamp(.1 - Math.abs(cam.y) * .001, .02, .1) : 0;
+  if (engine) updateEngine(dt);
+
+  // ── stats, adaptive resolution, HUD ──
+  cpuMs += (performance.now() - c0 - cpuMs) * .05;
+  fpsN++; fpsT += dt;
+  if (fpsT > .5) {
+    fps = fpsN / fpsT; fpsN = 0; fpsT = 0;
+    if (fps < 50) { slow++; fast = 0; } else if (fps > 58) { fast++; slow = 0; }
+    if (slow >= 3 && resScale > .5) { resScale = Math.max(.5, resScale - .1); slow = 0; resize(true); }
+    if (fast >= 6 && resScale < renderScale) { resScale = Math.min(renderScale, resScale + .1); fast = 0; resize(true); }
+  }
+  hudT -= dt; miniT -= dt;
+  if (hudT <= 0) {
+    hudT = .1;
+    const ls = lifeStats();
+    const stats = `${fps.toFixed(0)} fps · ${frameMs.toFixed(1)} ms (cpu ${cpuMs.toFixed(1)})\n${lastStats.calls} draw calls · ${(lastStats.tris / 1000).toFixed(0)}k tris\n` +
+      `${(staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count).toLocaleString()} boxes · ${(staticRoundBuf.count + dynRoundBuf.count).toLocaleString()} round · ${ls.civs} people · ${ls.cars} cars\n${gfx.backend} · ${canvas.width}×${canvas.height} · load ${(loadMs / 1000).toFixed(2)} s`;
+    updateHud(stats);
+    S.perf = { fps, frameMs, cpuMs, calls: lastStats.calls, tris: lastStats.tris, boxes: staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count, round: staticRoundBuf.count + dynRoundBuf.count, backend: gfx.backend, w: canvas.width, h: canvas.height, loadMs, civs: ls.civs, cars: ls.cars };
+  }
+  if (miniT <= 0) { miniT = 1 / 15; if (outdoor) drawMinimap(); if (mapOpen) drawBigMap(); }
+}
+function updateEngine(dt) {
+  const v = S.vehicle, t = AC.currentTime;
+  let gain = 0, f = 60, cut = 400, wv = 0;
+  if (v && v.kind === 'car') { const sp = v.speed; gain = .07; f = 45 + sp * 3.2 + (sp % 12) * 2; cut = 500 + sp * 25; }
+  else if (v && v.kind === 'boat') { gain = .06; f = 40 + Math.abs(v.v) * 4; cut = 400 + Math.abs(v.v) * 30; wv = Math.abs(v.v) / 60; }
+  else if (v && v.kind === 'plane') { gain = .05 + v.throttle * .06; f = v.sp.jet ? 90 + v.throttle * 60 : 55 + v.throttle * 70; cut = v.sp.jet ? 2500 : 900 + v.throttle * 900; wv = v.airspeed / 150; }
+  else if (S.mode === 'foot' && !P.ground) wv = Math.min(1, -P.vy / 40);
+  engine.g.gain.setTargetAtTime(gain, t, .1); engine.o.frequency.setTargetAtTime(f, t, .08); engine.o2.frequency.setTargetAtTime(f * .5, t, .08); engine.fl.frequency.setTargetAtTime(cut, t, .1);
+  wind.g.gain.setTargetAtTime(clamp(wv, 0, 1) * .25, t, .2); wind.fl.frequency.setTargetAtTime(400 + wv * 1200, t, .2);
+}
+function respawnPlane(v) {
+  const [x, z, yaw] = v.home;
+  setTimeout(() => { const p = new Plane(x, 0, z, yaw, v.type); p.parked = true; S.vehicles.push(p); v.gone = true; }, 20000);
+}
+
+// ───────────────────────── go ─────────────────────────
+try { const q = localStorage.getItem('combo.quality'); setQuality(q === null ? (gfx.backend === 'WebGPU' ? 2 : 1) : +q); } catch { setQuality(1); }
+resize(true);
+// warm up: one frame of everything so shaders and buffers are ready before the player sees it
+updateCamera(0); fillUniforms(canvas.width / canvas.height, false);
+remesh(1); intactBuf.write(intactInst.d, intactInst.n);
+gfx.render({ u: U, outdoor: true, boxes: [staticBuf, intactBuf, voxBuf, dynBuf], rounds: [staticRoundBuf, dynRoundBuf], shadows: shadowBuf, clear: [.7, .79, .88] });
+const loadMs = performance.now() - T0;
+S.load = { total: loadMs, gfx: tGfx, world: tWorld, genMs: w.genMs };
+progress(1, `Ready in ${(loadMs / 1000).toFixed(2)} s · ${gfx.backend}`);
+const playBtn = $('play');
+playBtn.classList.remove('hidden');
+const start = () => {
+  if (running) return;
+  running = true; $('load').classList.add('hidden'); show($('hud'), true);
+  lockPointer(); initAudio(); toast('Welcome to Port Calder', 2.5, 'good');
+};
+playBtn.onclick = start;
+if (params.has('autostart')) start();
+window.__combo = { S, P, cam, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
+requestAnimationFrame(frame);

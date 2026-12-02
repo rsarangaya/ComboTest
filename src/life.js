@@ -1,0 +1,550 @@
+// Street life: civilians on the pavements, traffic on the road graph, the ferry and other boats, planes overhead.
+// Only what is near the player is simulated and drawn in full; the rest is recycled around them.
+import { M, BLOCK } from './world.js';
+import { S, SH, Frame, part, limb, qYaw, qYPR, qAxis, qMul, clamp, rr, pick, wrapA, damp, groundAt, water, cityAt } from './common.js';
+import { hooks, hitPoint, splash } from './city.js';
+import { Car, Boat, Plane } from './vehicles.js';
+
+const F = new Frame();
+const _q = [0, 0, 0, 1], _q2 = [0, 0, 0, 1];
+
+// ═══════════════════════════════ people (shared with interiors) ═══════════════════════════════
+export const POSE = { WALK: 0, RUN: 1, IDLE: 2, SIT: 3, PHONE: 4, TALK: 5, RAG: 6, LIE: 7, COWER: 8, TYPE: 9, FLEE: 10, SWIM: 11, HANG: 12, WAVE: 13 };
+const SKIN = [[.96, .8, .66], [.86, .66, .5], [.64, .45, .32], [.45, .3, .2], [.98, .86, .74]];
+const HAIR = [[.1, .07, .05], [.3, .2, .12], [.6, .45, .25], [.85, .75, .5], [.5, .5, .5], [.55, .2, .1]];
+const SHIRT = [[.85, .2, .2], [.2, .4, .8], [.95, .95, .92], [.2, .6, .35], [.95, .75, .2], [.5, .3, .6], [.15, .15, .18], [.9, .5, .6], [.3, .7, .8], [.7, .45, .3]];
+const PANTS = [[.15, .2, .35], [.2, .2, .22], [.5, .42, .3], [.3, .3, .32], [.1, .1, .12], [.6, .55, .45]];
+export function randomLook(o = {}) {
+  o.skin = pick(SKIN); o.hair = pick(HAIR); o.shirt = pick(SHIRT); o.pants = pick(PANTS); o.long = Math.random() < .45; o.h = rr(.92, 1.08);
+  return o;
+}
+// pose-driven person. q (optional) overrides the upright yaw frame (ragdolls, lying down)
+export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
+  const s = L.shirt, p = L.pants, k = L.skin;
+  if (dist > 85) {
+    if (dist < 260) { qYaw(_q, yaw); buf.box(x, y + .87 * L.h, z, M.SOLID, .42, 1.75 * L.h, .3, _q, s[0], s[1], s[2], 0, SH.CAPY); }
+    return;
+  }
+  if (q) F.set(x, y, z, q); else { qYaw(_q, yaw); F.set(x, y, z, _q); }
+  let legA = 0, legB = 0, armA = 0, armB = 0, lean = 0, dy = 0;
+  switch (pose) {
+    case POSE.WALK: legA = Math.sin(ph) * .55; legB = -legA; armA = -legA * .7; armB = legA * .7; break;
+    case POSE.RUN: case POSE.FLEE: legA = Math.sin(ph) * 1.0; legB = -legA; armA = -legA * 1.1; armB = legA * 1.1; lean = .2; break;
+    case POSE.IDLE: armA = .05 + Math.sin(ph * .3) * .04; armB = -armA; break;
+    case POSE.TALK: armA = -.5 + Math.sin(ph * 2.1) * .5; armB = -.2 + Math.sin(ph * 1.7 + 1) * .3; break;
+    case POSE.PHONE: armA = -2.7; armB = .05; break;
+    case POSE.WAVE: armA = -2.9 + Math.sin(ph * 6) * .4; armB = .05; break;
+    case POSE.COWER: legA = legB = -1.1; armA = armB = -2.6; dy = -.45; break;
+    case POSE.SIT: case POSE.TYPE: dy = -.38; armA = armB = pose === POSE.TYPE ? -1.2 + Math.sin(ph * 9) * .12 : -.5; if (pose === POSE.TYPE) armB = -1.2 + Math.sin(ph * 9 + 2) * .12; break;
+    case POSE.SWIM: lean = 1.35; armA = Math.sin(ph) * 2.5 - 1.5; armB = Math.sin(ph + 3.1) * 2.5 - 1.5; legA = Math.sin(ph * 2) * .3; legB = -legA; dy = .2; break;
+    case POSE.HANG: armA = armB = -2.9; legA = Math.sin(ph) * .1; legB = -legA; break;
+    case POSE.RAG: legA = .6; legB = -.4; armA = -2.4; armB = 2; break;
+    case POSE.LIE: armA = -.3; armB = .3; break;
+  }
+  const h = L.h;
+  if (lean || dy) {               // lean forward about the hips (local pitch), drop for sitting
+    if (!q) { qAxis(_q2, 1, 0, 0, lean); qMul(_q2, F.q, _q2); F.set(x, y + dy * h, z, _q2); } else F.y += dy * h;
+  }
+  if (pose === POSE.SIT || pose === POSE.TYPE) {
+    for (const sx of [-.1, .1]) {
+      part(buf, F, sx * h, .9 * h, .22 * h, .17, .18, .52 * h, M.SOLID, p[0], p[1], p[2], null, 0, SH.CAPZ);
+      part(buf, F, sx * h, .68 * h, .44 * h, .16, .46 * h, .16, M.SOLID, p[0], p[1], p[2], null, 0, SH.CAPY);
+    }
+  } else {
+    limb(buf, F, .1 * h, .9 * h, 0, legA, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, p[0], p[1], p[2], SH.CAPY);
+    limb(buf, F, -.1 * h, .9 * h, 0, legB, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, p[0], p[1], p[2], SH.CAPY);
+  }
+  part(buf, F, 0, 1.2 * h, 0, .42, .64 * h, .24, M.SOLID, s[0], s[1], s[2], null, .1);
+  if (dist < 60) part(buf, F, 0, 1.47 * h, 0, .5, .14, .24, M.SOLID, s[0], s[1], s[2], null, 0, SH.CAPX);
+  limb(buf, F, .27, 1.47 * h, 0, armA, 0, -.3 * h, 0, .13, .64 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
+  limb(buf, F, -.27, 1.47 * h, 0, armB, 0, -.3 * h, 0, .13, .64 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
+  if (dist < 45) {
+    limb(buf, F, .27, 1.47 * h, 0, armA, 0, -.65 * h, 0, .11, .13, .11, M.SOLID, k[0], k[1], k[2], SH.ELL);
+    limb(buf, F, -.27, 1.47 * h, 0, armB, 0, -.65 * h, 0, .11, .13, .11, M.SOLID, k[0], k[1], k[2], SH.ELL);
+  }
+  part(buf, F, 0, 1.58 * h, 0, .1, .12, .1, M.SOLID, k[0], k[1], k[2], null, 0, SH.CYLY);
+  part(buf, F, 0, 1.69 * h, .01, .22, .27, .24, M.SOLID, k[0], k[1], k[2], null, 0, SH.ELL);
+  const r = L.hair;
+  part(buf, F, 0, 1.75 * h, -.025, .245, .2, .26, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
+  if (L.long && dist < 50) part(buf, F, 0, 1.6 * h, -.1, .24, .38, .1, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
+  if (pose === POSE.PHONE && dist < 40) limb(buf, F, .29, 1.47 * h, 0, armA, .02, -.66 * h, .06, .06, .14, .03, M.SOLID, .1, .1, .1);
+  if (sh && pose !== POSE.SWIM && pose !== POSE.HANG) sh.add(x, y, z, yaw, .38, .3, .45);
+}
+function drawDog(buf, sh, x, y, z, yaw, ph, col, dist) {
+  if (dist > 70) return;
+  qYaw(_q, yaw); F.set(x, y, z, _q);
+  part(buf, F, 0, .42, 0, .28, .28, .7, M.SOLID, col[0], col[1], col[2], null, 0, SH.CAPZ);
+  part(buf, F, 0, .6, .4, .22, .22, .28, M.SOLID, col[0], col[1], col[2], null, 0, SH.ELL);
+  part(buf, F, 0, .56, .56, .1, .1, .1, M.SOLID, .1, .08, .07, null, 0, SH.ELL);
+  for (const s of [-1, 1]) {
+    limb(buf, F, s * .09, .32, .24, Math.sin(ph) * .5 * s, 0, -.15, 0, .08, .34, .08, M.SOLID, col[0], col[1], col[2], SH.CAPY);
+    limb(buf, F, s * .09, .32, -.24, -Math.sin(ph) * .5 * s, 0, -.15, 0, .08, .34, .08, M.SOLID, col[0], col[1], col[2], SH.CAPY);
+    part(buf, F, s * .08, .74, .36, .05, .1, .06, M.SOLID, col[0] * .7, col[1] * .7, col[2] * .7);
+  }
+  qAxis(_q2, 0, 1, 0, Math.sin(ph * 3) * .6);
+  part(buf, F, 0, .55, -.42, .07, .07, .3, M.SOLID, col[0], col[1], col[2], _q2, 0, SH.CAPZ);
+  sh.add(x, y, z, yaw, .2, .4, .35);
+}
+
+// ═══════════════════════════════ civilians ═══════════════════════════════
+const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11 };
+const civs = [];
+let benches = [];
+const CIV_CAP = [70, 140, 220];
+
+// pavement lattice of a city: x/z index → coordinate (block corner, 7 m off the road centre)
+const latX = (c, i) => c.x0 + (i >> 1) * BLOCK + (i & 1 ? 41 : 7);
+const latZ = (c, j) => c.z0 + (j >> 1) * BLOCK + (j & 1 ? 41 : 7);
+function latN(c) { return c.R * 4; }
+
+function placeOnLattice(v, c, i, j) { v.city = c; v.i = i; v.j = j; v.x = latX(c, i); v.z = latZ(c, j); v.y = c.y + .1; }
+function nextNode(v, away = null) {
+  const c = v.city, n = latN(c);
+  const opts = [];
+  if (v.i > 0) opts.push(v.i - 1, v.j); if (v.i < n - 1) opts.push(v.i + 1, v.j);
+  if (v.j > 0) opts.push(v.i, v.j - 1); if (v.j < n - 1) opts.push(v.i, v.j + 1);
+  let bi = 0;
+  if (away) {
+    let bd = -1;
+    for (let k = 0; k < opts.length; k += 2) { const d = Math.hypot(latX(c, opts[k]) - away[0], latZ(c, opts[k + 1]) - away[1]) + rr(0, 8); if (d > bd) { bd = d; bi = k; } }
+  } else {
+    // keep going straight more often than turning back
+    const back = v.pi === undefined ? -1 : opts.findIndex((_, k) => k % 2 === 0 && opts[k] === v.pi && opts[k + 1] === v.pj);
+    do { bi = (Math.random() * opts.length / 2 | 0) * 2; } while (bi === back && opts.length > 2 && Math.random() < .85);
+  }
+  v.pi = v.i; v.pj = v.j; v.i = opts[bi]; v.j = opts[bi + 1];
+  v.tx = latX(c, v.i); v.tz = latZ(c, v.j);
+}
+
+function spawnCiv(v, c, px, pz) {
+  const n = latN(c);
+  for (let tries = 0; tries < 20; tries++) {
+    const i = Math.random() * n | 0, j = Math.random() * n | 0;
+    const x = latX(c, i), z = latZ(c, j), d = Math.hypot(x - px, z - pz);
+    if (d < 30 || d > 210) continue;
+    placeOnLattice(v, c, i, j); break;
+  }
+  if (!v.city) placeOnLattice(v, c, Math.random() * n | 0, Math.random() * n | 0);
+  randomLook(v);
+  v.state = ST.WALK; v.t = rr(5, 30); v.speed = rr(1.1, 1.6); v.ph = rr(0, 6); v.jog = Math.random() < .08;
+  if (v.jog) v.speed = rr(3, 3.8);
+  v.dog = !v.jog && Math.random() < .08 ? { x: v.x, z: v.z, yaw: 0, ph: 0, col: pick([[.6, .4, .2], [.9, .85, .7], [.15, .12, .1], [.75, .6, .35]]) } : null;
+  v.pi = undefined; v.bench = -1; v.partner = null; v.active = true; v.vx = v.vy = v.vz = 0; v.lod = 0;
+  v.pose = POSE.WALK; v.yaw = rr(0, 6.28); v.q = v.q || [0, 0, 0, 1];
+  nextNode(v);
+}
+function fleeFrom(v, x, z, t = rr(7, 12)) {
+  if (v.state === ST.RAG || v.state === ST.DOWN) return;
+  if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
+  if (v.partner) { v.partner.partner = null; v.partner = null; }
+  v.state = Math.random() < .15 ? ST.COWER : ST.FLEE; v.t = t; v.danger = [x, z]; v.speed = rr(5, 6.5);
+  if (v.state === ST.FLEE) { if (!v.city) return; snapToLattice(v); nextNode(v, v.danger); }
+}
+function snapToLattice(v) {
+  const c = v.city, n = latN(c);
+  let bi = 0, bj = 0, bd = 1e9;
+  for (let i = 0; i < n; i++) { const d = Math.abs(latX(c, i) - v.x); if (d < bd) { bd = d; bi = i; } }
+  bd = 1e9; for (let j = 0; j < n; j++) { const d = Math.abs(latZ(c, j) - v.z); if (d < bd) { bd = d; bj = j; } }
+  v.i = bi; v.j = bj; v.tx = latX(c, bi); v.tz = latZ(c, bj);
+}
+export function knock(v, vx, vy, vz) {
+  if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
+  if (v.partner) { v.partner.partner = null; v.partner = null; }
+  v.state = ST.RAG; v.vx = vx; v.vy = vy; v.vz = vz; v.t = 0; v.spin = [rr(-6, 6), rr(-3, 3), rr(-6, 6)];
+  qYaw(v.q, v.yaw);
+  if (S.sound) S.sound.oof();
+}
+
+function stepCiv(v, dt, px, pz) {
+  v.t -= dt;
+  const moveTo = (tx, tz, sp) => {
+    const dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz);
+    if (d < .05) return true;
+    const st = Math.min(d, sp * dt);
+    v.x += dx / d * st; v.z += dz / d * st;
+    v.yaw += wrapA(Math.atan2(dx, dz) - v.yaw) * damp(10, dt);
+    v.ph += sp * dt * 3.2;
+    return d < sp * dt + .02;
+  };
+  switch (v.state) {
+    case ST.WALK: {
+      v.pose = v.jog ? POSE.RUN : POSE.WALK;
+      if (moveTo(v.tx, v.tz, v.speed)) {
+        const r = Math.random();
+        if (v.t < 0 && r < .25) { v.state = ST.IDLE; v.t = rr(3, 10); v.pose = Math.random() < .4 ? POSE.PHONE : POSE.IDLE; }
+        else if (v.t < 0 && r < .45 && !v.jog) {          // a bench nearby?
+          let best = -1, bd = 45;
+          for (let b = 0; b < benches.length; b++) { const B = benches[b]; if (B.used >= 2) continue; const d = Math.hypot(B.x - v.x, B.z - v.z); if (d < bd) { bd = d; best = b; } }
+          if (best >= 0) { const B = benches[best]; v.bench = best; v.seat = B.used++; v.state = ST.TOBENCH; break; }
+          nextNode(v);
+        } else if (v.t < 0 && r < .55 && !v.jog && !v.dog) {
+          let best = null, bd = 30;
+          for (const b of S.buildings) { if (!b.door || b.vox || Math.abs(b.door.x - v.x) > bd || Math.abs(b.door.z - v.z) > bd) continue; const d = Math.hypot(b.door.x - v.x, b.door.z - v.z); if (d < bd) { bd = d; best = b; } }
+          if (best) { v.state = ST.TODOOR; v.door = best.door; break; }
+          nextNode(v);
+        } else nextNode(v);
+      }
+      // say hello: two idle-ish walkers stop and chat
+      if (!v.partner && !v.jog && Math.random() < dt * .04) {
+        for (const o of civs) if (o !== v && o.active && o.state === ST.WALK && !o.jog && Math.abs(o.x - v.x) < 2.5 && Math.abs(o.z - v.z) < 2.5) {
+          v.partner = o; o.partner = v; v.state = o.state = ST.CHAT; v.t = o.t = rr(6, 16); break;
+        }
+      }
+      break;
+    }
+    case ST.IDLE: if (v.t < 0) { v.state = ST.WALK; v.t = rr(10, 40); nextNode(v); } v.ph += dt; break;
+    case ST.CHAT: {
+      const o = v.partner;
+      if (!o || v.t < 0) { if (o) { o.partner = null; o.state = ST.WALK; o.t = rr(10, 40); nextNode(o); } v.partner = null; v.state = ST.WALK; v.t = rr(10, 40); nextNode(v); break; }
+      v.yaw += wrapA(Math.atan2(o.x - v.x, o.z - v.z) - v.yaw) * damp(5, dt);
+      v.pose = POSE.TALK; v.ph += dt;
+      break;
+    }
+    case ST.TOBENCH: {
+      const B = benches[v.bench], off = (v.seat ? .45 : -.45);
+      const sx = B.x + Math.cos(B.yaw) * off + Math.sin(B.yaw) * .1, sz = B.z - Math.sin(B.yaw) * off + Math.cos(B.yaw) * .1;
+      v.pose = POSE.WALK;
+      if (moveTo(sx, sz, v.speed)) { v.state = ST.SIT; v.t = rr(15, 50); v.yaw = B.yaw; v.y = B.y; }
+      break;
+    }
+    case ST.SIT: v.pose = Math.random() < .002 ? POSE.PHONE : POSE.SIT; v.ph += dt; if (v.t < 0) { benches[v.bench].used--; v.bench = -1; v.state = ST.LEAVEBENCH; snapToLattice(v); } break;
+    case ST.LEAVEBENCH: v.pose = POSE.WALK; if (moveTo(v.tx, v.tz, v.speed)) { v.state = ST.WALK; v.t = rr(10, 30); nextNode(v); } break;
+    case ST.TODOOR: v.pose = POSE.WALK; if (moveTo(v.door.x, v.door.z, v.speed)) { v.active = false; } break;
+    case ST.FLEE: {
+      v.pose = POSE.FLEE;
+      if (moveTo(v.tx, v.tz, v.speed)) { if (v.t < 0) { v.state = ST.WALK; v.speed = rr(1.1, 1.6); v.t = rr(10, 30); nextNode(v); } else nextNode(v, v.danger); }
+      break;
+    }
+    case ST.COWER: v.pose = POSE.COWER; if (v.t < 0) { v.state = ST.WALK; v.t = 20; snapToLattice(v); } break;
+    case ST.RAG: {
+      v.vy -= 24 * dt;
+      const nx = v.x + v.vx * dt, nz = v.z + v.vz * dt, ny = v.y + v.vy * dt;
+      if (hitPoint(nx, ny + .8, nz, .3)) { v.vx *= -.3; v.vz *= -.3; } else { v.x = nx; v.z = nz; }
+      v.y = ny;
+      qAxis(_q2, v.spin[0], v.spin[1], v.spin[2], 0);
+      const sp = Math.hypot(v.spin[0], v.spin[1], v.spin[2]);
+      if (sp > .01) { qAxis(_q2, v.spin[0] / sp, v.spin[1] / sp, v.spin[2] / sp, sp * dt); qMul(v.q, _q2, v.q); }
+      const g = groundAt(v.x, v.z, v.y + .5);
+      if (v.y < g) {
+        v.y = g;
+        if (Math.abs(v.vy) < 3) { v.state = ST.DOWN; v.t = rr(2, 4); qYPR(v.q, v.yaw, -1.5, 0); }
+        else { v.vy *= -.3; v.vx *= .6; v.vz *= .6; v.spin[0] *= .6; v.spin[2] *= .6; }
+      }
+      if (v.y < water(v.x, v.z) - .5 && g < -1) { v.state = ST.SWIM; v.t = 8; }
+      v.pose = POSE.RAG;
+      break;
+    }
+    case ST.DOWN: v.pose = POSE.LIE; if (v.t < 0) { qYaw(v.q, v.yaw); if (v.city && cityAt(v.x, v.z)) fleeFrom(v, v.x - Math.sin(v.yaw), v.z - Math.cos(v.yaw)); else v.active = false; } break;
+    case ST.SWIM: v.pose = POSE.SWIM; v.y = water(v.x, v.z) - 1.1; v.ph += dt * 3; if (v.t < 0) v.active = false; break;
+  }
+  // the dog trots along behind
+  if (v.dog) {
+    const d = v.dog, bx = v.x - Math.sin(v.yaw) * 1.6 + Math.cos(v.yaw) * .6, bz = v.z - Math.cos(v.yaw) * 1.6 - Math.sin(v.yaw) * .6;
+    const dx = bx - d.x, dz = bz - d.z, dd = Math.hypot(dx, dz);
+    if (dd > .3) { const sp = Math.min(dd * 3, 7) * dt; d.x += dx / dd * sp; d.z += dz / dd * sp; d.yaw += wrapA(Math.atan2(dx, dz) - d.yaw) * damp(8, dt); d.ph += sp * 6; }
+  }
+}
+
+// ═══════════════════════════════ traffic ═══════════════════════════════
+let NODES, adj;
+const traffic = [];
+const CAR_CAP = [16, 30, 46];
+const COLORS = [[.75, .08, .08], [.1, .2, .5], [.9, .9, .9], [.12, .12, .14], [.55, .58, .6], [.15, .4, .25], [.85, .55, .1], [.35, .15, .4], [.6, .75, .85]];
+function styleFor(city) {
+  const r = Math.random();
+  if (r < .05) return 'bus'; if (r < .08) return 'police'; if (r < .14) return 'sport'; if (r < .26) return 'van';
+  if (r < .4 && city === 0) return 'taxi'; if (r < .6) return 'hatch'; return 'sedan';
+}
+function laneAt(a, b, t, off, out) {
+  const ax = NODES[a * 3], az = NODES[a * 3 + 2], bx = NODES[b * 3], bz = NODES[b * 3 + 2];
+  const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;
+  out[0] = ax + dx * t - dz / L * off; out[1] = az + dz * t + dx / L * off; out[2] = L;
+  return out;
+}
+const _lane = [0, 0, 0];
+function spawnCar(px, pz, parked = false) {
+  const nE = S.world.roadEdges.length / 2;
+  for (let tries = 0; tries < 40; tries++) {
+    const e = Math.random() * nE | 0;
+    let a = S.world.roadEdges[e * 2], b = S.world.roadEdges[e * 2 + 1];
+    if (Math.random() < .5) [a, b] = [b, a];
+    const t = rr(.15, .85);
+    laneAt(a, b, t, parked ? 4.1 : 2.6, _lane);
+    const d = Math.hypot(_lane[0] - px, _lane[1] - pz);
+    if (d < 70 || d > 360) continue;
+    if (traffic.some(c => Math.hypot(c.x - _lane[0], c.z - _lane[1]) < 12)) continue;
+    const yaw = Math.atan2(NODES[b * 3] - NODES[a * 3], NODES[b * 3 + 2] - NODES[a * 3 + 2]);
+    const city = cityAt(_lane[0], _lane[1]);
+    const style = parked ? pick(['sedan', 'hatch', 'van', 'sedan']) : styleFor(city ? S.world.cities.indexOf(city) : -1);
+    if (parked && !city) continue;
+    const car = new Car(_lane[0], _lane[1], yaw, style, style === 'taxi' ? [.95, .78, .1] : style === 'police' ? [.92, .92, .95] : style === 'bus' ? [.2, .45, .75] : pick(COLORS));
+    car.ai = { a, b, t, parked, stuck: 0, ignore: 0, rx: _lane[0], rz: _lane[1], speed: 0 };
+    car.driver = parked ? null : 'ai';
+    car.look = randomLook({});
+    traffic.push(car); S.vehicles.push(car);
+    return car;
+  }
+  return null;
+}
+function advanceRabbit(car, dist) {
+  const ai = car.ai;
+  while (dist > 0) {
+    laneAt(ai.a, ai.b, ai.t, 2.6, _lane);
+    const L = _lane[2], left = (1 - ai.t) * L;
+    if (dist < left) { ai.t += dist / L; break; }
+    dist -= left;
+    const opts = adj[ai.b];
+    let next = opts.length > 1 ? opts[Math.random() * opts.length | 0] : opts[0];
+    if (next === ai.a && opts.length > 1) next = opts[(opts.indexOf(next) + 1 + (Math.random() * (opts.length - 1) | 0)) % opts.length];
+    ai.a = ai.b; ai.b = next; ai.t = 0;
+  }
+  laneAt(ai.a, ai.b, ai.t, 2.6, _lane);
+  ai.rx = _lane[0]; ai.rz = _lane[1];
+}
+const ctl = { throttle: 0, steer: 0, brake: false };
+function driveAI(car, dt) {
+  const ai = car.ai;
+  if (car.wrecked) { car.step(dt, ctl0); return; }
+  if (ai.parked) { if (car.speed > .05 || car.air) car.step(dt, ctl0); return; }
+  if (ai.scared > 0) ai.scared -= dt;
+  // keep the rabbit a little ahead
+  const look = 7 + car.speed * .45;
+  for (let k = 0; k < 4 && Math.hypot(ai.rx - car.x, ai.rz - car.z) < look; k++) advanceRabbit(car, 3);
+  const want = Math.atan2(ai.rx - car.x, ai.rz - car.z);
+  const err = wrapA(car.yaw - want);
+  const hw = !cityAt(car.x, car.z, 8);
+  let target = (hw ? 24 : 12.5) * (ai.scared > 0 ? 1.6 : 1) * clamp(1.15 - Math.abs(err) * 1.2, .3, 1);
+  // anything in the way? cars, the player, people on the road
+  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), reach = 6 + car.speed * 1.1;
+  let block = 1e9;
+  if (ai.ignore > 0) ai.ignore -= dt;
+  else {
+    const check = (x, z, w) => {
+      const rx = x - car.x, rz = z - car.z, along = rx * fx + rz * fz;
+      if (along < 1 || along > reach + car.st.l / 2) return;
+      if (Math.abs(-rx * fz + rz * fx) < w) block = Math.min(block, along);
+    };
+    for (const o of S.vehicles) if (o !== car && !o.gone && o.kind === 'car' && Math.abs(o.x - car.x) < 40 && Math.abs(o.z - car.z) < 40) check(o.x, o.z, 2.2 + o.st.w * .3);
+    const P = S.player;
+    if (P && S.mode === 'foot') check(P.x, P.z, 1.6);
+    for (const v of civs) if (v.active && v.lod < 2 && v.state !== ST.SIT && Math.abs(v.x - car.x) < 25 && Math.abs(v.z - car.z) < 25) check(v.x, v.z, 1.4);
+  }
+  if (block < 1e9) target = Math.min(target, Math.max(0, (block - car.st.l / 2 - 2.5) * .9));
+  if (car.speed < .5 && target < .5) { ai.stuck += dt; if (ai.stuck > 5) { ai.ignore = 2; ai.stuck = 0; car.horn = .4; } } else ai.stuck = 0;
+  const vf = car.vx * fx + car.vz * fz;
+  ctl.throttle = clamp((target - vf) * .6, -1, 1);
+  ctl.steer = clamp(err * 2.4, -1, 1);
+  ctl.brake = target < .3 && vf < 1.5;
+  car.step(dt, ctl);
+}
+const ctl0 = { throttle: 0, steer: 0, brake: true };
+
+// ═══════════════════════════════ boats and planes ═══════════════════════════════
+const fleet = [];
+let ferry = null;
+function deepPoint(cx, cz, r) {
+  for (let k = 0; k < 40; k++) {
+    const a = rr(0, 6.28), d = rr(0, r), x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
+    if (groundAt(x, z, 0) < -10 && groundAt(x + 40, z, 0) < -8 && groundAt(x - 40, z, 0) < -8 && groundAt(x, z + 40, 0) < -8 && groundAt(x, z - 40, 0) < -8) return [x, z];
+  }
+  return [cx, cz];
+}
+function steerBoat(b, tx, tz, speed, dt) {
+  const want = Math.atan2(tx - b.x, tz - b.z);
+  const err = wrapA(b.yaw - want);
+  ctl.steer = clamp(err * 2, -1, 1);
+  ctl.throttle = clamp((speed * clamp(1.2 - Math.abs(err) * .5, .3, 1) - b.v) * .5, -1, 1);
+  ctl.brake = false;
+  b.step(dt, ctl);
+  return Math.hypot(tx - b.x, tz - b.z);
+}
+function makeFerry() {
+  const P = S.world.piers;
+  const a = P.find(p => p[3] === 0 && Math.abs(p[1] - 336) < 50) || P[1], b = P.find(p => p[3] === 1 && Math.abs(p[1] - 432) < 50) || P[4];
+  const dock = p => [p[0] - p[2] * 25, p[1] + 8.5, -p[2] * Math.PI / 2];
+  const appr = p => [p[0] + p[2] * 75, p[1] + 8.5];
+  const D = [dock(a), dock(b)], A = [appr(a), appr(b)];
+  const f = new Boat(D[0][0], D[0][1], D[0][2], 'ferry');
+  f.ai = { kind: 'ferry', D, A, leg: 0, state: 'dock', t: 15 };
+  f.y = water(f.x, f.z) - f.bt.draft + .15;
+  return f;
+}
+function stepFerry(f, dt) {
+  const ai = f.ai, from = ai.leg, to = 1 - ai.leg, D = ai.D, A = ai.A;
+  ai.t -= dt;
+  switch (ai.state) {
+    case 'dock': {
+      const d = D[from];
+      f.x += (d[0] - f.x) * damp(1, dt); f.z += (d[1] - f.z) * damp(1, dt); f.yaw += wrapA(d[2] - f.yaw) * damp(1, dt); f.v = 0; f.vx = f.vz = 0;
+      ctl.throttle = 0; ctl.steer = 0; ctl.brake = true; f.step(dt, ctl);
+      f.x += (d[0] - f.x) * damp(1, dt); f.z += (d[1] - f.z) * damp(1, dt);
+      if (ai.t < 3 && ai.t + dt >= 3 && S.sound) S.sound.horn(f);
+      if (ai.t < 0) { ai.state = 'reverse'; }
+      break;
+    }
+    case 'reverse': {
+      ctl.throttle = -.8; ctl.steer = 0; ctl.brake = false; f.step(dt, ctl);
+      if (Math.hypot(f.x - D[from][0], f.z - D[from][1]) > 55) ai.state = 'sail';
+      break;
+    }
+    case 'sail': if (steerBoat(f, A[to][0], A[to][1], 9, dt) < 25) ai.state = 'approach'; break;
+    case 'approach': {
+      const d = D[to];
+      const dist = steerBoat(f, d[0], d[1], clamp(Math.hypot(d[0] - f.x, d[1] - f.z) * .12, 1.2, 6), dt);
+      if (dist < 4) { ai.state = 'dock'; ai.t = 25; ai.leg = to; }
+      break;
+    }
+  }
+}
+const SKY = [];
+function makeSkyPlane(type, r, alt, speed, phase) {
+  const p = new Plane(0, 0, 0, 0, type);
+  p.ai = { kind: 'circle', r, alt, speed, a: phase, cx: -100, cz: 200 };
+  p.onGround = false; p.throttle = .7;
+  return p;
+}
+function stepSkyPlane(p, dt) {
+  const ai = p.ai;
+  if (p.wrecked || p.driver === 'player') { p.step(dt, null); return; }
+  ai.a += ai.speed / ai.r * dt;
+  const x = ai.cx + Math.cos(ai.a) * ai.r, z = ai.cz + Math.sin(ai.a) * ai.r * .8, y = ai.alt + Math.sin(ai.a * 2) * 30;
+  p.vx = (x - p.x) / Math.max(dt, 1e-3); p.vy = (y - p.y) / Math.max(dt, 1e-3); p.vz = (z - p.z) / Math.max(dt, 1e-3);
+  p.x = x; p.y = y; p.z = z;
+  const yaw = Math.atan2(-Math.sin(ai.a), Math.cos(ai.a) * .8);
+  p.yaw = yaw; qYPR(p.q, yaw, .03, .35); p.prop += dt * 50; p.throttle = .7;
+}
+
+// ═══════════════════════════════ setup, update, draw ═══════════════════════════════
+export function initLife(w) {
+  NODES = w.roadNodes;
+  const n = NODES.length / 3;
+  adj = Array.from({ length: n }, () => []);
+  for (let e = 0; e < w.roadEdges.length; e += 2) { const a = w.roadEdges[e], b = w.roadEdges[e + 1]; adj[a].push(b); adj[b].push(a); }
+  const B = w.benches;
+  benches = [];
+  for (let o = 0; o < B.length; o += 4) benches.push({ x: B[o], y: B[o + 1], z: B[o + 2], yaw: B[o + 3], used: 0 });
+  for (let i = 0; i < CIV_CAP[2]; i++) civs.push({ active: false, q: [0, 0, 0, 1] });
+  // boats: the player's at the piers, the ferry, the strait and open-sea traffic
+  for (const [x, z, yaw, type] of w.spawns.boats) { const b = new Boat(x, z, yaw, type); b.parked = true; S.vehicles.push(b); }
+  ferry = makeFerry(); S.vehicles.push(ferry); fleet.push(ferry);
+  const ring = []; for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283; ring.push([-250 + Math.cos(a) * 2750, 100 + Math.sin(a) * 2600]); }
+  const cargo = new Boat(ring[0][0], ring[0][1], 0, 'cargo'); cargo.ai = { kind: 'loop', pts: ring, k: 1, speed: 8 }; fleet.push(cargo); S.vehicles.push(cargo);
+  const zones = [[760, 900, 300], [760, -300, 300], [600, 1800, 500], [-700, 2200, 400], [2200, 300, 400]];
+  for (let k = 0; k < 7; k++) {
+    const zn = zones[k % zones.length], type = k < 3 ? 'sail' : k < 5 ? 'fishing' : 'speed';
+    const [x, z] = deepPoint(zn[0], zn[1], zn[2]);
+    const b = new Boat(x, z, rr(0, 6), type);
+    b.ai = { kind: 'wander', zone: zn, tgt: deepPoint(zn[0], zn[1], zn[2]), speed: b.bt.max * (type === 'speed' ? .8 : .7) };
+    fleet.push(b); S.vehicles.push(b);
+  }
+  for (const [x, y, z, yaw, type] of w.spawns.planes) { const p = new Plane(x, y, z, yaw, type); p.parked = true; S.vehicles.push(p); }
+  SKY.push(makeSkyPlane('trainer', 1500, 380, 45, 0), makeSkyPlane('jet', 2100, 700, 110, 3));
+  for (const p of SKY) S.vehicles.push(p);
+  hooks.explosion.push(onBlast);
+  hooks.rocketHit.push((x, y, z) => {
+    for (const v of civs) if (v.active && Math.abs(v.x - x) < .8 && Math.abs(v.z - z) < .8 && y > v.y && y < v.y + 1.9) return true;
+    return false;
+  });
+}
+function onBlast(x, y, z, power) {
+  const R = power * 3.2;
+  for (const v of civs) {
+    if (!v.active) continue;
+    const dx = v.x - x, dz = v.z - z, dy = v.y + 1 - y, d = Math.hypot(dx, dy, dz);
+    if (d < R) { const f = (1 - d / R) * 26 + 4; knock(v, dx / (d + .1) * f, 6 + f * .5, dz / (d + .1) * f); }
+    else if (d < 110) fleeFrom(v, x, z);
+  }
+  for (const c of S.vehicles) {
+    if (c.gone || c.kind === 'plane' && !c.onGround) continue;
+    const dx = c.x - x, dz = c.z - z, d = Math.hypot(dx, c.y + 1 - y, dz);
+    if (d < power * 2.4) {
+      c.hurt((1 - d / (power * 2.4)) * 120 + 10);
+      if (c.kind === 'car') { const f = (1 - d / (power * 2.4)) * 14; c.vx += dx / (d + .1) * f; c.vz += dz / (d + .1) * f; c.vy = f * .8; c.air = true; c.y += .3; }
+    } else if (c.ai && c.kind === 'car' && d < 80) c.ai.scared = 8;
+  }
+}
+// someone fired near these people
+export function alarm(x, z, r = 35) { for (const v of civs) if (v.active && Math.abs(v.x - x) < r && Math.abs(v.z - z) < r && v.state !== ST.RAG) fleeFrom(v, x, z); }
+
+let frame = 0;
+export function updateLife(dt) {
+  frame++;
+  const P = S.player, px = S.camX ?? P.x, pz = S.camZ ?? P.z;
+  // civilians: only in the city the player is in or near
+  const city = cityAt(P.x, P.z, 160);
+  const cap = CIV_CAP[S.quality];
+  let n = 0;
+  for (let i = 0; i < civs.length; i++) {
+    const v = civs[i];
+    if (!v.active) {
+      if (i < cap && city && frame % 3 === i % 3) { v.city = null; spawnCiv(v, city, P.x, P.z); }
+      continue;
+    }
+    const d = Math.hypot(v.x - px, v.z - pz);
+    if (d > 260 || i >= cap || (v.city !== city && d > 120)) { v.active = false; if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; } continue; }
+    v.lod = d < 85 ? 0 : d < 170 ? 1 : 2;
+    // far ones think less often
+    if (v.lod === 0 || v.state === ST.RAG || (frame + i) % (v.lod === 1 ? 2 : 4) === 0) stepCiv(v, v.lod === 0 || v.state === ST.RAG ? dt : dt * (v.lod === 1 ? 2 : 4), px, pz);
+    n++;
+  }
+  // vehicles run people over
+  for (const c of S.vehicles) {
+    if (c.gone || c.kind !== 'car' || c.speed < 3 || Math.abs(c.x - px) > 200 || Math.abs(c.z - pz) > 200) continue;
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), hl = c.st.l / 2 + .3, hw = c.st.w / 2 + .35;
+    for (const v of civs) {
+      if (!v.active || v.state === ST.RAG || v.state === ST.DOWN || Math.abs(v.x - c.x) > 7 || Math.abs(v.z - c.z) > 7 || v.y > c.y + 2) continue;
+      const rx = v.x - c.x, rz = v.z - c.z;
+      if (Math.abs(rx * fx + rz * fz) < hl && Math.abs(-rx * fz + rz * fx) < hw) knock(v, c.vx * .9 + rr(-2, 2), 4 + c.speed * .25, c.vz * .9 + rr(-2, 2));
+    }
+  }
+  // traffic around the player
+  const carCap = CAR_CAP[S.quality];
+  let moving = 0, parked = 0;
+  for (let i = traffic.length - 1; i >= 0; i--) {
+    const c = traffic[i];
+    if (c.driver === 'player') { traffic.splice(i, 1); continue; }
+    const d = Math.hypot(c.x - px, c.z - pz);
+    if (d > 430 || (c.wrecked && d > 250) || (c.sink && c.y < water(c.x, c.z) - 3)) { c.gone = true; traffic.splice(i, 1); continue; }
+    if (c.ai && !c.ai.parked) moving++; else parked++;
+    if (c.ai) driveAI(c, dt); else c.step(dt, ctl0);
+  }
+  if (S.mode !== 'plane' || P.y < 200) {
+    if (moving < carCap && frame % 7 === 0) spawnCar(px, pz, false);
+    if (parked < carCap / 3 && frame % 11 === 0) spawnCar(px, pz, true);
+  }
+  // boats
+  for (const b of fleet) {
+    if (b.driver === 'player') continue;
+    if (b.wrecked) { b.step(dt, ctl0); continue; }
+    const ai = b.ai;
+    if (ai.kind === 'ferry') stepFerry(b, dt);
+    else if (ai.kind === 'loop') { if (steerBoat(b, ai.pts[ai.k][0], ai.pts[ai.k][1], ai.speed, dt) < 120) ai.k = (ai.k + 1) % ai.pts.length; }
+    else if (ai.kind === 'wander') { if (steerBoat(b, ai.tgt[0], ai.tgt[1], ai.speed, dt) < 30) ai.tgt = deepPoint(ai.zone[0], ai.zone[1], ai.zone[2]); }
+  }
+  for (const p of SKY) if (!p.gone) stepSkyPlane(p, dt);
+  let j = 0; for (let i = 0; i < S.vehicles.length; i++) if (!S.vehicles[i].gone) S.vehicles[j++] = S.vehicles[i]; S.vehicles.length = j;
+  return n;
+}
+
+export function drawLife(buf, sh, cx, cy, cz) {
+  for (const v of civs) {
+    if (!v.active) continue;
+    const d = Math.hypot(v.x - cx, v.y - cy, v.z - cz);
+    if (d > 260) continue;
+    const q = v.state === ST.RAG || v.state === ST.DOWN ? v.q : null;
+    drawPerson(buf, d < 60 ? sh : null, v.x, v.y, v.z, v.yaw, v.pose, v.ph, v, d, q);
+    if (v.dog) drawDog(buf, sh, v.dog.x, v.y, v.dog.z, v.dog.yaw, v.dog.ph, v.dog.col, d);
+  }
+}
+// pop a driver out of a hijacked car: they run off
+export function ejectDriver(car) {
+  const v = civs.find(c => !c.active);
+  if (!v || !car.ai) return;
+  const city = cityAt(car.x, car.z, 10);
+  v.city = city; randomLook(v); if (car.look) Object.assign(v, { shirt: car.look.shirt, pants: car.look.pants, skin: car.look.skin, hair: car.look.hair });
+  v.x = car.x + Math.cos(car.yaw) * 1.8; v.z = car.z - Math.sin(car.yaw) * 1.8; v.y = car.y; v.yaw = car.yaw + 1.6;
+  v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = 6; v.jog = false;
+  if (city) { v.state = ST.FLEE; v.t = 10; v.danger = [car.x, car.z]; snapToLattice(v); nextNode(v, v.danger); }
+  else { v.state = ST.COWER; v.t = 6; }
+}
+export const lifeStats = () => ({ civs: civs.filter(c => c.active).length, cars: traffic.length });
