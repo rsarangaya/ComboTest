@@ -544,14 +544,14 @@ function stepCiv(v, dt, px, pz) {
       break;
     }
     case ST.GANG: {                                                  // hanging about, facing each other; hostile on sight if their gang is angry with you
-      const dx = px - v.x, dz = pz - v.z, d = Math.hypot(dx, dz);
+      const dx = S.player.x - v.x, dz = S.player.z - v.z, d = Math.hypot(dx, dz);
       if (S.gangHate[v.gang] > 0 && d < 28 && S.player && S.player.hp > 0) { startGangFight(v); break; }
       if (v.crew) v.yaw += wrapA(Math.atan2(v.crew.x - v.x, v.crew.z - v.z) - v.yaw) * damp(4, dt);
       v.ph += dt;
       break;
     }
     case ST.FIGHT: {
-      const dx = px - v.x, dz = pz - v.z, d = Math.hypot(dx, dz);
+      const dx = S.player.x - v.x, dz = S.player.z - v.z, d = Math.hypot(dx, dz);          // the player, not the camera behind them
       v.yaw += wrapA(Math.atan2(dx, dz) - v.yaw) * damp(12, dt);
       if (v.hp < 3 || v.t < 0 || d > 25 || (S.player && S.player.hp <= 0)) { v.sw = 0; v.hold = null; v.aim = 0; v.state = ST.WALK; v.t = 10; if (v.hp < 3 && v.city) { snapToLattice(v); fleeFrom(v, px, pz); } else if (v.city) { snapToLattice(v); nextNode(v); } break; }
       if (v.hold === 'pistol') {                                     // a gunman keeps his distance and shoots
@@ -562,18 +562,18 @@ function stepCiv(v, dt, px, pz) {
       }
       if (v.sw > 0) {                                                // mid-swing: the fist lands halfway
         v.pose = POSE.PUNCH; v.sw += dt / .42;
-        if (!v.hit && v.sw > .5) { v.hit = true; if (d < 1.7 && S.hurtPlayer) S.hurtPlayer(v.hold === 'bat' ? rr(6, 9) : v.gang >= 0 ? rr(4, 7) : rr(5, 9), v.x, v.z); }
+        if (!v.hit && v.sw > .5) { v.hit = true; if (d < 1.7 && S.hurtPlayer) S.hurtPlayer(v.hold === 'bat' ? rr(6, 9) : v.gang >= 0 ? rr(4, 7) : rr(3, 6), v.x, v.z); }
         if (v.sw >= 1) v.sw = 0;
       } else if (d > 1.25) {
         v.pose = POSE.RUN; const st = Math.min(d - 1.1, 4.2 * dt); v.ph += stride(5, dt);
         if (slide(v, dx / d * st, dz / d * st)) v.blk = 0;
         else if ((v.blk = (v.blk || 0) + dt) > 1.2) { v.blk = 0; v.sw = 0; v.hold = null; v.aim = 0; v.state = ST.WALK; v.t = 10; if (v.city) { snapToLattice(v); nextNode(v); } }      // cannot get at you: give up
       }
-      else { v.pose = POSE.PUNCH; v.cd -= dt; if (v.cd <= 0) { v.sw = .001; v.hit = false; v.cd = v.gang >= 0 ? rr(1, 1.5) : rr(.6, 1); } }
+      else { v.pose = POSE.PUNCH; v.cd -= dt; if (v.cd <= 0) { v.sw = .001; v.hit = false; v.cd = v.gang >= 0 ? rr(1, 1.5) : rr(.8, 1.3); } }
       break;
     }
     case ST.COP: {
-      const dx = px - v.x, dz = pz - v.z, d = Math.hypot(dx, dz);
+      const dx = S.player.x - v.x, dz = S.player.z - v.z, d = Math.hypot(dx, dz);
       if (!(S.wanted > 0) || d > 90) { v.active = false; v.state = ST.WALK; break; }
       v.yaw += wrapA(Math.atan2(dx, dz) - v.yaw) * damp(12, dt);
       // Officers do not just touch you: on foot one lunges and tackles you to the ground, then kneels and cuffs you (only a player who is
@@ -939,7 +939,7 @@ function onBlast(x, y, z, power) {
 export function alarm(x, z, r = 35, melee = false) {
   for (const v of civs) {
     if (!v.active || Math.abs(v.x - x) > r || Math.abs(v.z - z) > r || v.state === ST.RAG || v.state === ST.FIGHT || v.state === ST.DRAG) continue;
-    if (melee && !v.cop && v.state !== ST.DOWN && v.state !== ST.GETUP && Math.hypot(v.x - x, v.z - z) < 9) {             // a fist fight right next to them: they wade in
+    if (melee && !v.cop && v.state !== ST.DOWN && v.state !== ST.GETUP && true) {             // a fist fight near them: they wade in
       if (v.hp === undefined || v.hp < 14) v.hp = rr(24, 40); v.brave = true;
       if (v.state === ST.WAIT) stops[v.stop].wait--;
       if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
