@@ -173,6 +173,7 @@ export function drawFighter(buf, sh, P, L) {
     keyed(clamp(fight.jack.t / PULL_TIME, 0, 1), PULL, PK);
     rig(buf, L, 0, PK[6], 0, [stanceL, stanceR], [[1, [.32, 1.2, PK[2] * .5], [PK[0], PK[1], PK[2]]], [-1, [-.32, 1.2, PK[5] * .5], [PK[3], PK[4], PK[5]]]]);
   }
+  const m = L._s || (L._s = new Float32Array(7)); m[0] = .3; m[1] = -.3; m[2] = -1.1; m[3] = -1; m[4] = .1; m[5] = 0; m[6] = 1;       // walking resumes from the guard, not from a snap
   if (sh) sh.add(P.x, P.y, P.z, P.yaw, .4, .35, .45);
   return true;
 }

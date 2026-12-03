@@ -72,6 +72,12 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     case POSE.LIE: armA = -.3; armB = .3; break;
     case POSE.PUNCH: { const w = L.sw ? Math.sin(Math.min(1, L.sw) * Math.PI) : 0; legA = .3; legB = -.3; armA = -1.15 - w * .6; armB = -1.0; lean = .1 + w * .12; break; }
   }
+  if (!q && dist < 30 && pose !== POSE.RAG && pose !== POSE.LIE) {                // blend between poses: legs, arms, lean and drop ease toward the target instead of snapping
+    const m = L._s || (L._s = new Float32Array(7));
+    if (!m[6]) { m[0] = legA; m[1] = legB; m[2] = armA; m[3] = armB; m[4] = lean; m[5] = dy; m[6] = 1; }
+    else { const k = 1 - Math.exp(-24 * (S.dt || .016)); m[0] += (legA - m[0]) * k; m[1] += (legB - m[1]) * k; m[2] += (armA - m[2]) * k; m[3] += (armB - m[3]) * k; m[4] += (lean - m[4]) * k; m[5] += (dy - m[5]) * k; }
+    legA = m[0]; legB = m[1]; armA = m[2]; armB = m[3]; lean = m[4]; dy = m[5];
+  } else if (L._s) L._s[6] = 0;
   const h = L.h, mv = pose === POSE.WALK ? .13 : pose === POSE.RUN || pose === POSE.FLEE ? .3 : 0, tw = mv * Math.sin(ph);
   let look = -tw * .8, pitch = -lean * .75;                                         // head counters the chest twist and stays level over a forward lean
   if (pose === POSE.IDLE || pose === POSE.TALK) look = Math.sin(S.t * .4 + h * 40) * .6 * Math.max(0, Math.sin(S.t * .13 + h * 9) + .25);
