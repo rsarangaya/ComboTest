@@ -258,8 +258,8 @@ export function drawQuests(buf, sh, cx, cz) {
   const t = questTarget();
   if (t && S.mode !== 'inside') {
     const gy = t.b ? t.b.y0 : groundAt(t.x, t.z), c = t.red ? [1, .2, .15] : Q.job ? [.3, .85, 1] : [1, .85, .3];
-    buf.axis(t.x, gy + 160, t.z, M.EMIT, 1.4, 320, 1.4, c[0] * .8, c[1] * .8, c[2] * .8, 0, SH.CYLY);
-    buf.axis(t.x, gy + .15, t.z, M.EMIT, 3.6, .1, 3.6, c[0], c[1], c[2], 0, SH.CYLY);
+    buf.axis(t.x, gy + 160, t.z, M.GLOW, 2.2, 320, 2.2, c[0], c[1], c[2], .55, SH.CYLY);          // translucent, thickest down the middle
+    buf.axis(t.x, gy + .15, t.z, M.GLOW, 4.2, .3, 4.2, c[0], c[1], c[2], .8, SH.CYLY);
   }
 }
 

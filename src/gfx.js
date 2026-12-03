@@ -297,7 +297,7 @@ struct FOut { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 };
     default: {}
   }
   if (res.x < -0.02) { discard; }
-  if (i.mat == 17u) {                                 // smoke and dust: see-through by screen-door dither, thickest where you look through the middle of the puff
+  if (i.mat == 17u || i.mat == 18u) {                 // smoke and dust: see-through by screen-door dither, thickest where you look through the middle of the puff
     let facing = abs(dot(normalize(res.yzw), rd));
     let thr = fract(52.9829189 * fract(dot(i.pos.xy, vec2f(0.06711056, 0.00583715))));
     if (thr > i.extra * facing) { discard; }
@@ -308,6 +308,7 @@ struct FOut { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 };
   var base = i.color; var emit = vec3f(0); var spec = 0.0;
   if (i.mat == 6u) { base *= (0.7 + 0.45 * vnoise(w.xz * 1.6 + vec2f(w.y * 1.3, 0.0))) * (0.72 + 0.28 * (n.y * 0.5 + 0.5)); }
   else if (i.mat == 2u) { emit = i.color; base = i.color * 0.3; }
+  else if (i.mat == 18u) { emit = i.color; base = vec3f(0.0); }
   else if (i.mat == 5u) { let v = normalize(w - u.eye.xyz); base = mix(base * 0.4, skyCheap(reflect(v, n)) * 0.7, 0.2 + 0.8 * pow(1.0 - abs(dot(v, n)), 4.0)); spec = 1.0; }
   else if (i.mat == 10u) { spec = 0.7; }
   else { spec = 0.12; }
@@ -649,7 +650,7 @@ void main() {
   else if (vshape == 6u) { vec4 k = cylY(ro.xzy, rd.xzy, min(hs.x, hs.y), hs.z); res = vec4(k.x, k.yzw.xzy); }
   else if (vshape == 7u) { vec4 k = cylY(ro.yxz, rd.yxz, min(hs.y, hs.z), hs.x); res = vec4(k.x, k.yzw.yxz); }
   if (res.x < -0.02) discard;
-  if (vmat == 17u) {
+  if (vmat == 17u || vmat == 18u) {
     float facing = abs(dot(normalize(res.yzw), rd));
     float thr = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     if (thr > vextra * facing) discard;
@@ -660,6 +661,7 @@ void main() {
   vec3 base = vcolor; vec3 emit = vec3(0); float spec = 0.0;
   if (vmat == 6u) base *= (0.7 + 0.45 * vnoise(w.xz * 1.6 + vec2(w.y * 1.3, 0.0))) * (0.72 + 0.28 * (n.y * 0.5 + 0.5));
   else if (vmat == 2u) { emit = vcolor; base = vcolor * 0.3; }
+  else if (vmat == 18u) { emit = vcolor; base = vec3(0.0); }
   else if (vmat == 5u) { vec3 v = normalize(w - eye.xyz); base = mix(base * 0.4, skyCheap(reflect(v, n)) * 0.7, 0.2 + 0.8 * pow(1.0 - abs(dot(v, n)), 4.0)); spec = 1.0; }
   else if (vmat == 10u) spec = 0.7;
   else spec = 0.12;

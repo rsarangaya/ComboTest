@@ -10,3 +10,12 @@ ready 86156
 goto 58410
 ready 59110
 {"perf":{"fps":17.83976646123904,"frameMs":79.6464764052298,"cpuMs":11.513637804177337,"calls":9,"tris":227861,"boxes":3452,"round":8403,"backend":"WebGPU","w":800,"h":500,"loadMs":293,"civs":220,"cars":16},"load":{"total":293,"gfx":214.90000000002328,"world":244.80000000004657,"genMs":213.5},"err":"","mode":"foot"}
+goto 17044
+ready 17694
+{"perf":{"fps":1.5790304752881725,"frameMs":152.4324580161594,"cpuMs":7.194971384926396,"calls":9,"tris":227605,"boxes":3415,"round":8398,"backend":"WebGPU","w":800,"h":500,"loadMs":271.4000000000233,"civs":220,"cars":8},"load":{"total":271.4000000000233,"gfx":223.80000000004657,"world":230.5,"genMs":204.89999999990687},"err":"","mode":"foot"}
+goto 60588
+ready 61470
+{"perf":{"fps":2.6085822355549766,"frameMs":170.2191750719009,"cpuMs":6.561645779357941,"calls":9,"tris":228393,"boxes":3418,"round":8527,"backend":"WebGPU","w":800,"h":500,"loadMs":266.39999999990687,"civs":220,"cars":3},"load":{"total":266.39999999990687,"gfx":205.19999999995343,"world":217.5,"genMs":187.59999999997672},"err":"","mode":"foot"}
+goto 93647
+ready 94258
+{"perf":{"fps":4,"frameMs":88.87127900412708,"cpuMs":7.95153765980496,"calls":9,"tris":230315,"boxes":3559,"round":8696,"backend":"WebGPU","w":800,"h":500,"loadMs":249.60000000009313,"civs":220,"cars":21},"load":{"total":249.60000000009313,"gfx":185.5,"world":204.70000000006985,"genMs":182.90000000002328},"err":"","mode":"foot"}
