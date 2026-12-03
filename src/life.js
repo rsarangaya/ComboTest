@@ -41,9 +41,12 @@ export function randomLook(o = {}, adult = false) {
 }
 // two-piece leg with a knee, and a shoe; two-piece arm with an elbow and a hand (used close up)
 function leg(buf, x, h, a, bend, p, sh) {
-  limb(buf, F, x, .9 * h, 0, a, 0, -.22 * h, 0, .19, .46 * h, .19, M.SOLID, p[0], p[1], p[2], SH.CAPY);
+  limb(buf, F, x, .9 * h, 0, a, 0, -.12 * h, 0, .205, .26 * h, .205, M.SOLID, p[0], p[1], p[2], SH.CAPY);                       // fuller upper thigh
+  limb(buf, F, x, .9 * h, 0, a, 0, -.31 * h, 0, .175, .26 * h, .175, M.SOLID, p[0] * .98, p[1] * .98, p[2] * .98, SH.CAPY);       // tapering to the knee
   const ky = .9 * h - .44 * h * Math.cos(a), kz = -.44 * h * Math.sin(a), b = a + bend;
-  limb(buf, F, x, ky, kz, b, 0, -.22 * h, 0, .16, .46 * h, .16, M.SOLID, p[0] * .94, p[1] * .94, p[2] * .94, SH.CAPY);
+  limb(buf, F, x, ky, kz, b, 0, 0, 0, .175, .17, .175, M.SOLID, p[0] * .96, p[1] * .96, p[2] * .96, SH.ELL);                        // the knee
+  limb(buf, F, x, ky, kz, b, 0, -.12 * h, 0, .165, .26 * h, .165, M.SOLID, p[0] * .94, p[1] * .94, p[2] * .94, SH.CAPY);          // calf
+  limb(buf, F, x, ky, kz, b, 0, -.34 * h, 0, .125, .22 * h, .125, M.SOLID, p[0] * .94, p[1] * .94, p[2] * .94, SH.CAPY);          // down to a slim ankle
   limb(buf, F, x, ky, kz, b, 0, -.45 * h, .06, .16, .1, .32, M.SOLID, sh[0], sh[1], sh[2], SH.ELL);
   limb(buf, F, x, ky, kz, b, 0, -.5 * h, .07, .16, .04, .33, M.SOLID, .09, .09, .1, SH.ELL);                       // sole
   limb(buf, F, x, ky, kz, b, 0, -.46 * h, .2, .14, .075, .12, M.SOLID, Math.min(1, sh[0] * 1.2 + .05), Math.min(1, sh[1] * 1.2 + .05), Math.min(1, sh[2] * 1.2 + .05), SH.ELL);   // toe cap
@@ -73,9 +76,12 @@ export function drawHeld(buf, kind, hx, hy, hz) {
 }
 function arm(buf, sx, h, a, eb, s, k, slv, phone, tw = 0) {
   const x0 = sx * Math.cos(tw), z0 = -sx * Math.sin(tw);                       // the shoulder turns with the chest
-  limb(buf, F, x0, 1.47 * h, z0, a, 0, -.15 * h, 0, .13, .34 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
+  limb(buf, F, x0, 1.47 * h, z0, a, 0, -.09 * h, 0, .145, .22 * h, .145, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);                // upper arm, thicker at the shoulder
+  limb(buf, F, x0, 1.47 * h, z0, a, 0, -.21 * h, 0, .125, .22 * h, .125, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
   const ey = 1.47 * h - .3 * h * Math.cos(a), ez = z0 - .3 * h * Math.sin(a), b = a - eb, fc = slv ? s : k, m = slv ? .92 : 1;
-  limb(buf, F, x0, ey, ez, b, 0, -.15 * h, 0, .115, .34 * h, .115, M.SOLID, fc[0] * m, fc[1] * m, fc[2] * m, SH.CAPY);
+  limb(buf, F, x0, ey, ez, b, 0, 0, 0, .13, .13, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.ELL);                                    // the elbow joins the two halves
+  limb(buf, F, x0, ey, ez, b, 0, -.1 * h, 0, .118, .22 * h, .118, M.SOLID, fc[0] * m, fc[1] * m, fc[2] * m, SH.CAPY);                        // forearm, slimming to the wrist
+  limb(buf, F, x0, ey, ez, b, 0, -.24 * h, 0, .1, .2 * h, .1, M.SOLID, fc[0] * m, fc[1] * m, fc[2] * m, SH.CAPY);
   if (!slv) limb(buf, F, x0, ey, ez, b, 0, -.33 * h, 0, .12, .045, .12, M.SOLID, s[0] * .8, s[1] * .8, s[2] * .8, SH.CYLY);   // cuff
   limb(buf, F, x0, ey, ez, b, 0, -.34 * h, 0, .105, .12, .105, M.SOLID, k[0], k[1], k[2], SH.ELL);
   limb(buf, F, x0, ey, ez, b, 0, -.41 * h, .015, .09, .09, .06, M.SOLID, k[0] * .96, k[1] * .94, k[2] * .94, SH.ELL);                   // fingers
@@ -159,7 +165,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
   if (L.dress && !sit) part(buf, F, 0, .74 * h, 0, .47, .5 * h, .33, M.SOLID, p[0], p[1], p[2], null, 0, SH.CYLY);       // skirt
   if (near) {            // chest, belly, belt and shoulders, so the body tapers instead of being one box
     qAxis(_q3, 0, 1, 0, tw); qAxis(_q4, 0, 1, 0, tw * .5);
-    const br = 1 + .018 * Math.sin(S.t * 1.9 + h * 20);                              // breathing
+    const br = 1;
     part(buf, F, 0, 1.3 * h, 0, (L.fem ? .41 : .47) * br, .46 * h, .27 * br, M.SOLID, s[0], s[1], s[2], _q3, 0, SH.ELL);
     part(buf, F, 0, 1.47 * h, 0, L.fem ? .5 : .56, .16, .2, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q3, 0, SH.CAPX);          // rounded shoulder line
     part(buf, F, 0, 1.02 * h, 0, L.fem ? .35 : .38, .34 * h, .235, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q4, 0, SH.ELL);
@@ -185,6 +191,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     }
     if (L.pack) { part(buf, F, 0, 1.28 * h, -.22, .32, .42 * h, .17, M.SOLID, .16, .3, .34, _q3, .05); part(buf, F, 0, 1.12 * h, -.31, .24, .14, .06, M.SOLID, .12, .24, .28, _q3, .02); for (const sx of [-.13, .13]) part(buf, F, sx, 1.4 * h, .02, .045, .08, .27, M.SOLID, .1, .1, .12, _q3); }
     part(buf, F, 0, 1.55 * h, 0, .2, .07, .18, M.SOLID, s[0] * .88, s[1] * .88, s[2] * .88, _q3, 0, SH.CYLY);                                      // collar
+    part(buf, F, 0, 1.51 * h, -.01, .36, .11, .2, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q3, 0, SH.ELL);                                    // trapezius: neck flows into the shoulders
     if (L.cop) {
       part(buf, F, .17, 1.38 * h, .135, .06, .07, .02, M.METAL, .9, .78, .25, _q3);                            // badge
       part(buf, F, 0, 1.3 * h, .14, .045, .28 * h, .014, M.SOLID, .04, .04, .06, _q3);                          // tie
@@ -207,10 +214,10 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
       limb(buf, F, -.27, 1.47 * h, 0, armB, 0, -.65 * h, 0, .11, .13, .11, M.SOLID, k[0], k[1], k[2], SH.ELL);
     }
   }
-  part(buf, F, 0, 1.58 * h, 0, .1, .12, .1, M.SOLID, k[0], k[1], k[2], null, 0, SH.CYLY);
+  part(buf, F, 0, 1.58 * h, 0, .13, .17, .13, M.SOLID, k[0], k[1], k[2], null, 0, SH.CYLY);                                                   // a proper neck
   qAxis(_q3, 0, 1, 0, look); qAxis(_q4, 1, 0, 0, pitch); qMul(_q3, _q3, _q4); qMul(_q3, F.q, _q3);
   qRot(F.q, 0, 1.58 * h, 0, _hp); H.set(F.x + _hp[0], F.y + _hp[1], F.z + _hp[2], _q3);              // the head turns about the neck
-  const blink = (S.t * .4 + h * 13) % 1 > .955;
+  const blink = false;
   part(buf, H, 0, 0.110 * h, .01, .22, .27, .24, M.SOLID, k[0], k[1], k[2], null, 0, SH.ELL);
   const r = L.hair;
   if (L.hs !== 3) part(buf, H, 0, 0.170 * h, -.025, .245, .2, .26, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
@@ -376,11 +383,28 @@ function fleeFrom(v, x, z, t = rr(7, 12)) {
   v.state = Math.random() < .05 ? ST.COWER : ST.FLEE; v.t = v.state === ST.COWER ? rr(1, 2) : t; v.danger = [x, z]; v.speed = rr(5, 6.5);
   if (v.state === ST.FLEE) { if (!v.city) return; snapToLattice(v); nextNode(v, v.danger); }
 }
+// move a person on the ground, sliding along walls and props instead of through them (near people only); false if it could not move
+function slide(v, mx, mz) {
+  if (v.lod === 0) {
+    const y = v.y + .9;
+    if (hitPoint(v.x + mx, y, v.z + mz, .28)) { if (!hitPoint(v.x + mx, y, v.z, .28)) mz = 0; else if (!hitPoint(v.x, y, v.z + mz, .28)) mx = 0; else return false; }
+  }
+  v.x += mx; v.z += mz; return true;
+}
+function clearPath(x0, z0, x1, z1, y) { for (let k = 1; k <= 6; k++) if (hitPoint(x0 + (x1 - x0) * k / 6, y + .9, z0 + (z1 - z0) * k / 6, .3)) return false; return true; }
 function snapToLattice(v) {
   const c = v.city, n = latN(c);
   let bi = 0, bj = 0, bd = 1e9;
   for (let i = 0; i < n; i++) { const d = Math.abs(latX(c, i) - v.x); if (d < bd) { bd = d; bi = i; } }
   bd = 1e9; for (let j = 0; j < n; j++) { const d = Math.abs(latZ(c, j) - v.z); if (d < bd) { bd = d; bj = j; } }
+  if (!clearPath(v.x, v.z, latX(c, bi), latZ(c, bj), v.y)) {                // the nearest path point is behind a wall: take the nearest one that is not
+    let best = 1e9;
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+      const i = bi + di, j = bj + dj; if ((!di && !dj) || i < 0 || j < 0 || i >= n || j >= n) continue;
+      const d = Math.hypot(latX(c, i) - v.x, latZ(c, j) - v.z);
+      if (d < best && clearPath(v.x, v.z, latX(c, i), latZ(c, j), v.y)) { best = d; bi = i; bj = j; }
+    }
+  }
   v.i = bi; v.j = bj; v.tx = latX(c, bi); v.tz = latZ(c, bj);
 }
 export function knock(v, vx, vy, vz) {
@@ -397,13 +421,13 @@ export function hurtCiv(v, dmg, dx, dz, down) {
   if (v.state === ST.RAG) return;
   if (v.state === ST.DOWN || v.state === ST.GETUP) {                  // lying or getting up: you can still be hit, and a rising person goes down again
     if (v.cop) return;
-    if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .9; v.hits = 0; }
+    if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = true; v.hits = 0; }
     v.hp -= dmg * .6; if (S.crime) S.crime(5, v);
     if (v.state === ST.GETUP) knock(v, dx * 4 + rr(-1, 1), 2.5, dz * 4 + rr(-1, 1)); else v.t = Math.max(v.t, 1.5);
     if (v.hp <= 0) v.hp = 14;
     return;
   }
-  if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .9; v.hits = 0; }
+  if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = true; v.hits = 0; }
   if (v.cop) return;
   if (v.gang >= 0) provokeGang(v);
   v.hp -= dmg;
@@ -436,6 +460,8 @@ function stepCiv(v, dt, px, pz) {
       } else v.stk = 0;
     }
     v.x += mx; v.z += mz;
+    const prog = v.lastD === undefined ? 1 : v.lastD - d; v.lastD = d;
+    if (prog < sp * dt * .2 && d > .3) { if ((v.stallT = (v.stallT || 0) + dt) > .9) { v.stallT = 0; v.lastD = undefined; v.x = tx; v.z = tz; } } else v.stallT = 0;      // making no headway (a tree, a corner): hop on to the path
     v.yaw += wrapA(Math.atan2(dx, dz) - v.yaw) * damp(10, dt);
     v.ph += stride(sp, dt);
     return d < sp * dt + .02;
@@ -517,10 +543,14 @@ function stepCiv(v, dt, px, pz) {
       }
       if (v.sw > 0) {                                                // mid-swing: the fist lands halfway
         v.pose = POSE.PUNCH; v.sw += dt / .42;
-        if (!v.hit && v.sw > .5) { v.hit = true; if (d < 1.7 && S.hurtPlayer) S.hurtPlayer(v.hold === 'bat' ? rr(6, 9) : rr(4, 7), v.x, v.z); }
+        if (!v.hit && v.sw > .5) { v.hit = true; if (d < 1.7 && S.hurtPlayer) S.hurtPlayer(v.hold === 'bat' ? rr(6, 9) : v.gang >= 0 ? rr(4, 7) : rr(5, 9), v.x, v.z); }
         if (v.sw >= 1) v.sw = 0;
-      } else if (d > 1.25) { v.pose = POSE.RUN; const st = Math.min(d - 1.1, 3.4 * dt); v.x += dx / d * st; v.z += dz / d * st; v.ph += stride(5, dt); }
-      else { v.pose = POSE.PUNCH; v.cd -= dt; if (v.cd <= 0) { v.sw = .001; v.hit = false; v.cd = v.gang >= 0 ? rr(1, 1.5) : rr(.7, 1.1); } }
+      } else if (d > 1.25) {
+        v.pose = POSE.RUN; const st = Math.min(d - 1.1, 4.2 * dt); v.ph += stride(5, dt);
+        if (slide(v, dx / d * st, dz / d * st)) v.blk = 0;
+        else if ((v.blk = (v.blk || 0) + dt) > 1.2) { v.blk = 0; v.sw = 0; v.hold = null; v.aim = 0; v.state = ST.WALK; v.t = 10; if (v.city) { snapToLattice(v); nextNode(v); } }      // cannot get at you: give up
+      }
+      else { v.pose = POSE.PUNCH; v.cd -= dt; if (v.cd <= 0) { v.sw = .001; v.hit = false; v.cd = v.gang >= 0 ? rr(1, 1.5) : rr(.6, 1); } }
       break;
     }
     case ST.COP: {
@@ -531,7 +561,7 @@ function stepCiv(v, dt, px, pz) {
       // down can be arrested). A stopped car gets its driver hauled out and put on the ground the same way.
       const Pl = S.player, inCar = !!S.vehicle, reach = inCar ? 3.3 : 1.3;
       v.tk = (v.tk || 0) - dt;
-      const run = (rch, sp) => { v.pose = POSE.RUN; const st = Math.min(d - rch + .1, sp * dt); v.x += dx / d * st; v.z += dz / d * st; v.ph += stride(sp, dt); if (v.y > Pl.y + .5 || v.y < Pl.y - .5) v.y += (Pl.y - v.y) * Math.min(1, dt * 6); };
+      const run = (rch, sp) => { v.pose = POSE.RUN; const st = Math.min(d - rch + .1, sp * dt); slide(v, dx / d * st, dz / d * st); v.ph += stride(sp, dt); if (v.y > Pl.y + .5 || v.y < Pl.y - .5) v.y += (Pl.y - v.y) * Math.min(1, dt * 6); };
       if (Pl.downT > 0 && !inCar) {                                  // you are down: kneel on you and cuff
         v.lunge = 0;
         if (d > 1.05) run(.9, 5.5); else { v.pose = POSE.COWER; S.copTouch = (S.copTouch || 0) + dt; }
@@ -567,7 +597,7 @@ function stepCiv(v, dt, px, pz) {
     }
     case ST.DOWN: v.pose = POSE.LIE; if (v.t < 0) { if (v.city && cityAt(v.x, v.z)) { v.state = ST.GETUP; v.gu = 0; } else v.active = false; } break;
     case ST.GETUP: {                                                 // push up off the ground, squat, stand; then fight back or run
-      v.gu += dt / 1.5; const u = Math.min(1, v.gu);
+      v.gu += dt / 1.8; const u = Math.min(1, v.gu);
       const pitch = u < .45 ? -1.5 + (u / .45) * .8 : u < .75 ? -.7 + ((u - .45) / .3) * .55 : -.15 * (1 - (u - .75) / .25);
       qYPR(v.q, v.yaw, pitch, 0); v.pose = u < .4 ? POSE.LIE : u < .78 ? POSE.COWER : POSE.IDLE; v.ph += dt;
       if (u >= 1) {
@@ -977,12 +1007,96 @@ export function updateLife(dt) {
   return n;
 }
 
+// ── getting up, keyed like the fighting rig: joints at body-space positions [across, up, forward], blended between poses and drawn as
+// capsules between them. Order: pelvis, chest, head, L hand, L elbow, R hand, R elbow, L knee, L foot, R knee, R foot. Facing +z. ──
+const GU_T = [0, .14, .32, .5, .66, .84, 1];
+const GU = [
+  // 0 face down, arms folded by the head, legs straight back
+  [0, .11, -.05,  0, .14, .45,  0, .15, .72,   .22, .06, .58,  .38, .12, .32,   -.22, .06, .58,  -.38, .12, .32,   .12, .1, -.5,  .12, .07, -.98,   -.12, .1, -.5,  -.12, .07, -.98],
+  // 1 hands slide under the shoulders, head lifts
+  [0, .14, -.08,  0, .22, .42,  0, .3, .68,    .27, .04, .46,  .36, .13, .36,   -.27, .04, .46,  -.36, .13, .36,   .12, .1, -.5,  .12, .07, -.98,   -.12, .1, -.5,  -.12, .07, -.98],
+  // 2 the push-up: arms straight, body a plank
+  [0, .32, -.08,  0, .5, .42,   0, .62, .68,   .28, .04, .5,   .3, .3, .46,     -.28, .04, .5,   -.3, .3, .46,     .12, .22, -.45, .12, .07, -.9,    -.12, .22, -.45, -.12, .07, -.9],
+  // 3 knees drawn in under the hips, on all fours
+  [0, .4, -.18,   0, .55, .3,   0, .68, .55,   .28, .04, .45,  .3, .28, .4,     -.28, .04, .45,  -.3, .28, .4,     .14, .12, .12, .14, .07, -.3,     -.14, .12, .1,  -.14, .07, -.32],
+  // 4 one foot planted, the other knee down; hands push on the raised knee
+  [0, .55, 0,     0, .98, .2,   0, 1.2, .3,    .3, .52, .4,    .32, .8, .26,    -.25, .55, .44,  -.34, .82, .28,    .14, .1, -.05, .14, .08, -.5,     -.14, .5, .38,  -.14, .05, .42],
+  // 5 rising, hands coming off the knee, weight over the front foot
+  [0, .82, .05,   0, 1.38, .12, 0, 1.62, .15,  .3, .8, .14,    .34, 1.1, .08,   -.3, .8, .16,    -.34, 1.1, .1,     .12, .42, 0,   .12, .05, -.15,    -.12, .46, .2,  -.12, .05, .25],
+  // 6 standing, arms hanging
+  [0, .9, 0,      0, 1.45, .02, 0, 1.68, .02,  .3, .82, .02,   .32, 1.12, 0,    -.3, .82, .02,   -.32, 1.12, 0,     .1, .46, .02,  .1, .05, .04,      -.1, .46, .02,  -.1, .05, .04],
+];
+const _gj = new Array(33).fill(0), _gl = [0, 0, 0, 1], _gm = [0, 0, 0];
+// the middle joint of a two-bone limb from start S to end E, bent toward the hint M; bone lengths l1, l2
+function twoBone(sx, sy, sz, ex, ey, ez, mx, my, mz, l1, l2, o) {
+  let dx = ex - sx, dy = ey - sy, dz = ez - sz, d = Math.hypot(dx, dz, dy) || 1e-3;
+  const reach = (l1 + l2) * .999; const dd = Math.min(d, reach); dx /= d; dy /= d; dz /= d;
+  const a = (l1 * l1 - l2 * l2 + dd * dd) / (2 * dd), hh = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+  let px = mx - sx, py = my - sy, pz = mz - sz; const dot = px * dx + py * dy + pz * dz; px -= dx * dot; py -= dy * dot; pz -= dz * dot;
+  let pl = Math.hypot(px, py, pz); if (pl < 1e-3) { px = 0; py = 1; pz = 0; pl = 1; }
+  o[0] = sx + dx * a + px / pl * hh; o[1] = sy + dy * a + py / pl * hh; o[2] = sz + dz * a + pz / pl * hh;
+}
+const _SH = [.1, .1, .12];
+function gSeg(buf, a, b, thick, c) {
+  const dx = _gj[b * 3] - _gj[a * 3], dy = _gj[b * 3 + 1] - _gj[a * 3 + 1], dz = _gj[b * 3 + 2] - _gj[a * 3 + 2], l = Math.hypot(dx, dy, dz) || 1e-3;
+  qYPR(_gl, Math.atan2(dx, dz), Math.asin(clamp(dy / l, -1, 1)), 0);
+  part(buf, F, (_gj[a * 3] + _gj[b * 3]) / 2, (_gj[a * 3 + 1] + _gj[b * 3 + 1]) / 2, (_gj[a * 3 + 2] + _gj[b * 3 + 2]) / 2, thick, thick, l + thick, M.SOLID, c[0], c[1], c[2], _gl, 0, SH.CAPZ);
+}
+const gBall = (buf, i, r, c) => part(buf, F, _gj[i * 3], _gj[i * 3 + 1], _gj[i * 3 + 2], r, r, r, M.SOLID, c[0], c[1], c[2], null, 0, SH.ELL);
+// u: 0 lying face down ... 1 standing. Draws a whole person, clothes included, so callers skip drawPerson.
+export function drawGetUp(buf, sh, L, x, y, z, yaw, u, dist) {
+  qYaw(_q, yaw); F.set(x, y, z, _q);
+  let i = 1; while (i < GU_T.length - 1 && u > GU_T[i]) i++;
+  const m = clamp((u - GU_T[i - 1]) / (GU_T[i] - GU_T[i - 1]), 0, 1), e = m * m * (3 - 2 * m), A = GU[i - 1], B = GU[i], h = L.h || 1;
+  for (let j = 0; j < 33; j++) _gj[j] = (A[j] + (B[j] - A[j]) * e) * h;
+  const s = L.shirt, p = L.pants, k = L.skin, r = L.hair, shoe = L.shoe || _SH, slv = !!L.slv;
+  const sx = .25 * h;
+  // shoulder and hip girdles are extra joints derived from chest and pelvis (indices 11..14 of a scratch tail)
+  const J = _gj, cx = J[3], cy = J[4], cz = J[5], px = J[0], py = J[1], pz = J[2];
+  { const dx = cx - px, dy = cy - py, dz = cz - pz, l = Math.hypot(dx, dy, dz) || 1e-3;                   // trunk: wider than deep, tilted with the spine
+    qYPR(_gl, Math.atan2(dx, dz), Math.asin(clamp(dy / l, -1, 1)), 0);
+    part(buf, F, (cx + px) / 2, (cy + py) / 2, (cz + pz) / 2, .4 * h, .23 * h, l + .1 * h, M.SOLID, s[0], s[1], s[2], _gl, 0, SH.CAPZ);
+    part(buf, F, px + dx * .08, py + dy * .08, pz + dz * .08, .36 * h, .24 * h, .22 * h, M.SOLID, p[0], p[1], p[2], _gl, 0, SH.ELL);        // hips in trousers
+    part(buf, F, cx - dx * .1, cy - dy * .1, cz - dz * .1, .42 * h, .24 * h, .26 * h, M.SOLID, s[0] * .98, s[1] * .98, s[2] * .98, _gl, 0, SH.ELL);   // chest
+  }
+  gSeg(buf, 1, 2, .13 * h, k);                                                                      // neck
+  part(buf, F, J[6], J[7], J[8], .23 * h, .27 * h, .24 * h, M.SOLID, k[0], k[1], k[2], null, 0, SH.ELL);   // head
+  if (L.hs !== 3) part(buf, F, J[6], J[7] + .045 * h, J[8] - .015, .25 * h, .21 * h, .26 * h, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);   // hair
+  const _m = _gm;
+  // two-bone limbs: the key poses give the hand/foot and a hint where the elbow/knee points; the middle joint is solved so bone lengths stay human
+  for (const [hand, elb, sd] of [[9, 12, 1], [15, 18, -1]]) {
+    const shx = cx + sd * sx, shy = cy - .03 * h, shz = cz;
+    twoBone(shx, shy, shz, J[hand * 3], J[hand * 3 + 1], J[hand * 3 + 2], J[elb * 3], J[elb * 3 + 1], J[elb * 3 + 2], .3 * h, .3 * h, _m);
+    qYPR(_gl, Math.atan2(_m[0] - shx, _m[2] - shz), Math.asin(clamp((_m[1] - shy) / (Math.hypot(_m[0] - shx, _m[1] - shy, _m[2] - shz) || 1e-3), -1, 1)), 0);
+    part(buf, F, (shx + _m[0]) / 2, (shy + _m[1]) / 2, (shz + _m[2]) / 2, .14 * h, .14 * h, Math.hypot(_m[0] - shx, _m[1] - shy, _m[2] - shz) + .14 * h, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, _gl, 0, SH.CAPZ);
+    part(buf, F, shx, shy, shz, .18 * h, .18 * h, .18 * h, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, null, 0, SH.ELL);
+    part(buf, F, _m[0], _m[1], _m[2], .13 * h, .13 * h, .13 * h, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, null, 0, SH.ELL);
+    const fc = slv ? s : k, dx = J[hand * 3] - _m[0], dy = J[hand * 3 + 1] - _m[1], dz = J[hand * 3 + 2] - _m[2], fl = Math.hypot(dx, dy, dz) || 1e-3;
+    qYPR(_gl, Math.atan2(dx, dz), Math.asin(clamp(dy / fl, -1, 1)), 0);
+    part(buf, F, (_m[0] + J[hand * 3]) / 2, (_m[1] + J[hand * 3 + 1]) / 2, (_m[2] + J[hand * 3 + 2]) / 2, .115 * h, .115 * h, fl + .115 * h, M.SOLID, fc[0], fc[1], fc[2], _gl, 0, SH.CAPZ);
+    gBall(buf, hand, .12 * h, k);
+  }
+  for (const [knee, foot, sd] of [[21, 24, 1], [27, 30, -1]]) {
+    const hx = px + sd * .1 * h, hy = py, hz = pz;
+    twoBone(hx, hy, hz, J[foot * 3], J[foot * 3 + 1], J[foot * 3 + 2], J[knee * 3], J[knee * 3 + 1], J[knee * 3 + 2], .45 * h, .47 * h, _m);
+    let dx = _m[0] - hx, dy = _m[1] - hy, dz = _m[2] - hz, l1 = Math.hypot(dx, dy, dz) || 1e-3;
+    qYPR(_gl, Math.atan2(dx, dz), Math.asin(clamp(dy / l1, -1, 1)), 0);
+    part(buf, F, (hx + _m[0]) / 2, (hy + _m[1]) / 2, (hz + _m[2]) / 2, .2 * h, .2 * h, l1 + .2 * h, M.SOLID, p[0], p[1], p[2], _gl, 0, SH.CAPZ);
+    part(buf, F, _m[0], _m[1], _m[2], .175 * h, .175 * h, .175 * h, M.SOLID, p[0], p[1], p[2], null, 0, SH.ELL);
+    dx = J[foot * 3] - _m[0]; dy = J[foot * 3 + 1] - _m[1]; dz = J[foot * 3 + 2] - _m[2]; l1 = Math.hypot(dx, dy, dz) || 1e-3;
+    qYPR(_gl, Math.atan2(dx, dz), Math.asin(clamp(dy / l1, -1, 1)), 0);
+    part(buf, F, (_m[0] + J[foot * 3]) / 2, (_m[1] + J[foot * 3 + 1]) / 2, (_m[2] + J[foot * 3 + 2]) / 2, .15 * h, .15 * h, l1 + .15 * h, M.SOLID, p[0], p[1], p[2], _gl, 0, SH.CAPZ);
+    part(buf, F, J[foot * 3], J[foot * 3 + 1] + .02, J[foot * 3 + 2] + .08, .16 * h, .11 * h, .32 * h, M.SOLID, shoe[0], shoe[1], shoe[2], null, 0, SH.ELL);   // shoe
+  }
+  if (sh) sh.add(x, y, z, yaw, .5 + (1 - u) * .4, .3, .5 + (1 - u) * .5);
+}
 export function drawLife(buf, sh, cx, cy, cz) {
   for (const v of civs) {
     if (!v.active) continue;
     const d = Math.hypot(v.x - cx, v.y - cy, v.z - cz);
     if (d > 260) continue;
-    const q = v.state === ST.RAG || v.state === ST.DOWN || v.state === ST.GETUP ? v.q : null;
+    if (v.state === ST.DOWN || v.state === ST.GETUP) { drawGetUp(buf, d < 60 ? sh : null, v, v.x, v.y, v.z, v.yaw, v.state === ST.DOWN ? 0 : Math.min(1, v.gu), d); continue; }
+    const q = v.state === ST.RAG ? v.q : null;
     drawPerson(buf, d < 60 ? sh : null, v.x, v.y, v.z, v.yaw, v.pose, v.ph, v, d, q);
     if (v.dog) drawDog(buf, sh, v.dog.x, v.y, v.dog.z, v.dog.yaw, v.dog.ph, v.dog.col, d);
   }

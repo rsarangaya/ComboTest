@@ -4,7 +4,7 @@ import { HALF, N, GRID, M } from './world.js';
 import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp, lerp, rr, wrapA, damp, initTrunks, pushTrunks, initGround, groundAt, water, cityAt, toast, terrainAt } from './common.js';
 import { damageOf, restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
-import { initLife, updateLife, drawLife, drawPerson, POSE, stride, ejectDriver, alarm, lifeStats, throwRider, civsNear } from './life.js';
+import { initLife, updateLife, drawLife, drawPerson, drawGetUp, POSE, stride, ejectDriver, alarm, lifeStats, throwRider, civsNear } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
 import { route, updateRoute, initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
 import { fight, busy, punch, kick, stepFight, startJack, stepJack, drawFighter } from './combat.js';
@@ -70,7 +70,7 @@ S.hurtPlayer = (dmg, fromX, fromZ) => {              // a punch lands on you
 P.downT = 0;
 S.floorPlayer = (fromX, fromZ) => {
   if (P.downT > 0 || P.hp <= 0 || S.vehicle || S.mode === 'swim' || !P.ground) return false;
-  P.downT = 2.6; fight.move = null; P.vx = P.vz = 0; P.pose = POSE.LIE;
+  P.downT = 3.2; fight.move = null; P.vx = P.vz = 0; P.pose = POSE.LIE;
   P.hp = Math.max(1, P.hp - 3); P.hurtT = 0; S.shake = Math.max(S.shake, .45); S.hurtFlash = 1;
   if (S.sound) S.sound.oof();
   return true;
@@ -568,10 +568,7 @@ function drawPlayer(buf, sh) {
   if (d < .5) return;
   const armed = S.mode === 'foot' && P.downT <= 0 && (GUNS[P.weapon] || P.weapon === 'bat' || P.weapon === 'launcher');
   P.look.hold = armed ? P.weapon : null; P.look.aim = P.aim;                    // drawPerson poses the arms around the weapon and builds it in the hand
-  if (P.downT > 0) {                                                            // down; in the last 0.9 s you push up, squat and stand
-    const u = clamp(P.downT / .9, 0, 1), pitch = P.downT > .9 ? -1.5 : -1.5 * u * u;
-    qYPR(_q, P.yaw, pitch, 0); drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.downT > .55 ? POSE.LIE : POSE.COWER, P.ph, P.look, d, _q);
-  }
+  if (P.downT > 0) drawGetUp(buf, sh, P.look, P.x, P.y, P.z, P.yaw, P.downT < 1.8 ? 1 - P.downT / 1.8 : 0, d);       // down, then the keyed get-up over the last 1.8 s
   else if (!drawFighter(buf, sh, P, P.look)) drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
   if (P.chute) {
     qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);

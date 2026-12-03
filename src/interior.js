@@ -227,7 +227,7 @@ const _o = [0, 0];
 // a blow lands on someone inside: most cower, some fight back, a kick or the last hit puts them down for a few seconds
 export function hurtPerson(p, dmg, dx, dz, down) {
   if (p.act === 'down') return;
-  if (p.hp === undefined) { p.hp = rrs(30, 46); p.brave = Math.random() < .35; }
+  if (p.hp === undefined) { p.hp = rrs(30, 46); p.brave = true; }
   if (p.act0 === undefined) p.act0 = p.act;
   p.hp -= dmg;
   if (p.hp <= 0 || down) { p.act = 'down'; p.dt = rrs(2.5, 4); p.pose = POSE.LIE; p.q = qYPR([0, 0, 0, 1], p.yaw, -1.5, 0); p.hp = Math.max(p.hp, 14); return; }
