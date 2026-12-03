@@ -12,7 +12,7 @@ export const INST = 16;            // floats per box instance
 
 // Material numbers shared with the shaders (gfx.js)
 export const M = { SOLID: 0, FACADE: 1, EMIT: 2, CITY: 3, ROAD: 4, GLASS: 5, LEAF: 6, TILE: 7, RUNWAY: 8, WOOD: 9,
-  METAL: 10, FOUNTAIN: 11, SCREEN: 12, RIBBED: 13, GRASS: 14, CARPET: 15, VOXEL: 16 };
+  METAL: 10, FOUNTAIN: 11, SCREEN: 12, RIBBED: 13, GRASS: 14, CARPET: 15, VOXEL: 16, SMOKE: 17 };
 // Facade styles (instance extra)
 export const STYLE = { OFFICE: 0, HOME: 1, PLAIN: 2, STRIPE: 3 };
 

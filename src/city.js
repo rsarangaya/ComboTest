@@ -251,7 +251,7 @@ export function splash(x, z, n, power) {
   for (let i = 0; i < n; i++) { const a = rr(0, 6.283), s = rr(.2, 1) * power; particle(3, x, .3, z, rr(.2, .55), .85, .93, .97, Math.cos(a) * s, rr(.6, 1.4) * power * 1.6, Math.sin(a) * s, rr(.6, 1.4)); }
 }
 // smoke is drawn as solid blobs (no translucency in the renderer), so "less opaque" means 80% fewer puffs, half the size
-export function smoke(x, y, z, size, dark = .3) { if (Math.random() > .2) return; size *= .5; particle(2, x, y, z, size, dark, dark, dark * 1.02, rr(-1, 1), rr(2, 4), rr(-1, 1), rr(1.5, 3)); }
+export function smoke(x, y, z, size, dark = .3) { if (Math.random() > .35) return; size *= .6; particle(2, x, y, z, size, dark, dark, dark * 1.02, rr(-1, 1), rr(2, 4), rr(-1, 1), rr(1.5, 3)); }
 export function fire(x, y, z, size) { particle(1, x, y, z, size, 1, rr(.35, .7), .1, rr(-1.5, 1.5), rr(2, 6), rr(-1.5, 1.5), rr(.3, .8)); }
 
 const _pq = [0, 0, 0, 1];
@@ -285,8 +285,8 @@ export function stepParticles(dt, out) {
     let s = P.s[i];
     if (k === 0) s *= clamp(P.life[i] * 1.5, 0, 1); else if (k === 1) s *= f; else if (k === 2) s *= Math.min(1, f * 2.5); else s *= clamp(f * 3, 0, 1);
     qAxis(_pq, .6, .53, .6, P.a[i]);
-    out.box(P.x[i], P.y[i], P.z[i], k === 1 ? M.EMIT : M.SOLID, s, s, s, _pq,
-      k === 1 ? P.r[i] * (1 + f) : P.r[i], k === 1 ? P.g[i] * f + .1 : P.g[i], P.b[i], k === 0 ? .06 : 0, k === 0 ? 0 : SH.ELL);
+    out.box(P.x[i], P.y[i], P.z[i], k === 1 ? M.EMIT : k === 2 ? M.SMOKE : M.SOLID, s, s, s, _pq,
+      k === 1 ? P.r[i] * (1 + f) : P.r[i], k === 1 ? P.g[i] * f + .1 : P.g[i], P.b[i], k === 0 ? .06 : k === 2 ? .85 * Math.min(1, f * 2) : 0, k === 0 ? 0 : SH.ELL);
   }
   if (!any) live = 0;
 }

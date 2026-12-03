@@ -7,3 +7,6 @@ ready 40232
 goto 85508
 ready 86156
 {"perf":{"fps":3.7502343896493517,"frameMs":136.70698598885537,"cpuMs":6.216070298979642,"calls":9,"tris":228077,"boxes":3409,"round":8482,"backend":"WebGPU","w":800,"h":500,"loadMs":239.5,"civs":220,"cars":6},"load":{"total":239.5,"gfx":194.89999999999418,"world":198.3000000000029,"genMs":176},"err":"","mode":"foot"}
+goto 58410
+ready 59110
+{"perf":{"fps":17.83976646123904,"frameMs":79.6464764052298,"cpuMs":11.513637804177337,"calls":9,"tris":227861,"boxes":3452,"round":8403,"backend":"WebGPU","w":800,"h":500,"loadMs":293,"civs":220,"cars":16},"load":{"total":293,"gfx":214.90000000002328,"world":244.80000000004657,"genMs":213.5},"err":"","mode":"foot"}

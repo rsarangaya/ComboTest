@@ -236,7 +236,7 @@ fn windows(cell: vec2f, fw: vec2f, x0: f32, x1: f32, y0: f32, y1: f32) -> f32 {
 const W_ROUND = W_COMMON + /* wgsl */`
 struct VOut { @builtin(position) pos: vec4f, @location(0) lp: vec3f, @location(1) @interpolate(flat) le: vec3f, @location(2) @interpolate(flat) size: vec3f,
   @location(3) @interpolate(flat) ctr: vec3f, @location(4) @interpolate(flat) q: vec4f, @location(5) @interpolate(flat) color: vec3f,
-  @location(6) @interpolate(flat) mat: u32, @location(7) @interpolate(flat) shape: u32 };
+  @location(6) @interpolate(flat) mat: u32, @location(7) @interpolate(flat) shape: u32, @location(8) @interpolate(flat) extra: f32 };
 @vertex fn vs(@builtin(vertex_index) vi: u32, @location(0) a: vec4f, @location(1) b: vec4f, @location(2) q: vec4f, @location(3) c: vec4f) -> VOut {
   let le = qrot(vec4f(-q.xyz, q.w), u.eye.xyz - a.xyz);
   var quad = array<vec2f, 6>(vec2f(-1, -1), vec2f(1, -1), vec2f(1, 1), vec2f(-1, -1), vec2f(1, 1), vec2f(-1, 1));
@@ -247,7 +247,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) lp: vec3f, @location(1
   let lp = (n + ea * k.x + eb * k.y) * 0.5 * b.xyz;
   var o: VOut;
   o.pos = u.vp * vec4f(a.xyz + qrot(q, lp), 1.0);
-  o.lp = lp; o.le = le; o.size = b.xyz; o.ctr = a.xyz; o.q = q; o.color = c.rgb; o.mat = u32(a.w); o.shape = u32(c.w + 0.5);
+  o.lp = lp; o.le = le; o.size = b.xyz; o.ctr = a.xyz; o.q = q; o.color = c.rgb; o.mat = u32(a.w); o.shape = u32(c.w + 0.5); o.extra = b.w;
   return o;
 }
 // capsule / cylinder along y, centred, radius r, half-length hh of the straight part → (t, normal)
@@ -297,6 +297,11 @@ struct FOut { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 };
     default: {}
   }
   if (res.x < -0.02) { discard; }
+  if (i.mat == 17u) {                                 // smoke and dust: see-through by screen-door dither, thickest where you look through the middle of the puff
+    let facing = abs(dot(normalize(res.yzw), rd));
+    let thr = fract(52.9829189 * fract(dot(i.pos.xy, vec2f(0.06711056, 0.00583715))));
+    if (thr > i.extra * facing) { discard; }
+  }
   let p = ro + rd * res.x;
   let w = i.ctr + qrot(i.q, p);
   let n = normalize(qrot(i.q, res.yzw));
@@ -589,7 +594,7 @@ void main() {
 
 const G_ROUND_VS = G_COMMON + `
 layout(location=0) in vec4 a; layout(location=1) in vec4 b; layout(location=2) in vec4 q; layout(location=3) in vec4 c;
-out vec3 vlp; flat out vec3 vle; flat out vec3 vsize; flat out vec3 vctr; flat out vec4 vq; flat out vec3 vcolor; flat out uint vmat; flat out uint vshape;
+out vec3 vlp; flat out vec3 vle; flat out vec3 vsize; flat out vec3 vctr; flat out vec4 vq; flat out vec3 vcolor; flat out uint vmat; flat out uint vshape; flat out float vextra;
 const vec2 QUAD[6] = vec2[6](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
 void main() {
   vec3 le = qrot(vec4(-q.xyz, q.w), eye.xyz - a.xyz);
@@ -600,10 +605,10 @@ void main() {
   vec2 k = QUAD[vi % 6];
   vec3 lp = (n + ea * k.x + eb * k.y) * 0.5 * b.xyz;
   gl_Position = vp * vec4(a.xyz + qrot(q, lp), 1.0);
-  vlp = lp; vle = le; vsize = b.xyz; vctr = a.xyz; vq = q; vcolor = c.rgb; vmat = uint(a.w); vshape = uint(c.w + 0.5);
+  vlp = lp; vle = le; vsize = b.xyz; vctr = a.xyz; vq = q; vcolor = c.rgb; vmat = uint(a.w); vshape = uint(c.w + 0.5); vextra = b.w;
 }`;
 const G_ROUND_FS = G_COMMON + `
-in vec3 vlp; flat in vec3 vle; flat in vec3 vsize; flat in vec3 vctr; flat in vec4 vq; flat in vec3 vcolor; flat in uint vmat; flat in uint vshape;
+in vec3 vlp; flat in vec3 vle; flat in vec3 vsize; flat in vec3 vctr; flat in vec4 vq; flat in vec3 vcolor; flat in uint vmat; flat in uint vshape; flat in float vextra;
 out vec4 outColor;
 vec4 capY(vec3 ro, vec3 rd, float r, float hh) {
   vec3 ba = vec3(0.0, 2.0 * hh, 0.0); vec3 oa = ro + vec3(0.0, hh, 0.0);
@@ -644,6 +649,11 @@ void main() {
   else if (vshape == 6u) { vec4 k = cylY(ro.xzy, rd.xzy, min(hs.x, hs.y), hs.z); res = vec4(k.x, k.yzw.xzy); }
   else if (vshape == 7u) { vec4 k = cylY(ro.yxz, rd.yxz, min(hs.y, hs.z), hs.x); res = vec4(k.x, k.yzw.yxz); }
   if (res.x < -0.02) discard;
+  if (vmat == 17u) {
+    float facing = abs(dot(normalize(res.yzw), rd));
+    float thr = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (thr > vextra * facing) discard;
+  }
   vec3 p = ro + rd * res.x;
   vec3 w = vctr + qrot(vq, p);
   vec3 n = normalize(qrot(vq, res.yzw));
