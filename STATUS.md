@@ -16,6 +16,9 @@ Last updated 2026-12-02. What works, what play-testing found, and what is known 
 | **Quests** | An 8-step story (Port Calder café, highway north, airport interview, first flight, Mesa Ridge, lighthouse, condemned tower). Side jobs come from **!** givers: courier, taxi, demolition and timed run, some with choices. There's money, reputation per city, a journal (J), a compass, light beacons and a GPS route on the minimap. |
 | **Menus and saves** | A title screen over a fly-by, a pause menu, and three save slots (position, story, money, standing, weapons, clock, weather, destroyed buildings). Options cover quality, mouse sensitivity and key rebinding. |
 
+## Story
+Main quest now has 9 steps: Coffee with Nora, Borrow a Car, Highway North, The Interview, First Flight, **Landing Practice** (land and stop on the runway, using the gauge's landing guide, $200), Across the Water, The Keeper, Condemned. Saves carry a quest version (`q.v`) so older saves slide forward one step past First Flight. Test: `tools/story.cjs` starts at The Keeper (step 7).
+
 ## Police
 Wanted stars top right. Tests: `tools/police.cjs` (response, arrest, escape, station interior), `tools/police_chase.cjs` (getaway at 150 km/h, cops follow at about 85 km/h), `tools/police_stop.cjs` (arrest while sitting in a car). All three pass; no page errors.
 

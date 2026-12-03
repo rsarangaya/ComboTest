@@ -754,13 +754,13 @@ function snapshot() {
   S.buildings.forEach((b, i) => { if (b.vox) dmg.push([i, packVox(b.vox)]); });
   const m = questLine();
   return { v: 1, when: Date.now(), t: S.t, seed: env.seed, dayOff: env.dayOff, p: [x, y, z, yaw],
-    q: { main: Q.main, money: Q.money, rep: Q.rep.slice(), done: Q.done }, arms: { ...S.arms }, dmg,
+    q: { main: Q.main, money: Q.money, rep: Q.rep.slice(), done: Q.done, v: 2 }, arms: { ...S.arms }, dmg,
     meta: { place: placeName(), story: m.title, money: Q.money, play: S.t } };
 }
 function applySave(s) {
   S.t = s.t; env.seed = s.seed; env.dayOff = s.dayOff;
   [P.x, P.y, P.z, P.yaw] = s.p; P.vx = P.vy = P.vz = 0; cam.yaw = P.yaw;
-  Object.assign(S.arms, s.arms || {}); Q.main = s.q.main; Q.money = s.q.money; Q.rep = s.q.rep.slice(); Q.done = s.q.done; Q.job = null;
+  Object.assign(S.arms, s.arms || {}); Q.main = s.q.v >= 2 || s.q.main < 5 ? s.q.main : s.q.main + 1; Q.money = s.q.money; Q.rep = s.q.rep.slice(); Q.done = s.q.done; Q.job = null;
   for (const [i, b64] of s.dmg) { const b = S.buildings[i]; if (b) restoreVox(b, unpackVox(b64, b.nx * b.ny * b.nz)); }
   S.mode = groundAt(P.x, P.z, P.y + 1) < water(P.x, P.z) - 1.3 ? 'swim' : 'foot';
 }
