@@ -4,6 +4,7 @@
 import { M } from './world.js';
 import { S, SH, Frame, part, qYaw, qYPR, clamp, rr, damp, wrapA, toast } from './common.js';
 import { civsNear, hurtCiv, alarm, pullDriver } from './life.js';
+import { addBody } from './body.js';
 import { room, hurtPerson } from './interior.js';
 
 // ── poses (data from maneuvertest) ──
@@ -121,11 +122,23 @@ function seg(buf, a, b, thick, c, shape = SH.CAPZ) {
   part(buf, F, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, thick, thick, l + thick, M.SOLID, c[0], c[1], c[2], _lq, 0, shape);
 }
 const ball = (buf, p, r, c) => part(buf, F, p[0], p[1], p[2], r, r, r, M.SOLID, c[0], c[1], c[2], null, 0, SH.ELL);
+const _RJ = new Float32Array(42);
 function rig(buf, L, turn, lean, dip, legs, arms, batFist = null) {
   const s = L.shirt, p = L.pants, k = L.skin, h = L.hair;
-  for (const [hip, knee, foot] of legs) { seg(buf, hip, knee, .19, p); seg(buf, knee, foot, .17, p); part(buf, F, foot[0], foot[1] + .02, foot[2] + .08, .18, .12, .32, M.SOLID, .12, .12, .14, null, .04); part(buf, F, foot[0], foot[1] - .03, foot[2] + .09, .185, .035, .33, M.SOLID, .08, .08, .09); }
+  // the smooth body from the same joints
+  const ct0 = Math.cos(turn), st0 = Math.sin(turn), J = _RJ;
+  J[0] = 0; J[1] = .92 - dip * .55; J[2] = -lean * .1; J[3] = 0; J[4] = 1.52 - dip * .5; J[5] = -lean * .22;
+  for (const [o, side] of [[6, 1], [15, -1]]) {
+    const a = arms.find(q => q[0] === side), sx = side * .215 * ct0, sz = -side * .215 * st0;
+    J[o] = sx; J[o + 1] = 1.49 - dip * .5; J[o + 2] = sz + J[5] * .5;
+    if (a) { J[o + 3] = a[1][0]; J[o + 4] = a[1][1]; J[o + 5] = a[1][2]; J[o + 6] = a[2][0]; J[o + 7] = a[2][1]; J[o + 8] = a[2][2]; }
+    else { J[o + 3] = sx; J[o + 4] = 1.2; J[o + 5] = sz; J[o + 6] = sx; J[o + 7] = .9; J[o + 8] = sz; }
+  }
+  for (const [o, i] of [[24, 0], [33, 1]]) { const lg = legs[i]; J[o] = lg[0][0] * .75; J[o + 1] = lg[0][1]; J[o + 2] = lg[0][2]; J[o + 3] = lg[1][0]; J[o + 4] = lg[1][1]; J[o + 5] = lg[1][2]; J[o + 6] = lg[2][0]; J[o + 7] = lg[2][1]; J[o + 8] = lg[2][2]; }
+  const sk = addBody(J, F, L, 1);
+  if (!sk) for (const [hip, knee, foot] of legs) { seg(buf, hip, knee, .19, p); seg(buf, knee, foot, .17, p); part(buf, F, foot[0], foot[1] + .02, foot[2] + .08, .18, .12, .32, M.SOLID, .12, .12, .14, null, .04); part(buf, F, foot[0], foot[1] - .03, foot[2] + .09, .185, .035, .33, M.SOLID, .08, .08, .09); }
   qYPR(_lq, turn * .8, -lean * .6, 0);
-  part(buf, F, 0, 1.18 - dip * .5, -lean * .12, .44, .64, .26, M.SOLID, s[0], s[1], s[2], _lq, .1);
+  if (!sk) part(buf, F, 0, 1.18 - dip * .5, -lean * .12, .44, .64, .26, M.SOLID, s[0], s[1], s[2], _lq, .1);
   part(buf, F, 0, 1.69 - dip * .5, -lean * .22, .22, .27, .24, M.SOLID, k[0], k[1], k[2], _lq, 0, SH.ELL);
   part(buf, F, 0, 1.76 - dip * .5, -lean * .22 - .025, .245, .2, .26, M.SOLID, h[0], h[1], h[2], _lq, 0, SH.ELL);
   const hy = 1.69 - dip * .5, hz = -lean * .22;                       // a face, so the head is not a blank egg
@@ -135,9 +148,10 @@ function rig(buf, L, turn, lean, dip, legs, arms, batFist = null) {
     part(buf, F, sx * 2.1, hy, hz, .03, .07, .05, M.SOLID, k[0] * .94, k[1] * .94, k[2] * .94, _lq, 0, SH.ELL);
   }
   part(buf, F, 0, hy - .025, hz + .125, .04, .06, .05, M.SOLID, k[0] * .9, k[1] * .86, k[2] * .84, _lq, 0, SH.ELL);
-  part(buf, F, 0, 1.02 - dip * .5, -lean * .12, .385, .05, .235, M.SOLID, .1, .08, .07, _lq, .02);       // belt
+  if (!sk) part(buf, F, 0, 1.02 - dip * .5, -lean * .12, .385, .05, .235, M.SOLID, .1, .08, .07, _lq, .02);       // belt
   const by = dip * .5, bz = -lean * .12, tp = L.top;                      // the same clothes and extras drawPerson gives people
-  if (tp === 1) part(buf, F, 0, 1.5 - by, bz + .03, .22, .05, .2, M.SOLID, Math.min(1, s[0] * 1.15), Math.min(1, s[1] * 1.15), Math.min(1, s[2] * 1.15), _lq);
+  if (sk) {}
+  else if (tp === 1) part(buf, F, 0, 1.5 - by, bz + .03, .22, .05, .2, M.SOLID, Math.min(1, s[0] * 1.15), Math.min(1, s[1] * 1.15), Math.min(1, s[2] * 1.15), _lq);
   else if (tp === 2) part(buf, F, 0, 1.26 - by, bz + .133, .025, .5, .012, M.METAL, .75, .75, .78, _lq);
   else if (tp === 3) { part(buf, F, 0, 1.52 - by, bz - .13, .34, .22, .16, M.SOLID, s[0] * .9, s[1] * .9, s[2] * .9, _lq, 0, SH.ELL); part(buf, F, 0, 1.02 - by, bz + .13, .3, .1, .02, M.SOLID, s[0] * .72, s[1] * .72, s[2] * .72, _lq); }
   else if (tp === 4) for (let i = 0; i < 3; i++) part(buf, F, 0, 1.2 + i * .12 - by, bz + .135, .445, .045, .014, M.SOLID, .93, .93, .9, _lq);
@@ -146,7 +160,7 @@ function rig(buf, L, turn, lean, dip, legs, arms, batFist = null) {
   if (L.specs) for (const sx of [-.056, .056]) part(buf, F, sx, hy + .01, hz + .128, .075, .06, .012, M.SOLID, .1, .1, .12, _lq);
   const ct = Math.cos(turn), st = Math.sin(turn);
   if (batFist) seg(buf, [batFist[0], batFist[1] - .1, batFist[2] - .12], [batFist[0], batFist[1] + .48, batFist[2] + .5], .07, [.62, .44, .25]);      // the bat is gripped in that fist
-  for (const [side, e, f] of arms) { const sh = [side * .27 * ct, 1.42 - dip * .5, -side * .27 * st]; seg(buf, sh, e, .13, s); seg(buf, e, f, .12, k); ball(buf, f, .13, k); part(buf, F, f[0], f[1] - .02, f[2] + .05, .12, .08, .07, M.SOLID, k[0] * .94, k[1] * .92, k[2] * .92, null, 0, SH.ELL); }
+  if (!sk) for (const [side, e, f] of arms) { const sh = [side * .27 * ct, 1.42 - dip * .5, -side * .27 * st]; seg(buf, sh, e, .13, s); seg(buf, e, f, .12, k); ball(buf, f, .13, k); part(buf, F, f[0], f[1] - .02, f[2] + .05, .12, .08, .07, M.SOLID, k[0] * .94, k[1] * .92, k[2] * .92, null, 0, SH.ELL); }
 }
 const ride = (side, q, ct, st, own) => own ? q : [q[0] * ct + q[2] * st, q[1], q[2] * ct - q[0] * st];
 export function drawFighter(buf, sh, P, L) {

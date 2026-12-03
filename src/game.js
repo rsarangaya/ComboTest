@@ -4,6 +4,7 @@ import { HALF, N, GRID, M } from './world.js';
 import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp, lerp, rr, wrapA, damp, initTrunks, pushTrunks, initGround, groundAt, water, cityAt, toast, terrainAt } from './common.js';
 import { damageOf, restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
+import { initBody, bodyReset, bodyData, bodyPeople, bodyIndex, bodyIndexCount, bodyVertexCapacity, MESH } from './body.js';
 import { initLife, updateLife, drawLife, drawPerson, drawGetUp, POSE, stride, ejectDriver, alarm, lifeStats, throwRider, civsNear } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
 import { route, updateRoute, initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
@@ -51,6 +52,8 @@ initCity(w.buildings);
 const intactBuf = gfx.instances(intactInst.cap), voxBuf = gfx.instances(voxInst.cap);
 const dyn = new Inst(24000, 26000), dynBuf = gfx.instances(dyn.cap), dynRoundBuf = gfx.instances(dyn.r.cap);
 const shadows = new Shadows(2500), shadowBuf = gfx.instances(shadows.cap, 8);
+initBody(.055);                                                  // the smooth human mesh every nearby person is skinned onto
+const skinBuf = gfx.mesh(bodyVertexCapacity(), bodyIndex());
 const roomBuf = gfx.instances(room.inst.cap), roomRoundBuf = gfx.instances(room.inst.r.cap);
 initLife(w);
 initPolice();
@@ -881,7 +884,7 @@ function frame(now) {
 
   // ── world ──
   let civN = 0;
-  dyn.reset(); shadows.n = 0;
+  dyn.reset(); shadows.n = 0; bodyReset();
   if (S.mode !== 'inside') {
     civN = updateLife(dt);
     for (const o of S.vehicles) {            // things nobody is driving still float, roll and burn
@@ -916,12 +919,13 @@ function frame(now) {
     drawPlayer(dyn, shadows);
   }
   dynBuf.write(dyn.d, dyn.n); dynRoundBuf.write(dyn.r.d, dyn.r.n);
+  skinBuf.write(bodyData(), bodyPeople() * MESH.n, bodyIndexCount());
   shadowBuf.write(shadows.d, shadows.n);
   resize(false);
   fillUniforms(canvas.width / canvas.height, !outdoor);
   const boxes = outdoor ? [staticBuf, intactBuf, voxBuf, dynBuf] : [roomBuf, dynBuf];
   const rounds = outdoor ? [staticRoundBuf, dynRoundBuf] : [roomRoundBuf, dynRoundBuf];
-  lastStats = gfx.render({ u: U, outdoor, boxes, rounds, shadows: shadowBuf, clear: outdoor ? env.fogCol : INDOOR });
+  lastStats = gfx.render({ u: U, outdoor, boxes, rounds, skin: skinBuf, shadows: shadowBuf, clear: outdoor ? env.fogCol : INDOOR });
   drawRain(dt, !outdoor || (S.mode === 'car' && cam.cockpit), -Math.sin(cam.yaw) * .2);
   if (S.rainGain) S.rainGain.gain.value = outdoor ? env.rain * .16 : env.rain * .04;
   pressed.clear(); mouseClicked = false; rightClicked = false;

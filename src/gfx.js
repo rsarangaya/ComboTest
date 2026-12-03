@@ -344,6 +344,18 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) w: vec3f, @location(1)
   return vec4f(shade(c, n, w, vec3f(0), 0.0), 1.0);
 }`;
 
+const W_SKIN = W_COMMON + /* wgsl */`
+struct VOut { @builtin(position) pos: vec4f, @location(0) w: vec3f, @location(1) n: vec3f, @location(2) c: vec3f };
+@vertex fn vs(@location(0) p: vec3f, @location(1) n: vec3f, @location(2) c: vec3f) -> VOut {
+  var o: VOut; o.w = p; o.n = n; o.c = c; o.pos = u.vp * vec4f(p, 1.0); return o;
+}
+@fragment fn fs(i: VOut) -> @location(0) vec4f {
+  let n = normalize(i.n);
+  let v = normalize(u.eye.xyz - i.w);
+  let rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * 0.06;
+  return vec4f(shade(i.c + vec3f(rim), n, i.w, vec3f(0), 0.1), 1.0);
+}`;
+
 const W_WATER = W_COMMON + /* wgsl */`
 struct VOut { @builtin(position) pos: vec4f, @location(0) w: vec3f, @location(1) base: vec2f, @location(2) depth: f32 };
 fn seabed(p: vec2f) -> f32 { return textureSampleLevel(bathyTex, samp, (p + ${f(BHALF)}) / ${f(BHALF * 2)}, 0.0).r * 40.0; }
@@ -701,6 +713,16 @@ void main() {
   outColor = vec4(shade(c, n, w, vec3(0), 0.0), 1.0);
 }`;
 
+const G_SKIN_VS = G_COMMON + `
+layout(location=0) in vec3 p; layout(location=1) in vec3 nrm; layout(location=2) in vec3 col; out vec3 vw; out vec3 vn; out vec3 vc;
+void main() { vw = p; vn = nrm; vc = col; gl_Position = vp * vec4(p, 1.0); }`;
+const G_SKIN_FS = G_COMMON + `
+in vec3 vw; in vec3 vn; in vec3 vc; out vec4 outColor;
+void main() {
+  vec3 n = normalize(vn); vec3 v = normalize(eye.xyz - vw);
+  float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0) * 0.06;
+  outColor = vec4(shade(vc + vec3(rim), n, vw, vec3(0.0), 0.1), 1.0);
+}`;
 const G_WATER_VS = G_COMMON + `
 layout(location=0) in vec3 g; out vec3 vw; out vec2 vbase; out float vdepth;
 float seabed(vec2 p) { return textureLod(bathyTex, (p + ${f(BHALF)}) / ${f(BHALF * 2)}, 0.0).r * 40.0; }
@@ -816,13 +838,14 @@ async function initWebGPU(canvas) {
     });
   };
   const alpha = { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } };
-  const [boxP, terrainP, waterP, skyP, shadowP, roundP] = await Promise.all([
+  const [boxP, terrainP, waterP, skyP, shadowP, roundP, skinP] = await Promise.all([
     make(W_BOX, [v4(4, 64)]),
     make(W_TERRAIN, [{ arrayStride: 24, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }] }]),
     make(W_WATER, [{ arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }] }], { cull: 'none' }),
     make(W_SKY, [], { depthWrite: false, compare: 'greater-equal', cull: 'none' }),
     make(W_SHADOW, [v4(2, 32)], { depthWrite: false, blend: alpha, cull: 'none' }),
     make(W_ROUND, [v4(4, 64)]),
+    make(W_SKIN, [{ arrayStride: 36, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 2, offset: 24, format: 'float32x3' }] }], { cull: 'none' }),
   ]);
   const vbuf = (data, usage) => { const b = device.createBuffer({ size: Math.max(16, data.byteLength + 3 & ~3), usage: usage | GPUBufferUsage.COPY_DST }); device.queue.writeBuffer(b, 0, data); return b; };
   const grid = polarGrid();
@@ -838,6 +861,11 @@ async function initWebGPU(canvas) {
     instances(cap, floats = 16) {
       const b = device.createBuffer({ size: cap * floats * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
       return { b, cap, floats, count: 0, write(data, count, from = 0) { count = Math.min(count, cap); if (count - from > 0) device.queue.writeBuffer(b, from * floats * 4, data, from * floats, (count - from) * floats); this.count = count; } };
+    },
+    // a skinned mesh pool: vcap vertices of position, normal, colour, and a fixed index buffer
+    mesh(vcap, indices) {
+      const b = device.createBuffer({ size: vcap * 36, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }), ib = vbuf(indices, GPUBufferUsage.INDEX);
+      return { b, ib, count: 0, write(data, nVerts, nIdx) { if (nVerts > 0) device.queue.writeBuffer(b, 0, data, 0, nVerts * 9); this.count = nIdx; } };
     },
     resize(w, h) {
       color?.destroy(); depth?.destroy();
@@ -858,6 +886,7 @@ async function initWebGPU(canvas) {
       pass.setPipeline(boxP);
       for (const s of fr.boxes) if (s.count) { pass.setVertexBuffer(0, s.b); pass.draw(18, s.count); calls++; tris += s.count * 6; }
       if (fr.rounds) { pass.setPipeline(roundP); for (const s of fr.rounds) if (s.count) { pass.setVertexBuffer(0, s.b); pass.draw(18, s.count); calls++; tris += s.count * 6; } }
+      if (fr.skin && fr.skin.count) { pass.setPipeline(skinP); pass.setVertexBuffer(0, fr.skin.b); pass.setIndexBuffer(fr.skin.ib, 'uint32'); pass.drawIndexed(fr.skin.count); calls++; tris += fr.skin.count / 3; }
       if (fr.outdoor && terrain) { pass.setPipeline(terrainP); pass.setVertexBuffer(0, terrain.v); pass.setIndexBuffer(terrain.i, 'uint32'); pass.drawIndexed(terrain.n); calls++; tris += terrain.n / 3; }
       if (fr.shadows && fr.shadows.count) { pass.setPipeline(shadowP); pass.setVertexBuffer(0, fr.shadows.b); pass.draw(6, fr.shadows.count); calls++; tris += fr.shadows.count * 2; }
       if (fr.outdoor) {
@@ -889,7 +918,7 @@ function initWebGL2(canvas) {
     return p;
   };
   const boxP = compile(G_BOX_VS, G_BOX_FS), terrainP = compile(G_TERRAIN_VS, G_TERRAIN_FS), waterP = compile(G_WATER_VS, G_WATER_FS);
-  const skyP = compile(G_SKY_VS, G_SKY_FS), shadowP = compile(G_SHADOW_VS, G_SHADOW_FS), roundP = compile(G_ROUND_VS, G_ROUND_FS);
+  const skyP = compile(G_SKY_VS, G_SKY_FS), shadowP = compile(G_SHADOW_VS, G_SHADOW_FS), roundP = compile(G_ROUND_VS, G_ROUND_FS), skinP = compile(G_SKIN_VS, G_SKIN_FS);
   const ubo = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, ubo); gl.bufferData(gl.UNIFORM_BUFFER, UBO_FLOATS * 4, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, ubo);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -922,6 +951,13 @@ function initWebGL2(canvas) {
       gl.bindVertexArray(null);
       return { vao, cap, floats, count: 0, write(data, count, from = 0) { count = Math.min(count, cap); if (count - from > 0) { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferSubData(gl.ARRAY_BUFFER, from * floats * 4, data, from * floats, (count - from) * floats); } this.count = count; } };
     },
+    mesh(vcap, indices) {
+      const vao = gl.createVertexArray(), b = gl.createBuffer(), ib = gl.createBuffer();
+      gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, vcap * 36, gl.DYNAMIC_DRAW);
+      for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 36, i * 12); }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW); gl.bindVertexArray(null);
+      return { vao, b, count: 0, write(data, nVerts, nIdx) { if (nVerts > 0) { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, nVerts * 9); } this.count = nIdx; } };
+    },
     resize(w, h) { gl.viewport(0, 0, w, h); },
     render(fr) {
       gl.bindBuffer(gl.UNIFORM_BUFFER, ubo); gl.bufferSubData(gl.UNIFORM_BUFFER, 0, fr.u);
@@ -933,6 +969,7 @@ function initWebGL2(canvas) {
       gl.useProgram(boxP);
       for (const s of fr.boxes) if (s.count) { gl.bindVertexArray(s.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, s.count); calls++; tris += s.count * 6; }
       if (fr.rounds) { gl.useProgram(roundP); for (const s of fr.rounds) if (s.count) { gl.bindVertexArray(s.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, s.count); calls++; tris += s.count * 6; } }
+      if (fr.skin && fr.skin.count) { gl.disable(gl.CULL_FACE); gl.useProgram(skinP); gl.bindVertexArray(fr.skin.vao); gl.drawElements(gl.TRIANGLES, fr.skin.count, gl.UNSIGNED_INT, 0); gl.enable(gl.CULL_FACE); calls++; tris += fr.skin.count / 3; }
       if (fr.outdoor && terrain) { gl.useProgram(terrainP); gl.bindVertexArray(terrain.vao); gl.drawElements(gl.TRIANGLES, terrain.n, gl.UNSIGNED_INT, 0); calls++; tris += terrain.n / 3; }
       if (fr.shadows && fr.shadows.count) {
         gl.useProgram(shadowP); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);

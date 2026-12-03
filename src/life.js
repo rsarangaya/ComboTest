@@ -5,6 +5,7 @@ import { S, SH, Frame, part, limb, qYaw, qYPR, qAxis, qMul, qRot, clamp, rr, pic
 import { hooks, hitPoint, splash, raycast } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
 import { env } from './env.js';
+import { addBody } from './body.js';
 
 const F = new Frame(), H = new Frame(), _q3 = [0, 0, 0, 1], _q4 = [0, 0, 0, 1], _hp = [0, 0, 0], _ts = [0, 0, 0], _dk = [0, 0, 0];
 const _q = [0, 0, 0, 1], _q2 = [0, 0, 0, 1];
@@ -50,7 +51,7 @@ function leg(buf, x, h, a, bend, p, sh) {
   limb(buf, F, x, ky, kz, b, 0, -.46 * h, .2, .14, .075, .12, M.SOLID, Math.min(1, sh[0] * 1.2 + .05), Math.min(1, sh[1] * 1.2 + .05), Math.min(1, sh[2] * 1.2 + .05), SH.ELL);   // toe cap
 }
 const bendOf = pose => pose === POSE.RUN || pose === POSE.FLEE ? 1.6 : pose === POSE.PHONE ? 1.9 : pose === POSE.TALK ? .8 : pose === POSE.COWER ? 1.3 : pose === POSE.SIT || pose === POSE.TYPE ? 1 : pose === POSE.WAVE ? .6 : pose === POSE.WALK ? .35 : pose === POSE.HANG ? 0 : .2;
-const _hd = [0, 0, 0];
+const _hd = [0, 0, 0], _J = new Float32Array(42);
 // where the hand ends up (same maths as arm()), so held things are in it, not beside it
 function handPos(sx, h, a, eb, tw, o) {
   const x0 = sx * Math.cos(tw), z0 = -sx * Math.sin(tw), ey = 1.47 * h - .3 * h * Math.cos(a), ez = z0 - .3 * h * Math.sin(a), b = a - eb;
@@ -142,7 +143,29 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     else if (up) { armA = two ? -1.3 : -1.4; ebA = two ? .3 : .12; if (two) { armB = -1.1; ebB = .8; } }
     else { armA = two ? -.55 : -.45; ebA = 1.1; if (two) { armB = -.6; ebB = 1.0; } }
   }
-  if (sit) {
+  // The smooth body: people within 45 m are skinned onto one shared human mesh from joint positions worked out here (same maths as the
+  // primitive limbs below, which stay as the fallback when the pool is full and for far people).
+  let skinned = false;
+  if (dist < 34) {
+    const J = _J, sxs = sx0 * .8, cT = Math.cos(tw), sT = Math.sin(tw), ebase = bendOf(pose);
+    const eA = pose === POSE.PUNCH ? (L.sw ? .1 : 1.2) : ebA >= 0 ? ebA : ebase, eB = pose === POSE.PUNCH ? 1.45 : ebB >= 0 ? ebB : ebase;
+    const kbS = pose === POSE.RUN || pose === POSE.FLEE ? 2 : pose === POSE.WALK ? .65 : pose === POSE.COWER ? 2.2 : pose === POSE.JUMP ? 1.2 : pose === POSE.RAG ? .5 : pose === POSE.SWIM ? .3 : pose === POSE.PUNCH ? .3 : 0;
+    const rn = pose === POSE.RUN || pose === POSE.FLEE ? .3 : 0, still = pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG || pose === POSE.JUMP;
+    const bAs = still ? kbS : kbS * Math.max(0, -Math.cos(ph)) + rn, bBs = still ? kbS : kbS * Math.max(0, Math.cos(ph)) + rn;
+    J[0] = 0; J[1] = .9 * h; J[2] = 0; J[3] = 0; J[4] = 1.5 * h; J[5] = 0;
+    for (const [o, sd, a, e2] of [[6, 1, armA, eA], [15, -1, armB, eB]]) {
+      const x0 = sd * sxs * cT, z0 = -sd * sxs * sT, ey = 1.47 * h - .3 * h * Math.cos(a), ez = z0 - .3 * h * Math.sin(a), b = a - e2;
+      J[o] = x0; J[o + 1] = 1.47 * h; J[o + 2] = z0; J[o + 3] = x0; J[o + 4] = ey; J[o + 5] = ez; J[o + 6] = x0; J[o + 7] = ey - .38 * h * Math.cos(b); J[o + 8] = ez - .38 * h * Math.sin(b);
+    }
+    for (const [o, sd, a, bd] of [[24, 1, legA, bAs], [33, -1, legB, bBs]]) {
+      const x = sd * .1 * h; J[o] = x; J[o + 1] = .9 * h; J[o + 2] = 0;
+      if (sit) { J[o + 3] = x; J[o + 4] = .9 * h; J[o + 5] = .44 * h; J[o + 6] = x; J[o + 7] = .44 * h; J[o + 8] = .46 * h; }
+      else { const ky = .9 * h - .44 * h * Math.cos(a), kz = -.44 * h * Math.sin(a), b = a + bd; J[o + 3] = x; J[o + 4] = ky; J[o + 5] = kz; J[o + 6] = x; J[o + 7] = ky - .46 * h * Math.cos(b); J[o + 8] = kz - .46 * h * Math.sin(b); }
+    }
+    skinned = addBody(J, F, L, h);
+  }
+  if (skinned) {}
+  else if (sit) {
     for (const sx of [-.1, .1]) {
       part(buf, F, sx * h, .9 * h, .22 * h, .17, .18, .52 * h, M.SOLID, lc[0], lc[1], lc[2], null, 0, SH.CAPZ);
       part(buf, F, sx * h, .68 * h, .44 * h, .16, .46 * h, .16, M.SOLID, lc[0], lc[1], lc[2], null, 0, SH.CAPY);
@@ -158,21 +181,22 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     limb(buf, F, -.1 * h, .9 * h, 0, legB, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, lc[0], lc[1], lc[2], SH.CAPY);
   }
   if (L.dress && !sit) part(buf, F, 0, .74 * h, 0, .47, .5 * h, .33, M.SOLID, p[0], p[1], p[2], null, 0, SH.CYLY);       // skirt
-  if (near) {            // chest, belly, belt and shoulders, so the body tapers instead of being one box
+  if (near || skinned) {            // chest, belly, belt and shoulders, so the body tapers instead of being one box
     qAxis(_q3, 0, 1, 0, tw); qAxis(_q4, 0, 1, 0, tw * .5);
     const br = 1;
-    part(buf, F, 0, 1.3 * h, 0, (L.fem ? .41 : .47) * br, .46 * h, .27 * br, M.SOLID, s[0], s[1], s[2], _q3, 0, SH.ELL);
-    part(buf, F, 0, 1.47 * h, 0, L.fem ? .46 : .52, .14, .19, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q3, 0, SH.CAPX);          // rounded shoulder line
-    part(buf, F, 0, 1.02 * h, 0, L.fem ? .35 : .38, .34 * h, .235, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q4, 0, SH.ELL);
-    if (L.belt) part(buf, F, 0, .9 * h, 0, .385, .05 * h, .235, M.SOLID, .1, .08, .07, null, 0, SH.CYLY);
+    if (!skinned) part(buf, F, 0, 1.3 * h, 0, (L.fem ? .41 : .47) * br, .46 * h, .27 * br, M.SOLID, s[0], s[1], s[2], _q3, 0, SH.ELL);
+    if (!skinned) part(buf, F, 0, 1.47 * h, 0, L.fem ? .46 : .52, .14, .19, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q3, 0, SH.CAPX);          // rounded shoulder line
+    if (!skinned) part(buf, F, 0, 1.02 * h, 0, L.fem ? .35 : .38, .34 * h, .235, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q4, 0, SH.ELL);
+    if (L.belt && !skinned) part(buf, F, 0, .9 * h, 0, .385, .05 * h, .235, M.SOLID, .1, .08, .07, null, 0, SH.CYLY);
     if (L.cop) {                                                         // uniform kit
       part(buf, F, 0, .93 * h, 0, .43, .08 * h, .255, M.SOLID, .06, .06, .07, null, 0, SH.CYLY);              // duty belt
       part(buf, F, 0, .93 * h, .125, .07, .06, .02, M.METAL, .8, .7, .25);                                      // buckle
-      part(buf, F, -.25, .8 * h, .04, .09, .24 * h, .13, M.SOLID, .06, .06, .07, null, .02);                   // holster
+      part(buf, F, -.2, .8 * h, .04, .09, .24 * h, .13, M.SOLID, .06, .06, .07, null, .02);                   // holster
       part(buf, F, .22, .86 * h, .06, .06, .14 * h, .1, M.SOLID, .08, .08, .09, null, .02);                    // cuffs pouch
     }
-    part(buf, F, 0, .88 * h, 0, L.fem ? .43 : .4, .26 * h, .25, M.SOLID, p[0], p[1], p[2], null, 0, SH.ELL);
-    if (L.top) {
+    if (!skinned) part(buf, F, 0, .88 * h, 0, L.fem ? .43 : .4, .26 * h, .25, M.SOLID, p[0], p[1], p[2], null, 0, SH.ELL);
+    if (L.top === 3 && skinned) part(buf, F, 0, 1.52 * h, -.12, .3, .2, .15, M.SOLID, s[0] * .9, s[1] * .9, s[2] * .9, _q3, 0, SH.ELL);           // a hood
+    if (L.top && !skinned) {
       const tp = L.top, ts = _ts, dk = _dk; ts[0] = Math.min(1, s[0] * 1.15); ts[1] = Math.min(1, s[1] * 1.15); ts[2] = Math.min(1, s[2] * 1.15); dk[0] = s[0] * .72; dk[1] = s[1] * .72; dk[2] = s[2] * .72;
       if (tp === 1) { part(buf, F, 0, 1.5 * h, .03, .22, .05, .2, M.SOLID, ts[0], ts[1], ts[2], _q3); part(buf, F, 0, 1.36 * h, .122, .02, .26 * h, .012, M.SOLID, dk[0], dk[1], dk[2], _q3); }
       else if (tp === 2) { part(buf, F, 0, 1.3 * h, .125, .025, .4 * h, .012, M.METAL, .75, .75, .78, _q3); part(buf, F, 0, 1.5 * h, .02, .24, .06, .22, M.SOLID, dk[0], dk[1], dk[2], _q3); part(buf, F, 0, .99 * h, 0, .385, .05 * h, .235, M.SOLID, dk[0], dk[1], dk[2], _q4); }
@@ -184,9 +208,9 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
       }
       else if (tp === 4) for (let k2 = 0; k2 < 3; k2++) part(buf, F, 0, (1.2 + k2 * .12) * h, .127, .445, .045, .014, M.SOLID, .93, .93, .9, _q3);
     }
-    if (L.pack) { part(buf, F, 0, 1.28 * h, -.22, .32, .42 * h, .17, M.SOLID, .16, .3, .34, _q3, .05); part(buf, F, 0, 1.12 * h, -.31, .24, .14, .06, M.SOLID, .12, .24, .28, _q3, .02); for (const sx of [-.13, .13]) part(buf, F, sx, 1.4 * h, .02, .045, .08, .27, M.SOLID, .1, .1, .12, _q3); }
-    part(buf, F, 0, 1.55 * h, 0, .2, .07, .18, M.SOLID, s[0] * .88, s[1] * .88, s[2] * .88, _q3, 0, SH.CYLY);                                      // collar
-    part(buf, F, 0, 1.51 * h, -.01, .36, .11, .2, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q3, 0, SH.ELL);                                    // trapezius: neck flows into the shoulders
+    if (L.pack) { part(buf, F, 0, 1.28 * h, -.22, .32, .42 * h, .17, M.SOLID, .16, .3, .34, _q3, .05); part(buf, F, 0, 1.12 * h, -.31, .24, .14, .06, M.SOLID, .12, .24, .28, _q3, .02); if (!skinned) for (const sx of [-.13, .13]) part(buf, F, sx, 1.4 * h, .02, .045, .08, .27, M.SOLID, .1, .1, .12, _q3); }
+    if (!skinned) part(buf, F, 0, 1.55 * h, 0, .2, .07, .18, M.SOLID, s[0] * .88, s[1] * .88, s[2] * .88, _q3, 0, SH.CYLY);                                      // collar
+    if (!skinned) part(buf, F, 0, 1.51 * h, -.01, .36, .11, .2, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q3, 0, SH.ELL);                                    // trapezius: neck flows into the shoulders
     if (L.cop) {
       part(buf, F, .17, 1.38 * h, .135, .06, .07, .02, M.METAL, .9, .78, .25, _q3);                            // badge
       part(buf, F, 0, 1.3 * h, .14, .045, .28 * h, .014, M.SOLID, .04, .04, .06, _q3);                          // tie
@@ -194,11 +218,11 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
       part(buf, F, 0, 1.3 * h, -.135, .32, .08, .012, M.SOLID, .95, .85, .1, _q3);                              // yellow POLICE strip across the back
       for (const sx of [-sx0, sx0]) part(buf, F, sx * Math.cos(tw), 1.53 * h, -sx * Math.sin(tw), .14, .03, .15, M.SOLID, .05, .07, .15);   // epaulettes
     }
-    for (const sx of [-sx0, sx0]) part(buf, F, sx * Math.cos(tw), 1.47 * h, -sx * Math.sin(tw), .17, .16, .17, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, null, 0, SH.ELL);
+    if (!skinned) for (const sx of [-sx0, sx0]) part(buf, F, sx * Math.cos(tw), 1.47 * h, -sx * Math.sin(tw), .17, .16, .17, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, null, 0, SH.ELL);
     const eb = bendOf(pose);
     const sw = pose === POSE.PUNCH && L.sw ? 0 : 1;
-    arm(buf, sx0, h, armA, pose === POSE.PUNCH ? (L.sw ? .1 : 1.2) : ebA >= 0 ? ebA : eb, s, k, L.slv, pose === POSE.PHONE, tw);
-    arm(buf, -sx0, h, armB, pose === POSE.PUNCH ? 1.45 : ebB >= 0 ? ebB : eb, s, k, L.slv, false, tw);
+    if (!skinned) arm(buf, sx0, h, armA, pose === POSE.PUNCH ? (L.sw ? .1 : 1.2) : ebA >= 0 ? ebA : eb, s, k, L.slv, pose === POSE.PHONE, tw);
+    if (!skinned) arm(buf, -sx0, h, armB, pose === POSE.PUNCH ? 1.45 : ebB >= 0 ? ebB : eb, s, k, L.slv, false, tw);
   } else {
     part(buf, F, 0, 1.2 * h, 0, .44, .68 * h, .26, M.SOLID, s[0], s[1], s[2], null, 0, SH.ELL);
     if (dist < 60) part(buf, F, 0, 1.47 * h, 0, .5, .14, .24, M.SOLID, s[0], s[1], s[2], null, 0, SH.CAPX);
@@ -1021,7 +1045,7 @@ const GU = [
   // 6 standing, arms hanging
   [0, .9, 0,      0, 1.45, .02, 0, 1.68, .02,  .3, .82, .02,   .32, 1.12, 0,    -.3, .82, .02,   -.32, 1.12, 0,     .1, .46, .02,  .1, .05, .04,      -.1, .46, .02,  -.1, .05, .04],
 ];
-const _gj = new Array(33).fill(0), _gl = [0, 0, 0, 1], _gm = [0, 0, 0];
+const _gj = new Array(33).fill(0), _gl = [0, 0, 0, 1], _gm = [0, 0, 0], _JG = new Float32Array(42);
 // the middle joint of a two-bone limb from start S to end E, bent toward the hint M; bone lengths l1, l2
 function twoBone(sx, sy, sz, ex, ey, ez, mx, my, mz, l1, l2, o) {
   let dx = ex - sx, dy = ey - sy, dz = ez - sz, d = Math.hypot(dx, dz, dy) || 1e-3;
@@ -1046,6 +1070,29 @@ export function drawGetUp(buf, sh, L, x, y, z, yaw, u, dist) {
   for (let j = 0; j < 33; j++) _gj[j] = (A[j] + (B[j] - A[j]) * e) * h;
   const s = L.shirt, p = L.pants, k = L.skin, r = L.hair, shoe = L.shoe || _SH, slv = !!L.slv;
   const sx = .25 * h;
+  // the smooth body, from the same joints (elbows and knees solved as below)
+  {
+    const J2 = _JG, Cx = _gj[3], Cy = _gj[4], Cz = _gj[5], Px = _gj[0], Py = _gj[1], Pz = _gj[2];
+    let ux = Cx - Px, uy = Cy - Py, uz = Cz - Pz; const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+    J2[0] = Px; J2[1] = Py; J2[2] = Pz; J2[3] = Cx + ux * .06 * h; J2[4] = Cy + uy * .06 * h; J2[5] = Cz + uz * .06 * h;
+    for (const [o, sd, hand, elb] of [[6, 1, 9, 12], [15, -1, 15, 18]]) {
+      const shx = Cx + sd * .215 * h - ux * .03 * h * 0, shy = Cy - uy * .03 * h, shz = Cz - uz * .03 * h;
+      J2[o] = shx; J2[o + 1] = shy; J2[o + 2] = shz;
+      twoBone(shx, shy, shz, _gj[hand], _gj[hand + 1], _gj[hand + 2], _gj[elb], _gj[elb + 1], _gj[elb + 2], .3 * h, .3 * h, _gm);
+      J2[o + 3] = _gm[0]; J2[o + 4] = _gm[1]; J2[o + 5] = _gm[2]; J2[o + 6] = _gj[hand]; J2[o + 7] = _gj[hand + 1]; J2[o + 8] = _gj[hand + 2];
+    }
+    for (const [o, sd, knee, foot] of [[24, 1, 21, 24], [33, -1, 27, 30]]) {
+      const hx = Px + sd * .1 * h, hy = Py, hz = Pz; J2[o] = hx; J2[o + 1] = hy; J2[o + 2] = hz;
+      twoBone(hx, hy, hz, _gj[foot], _gj[foot + 1], _gj[foot + 2], _gj[knee], _gj[knee + 1], _gj[knee + 2], .45 * h, .47 * h, _gm);
+      J2[o + 3] = _gm[0]; J2[o + 4] = _gm[1]; J2[o + 5] = _gm[2]; J2[o + 6] = _gj[foot]; J2[o + 7] = _gj[foot + 1] + .02 * h; J2[o + 8] = _gj[foot + 2];
+    }
+    if (addBody(J2, F, L, h)) {
+      part(buf, F, _gj[6], _gj[7], _gj[8], .23 * h, .27 * h, .24 * h, M.SOLID, k[0], k[1], k[2], null, 0, SH.ELL);                                  // head
+      if (L.hs !== 3) part(buf, F, _gj[6], _gj[7] + .045 * h, _gj[8] - .015, .25 * h, .21 * h, .26 * h, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);   // hair
+      if (sh) sh.add(x, y, z, yaw, .5 + (1 - u) * .4, .3, .5 + (1 - u) * .5);
+      return;
+    }
+  }
   // shoulder and hip girdles are extra joints derived from chest and pelvis (indices 11..14 of a scratch tail)
   const J = _gj, cx = J[3], cy = J[4], cz = J[5], px = J[0], py = J[1], pz = J[2];
   { const dx = cx - px, dy = cy - py, dz = cz - pz, l = Math.hypot(dx, dy, dz) || 1e-3;                   // trunk: wider than deep, tilted with the spine
