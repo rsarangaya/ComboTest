@@ -41,12 +41,10 @@ export function randomLook(o = {}, adult = false) {
 }
 // two-piece leg with a knee, and a shoe; two-piece arm with an elbow and a hand (used close up)
 function leg(buf, x, h, a, bend, p, sh) {
-  limb(buf, F, x, .9 * h, 0, a, 0, -.12 * h, 0, .205, .26 * h, .205, M.SOLID, p[0], p[1], p[2], SH.CAPY);                       // fuller upper thigh
-  limb(buf, F, x, .9 * h, 0, a, 0, -.31 * h, 0, .175, .26 * h, .175, M.SOLID, p[0] * .98, p[1] * .98, p[2] * .98, SH.CAPY);       // tapering to the knee
+  limb(buf, F, x, .9 * h, 0, a, 0, -.22 * h, 0, .205, .54 * h, .205, M.SOLID, p[0], p[1], p[2], SH.ELL);                          // thigh: widest near the hip, tapering to the knee
   const ky = .9 * h - .44 * h * Math.cos(a), kz = -.44 * h * Math.sin(a), b = a + bend;
-  limb(buf, F, x, ky, kz, b, 0, 0, 0, .175, .17, .175, M.SOLID, p[0] * .96, p[1] * .96, p[2] * .96, SH.ELL);                        // the knee
-  limb(buf, F, x, ky, kz, b, 0, -.12 * h, 0, .165, .26 * h, .165, M.SOLID, p[0] * .94, p[1] * .94, p[2] * .94, SH.CAPY);          // calf
-  limb(buf, F, x, ky, kz, b, 0, -.34 * h, 0, .125, .22 * h, .125, M.SOLID, p[0] * .94, p[1] * .94, p[2] * .94, SH.CAPY);          // down to a slim ankle
+  limb(buf, F, x, ky, kz, b, 0, 0, 0, .15, .15, .15, M.SOLID, p[0] * .96, p[1] * .96, p[2] * .96, SH.ELL);                          // the knee
+  limb(buf, F, x, ky, kz, b, 0, -.23 * h, 0, .16, .52 * h, .16, M.SOLID, p[0] * .94, p[1] * .94, p[2] * .94, SH.ELL);          // calf: fullest below the knee, slim at the ankle
   limb(buf, F, x, ky, kz, b, 0, -.45 * h, .06, .16, .1, .32, M.SOLID, sh[0], sh[1], sh[2], SH.ELL);
   limb(buf, F, x, ky, kz, b, 0, -.5 * h, .07, .16, .04, .33, M.SOLID, .09, .09, .1, SH.ELL);                       // sole
   limb(buf, F, x, ky, kz, b, 0, -.46 * h, .2, .14, .075, .12, M.SOLID, Math.min(1, sh[0] * 1.2 + .05), Math.min(1, sh[1] * 1.2 + .05), Math.min(1, sh[2] * 1.2 + .05), SH.ELL);   // toe cap
@@ -76,16 +74,13 @@ export function drawHeld(buf, kind, hx, hy, hz) {
 }
 function arm(buf, sx, h, a, eb, s, k, slv, phone, tw = 0) {
   const x0 = sx * Math.cos(tw), z0 = -sx * Math.sin(tw);                       // the shoulder turns with the chest
-  limb(buf, F, x0, 1.47 * h, z0, a, 0, -.09 * h, 0, .145, .22 * h, .145, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);                // upper arm, thicker at the shoulder
-  limb(buf, F, x0, 1.47 * h, z0, a, 0, -.21 * h, 0, .125, .22 * h, .125, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
+  limb(buf, F, x0, 1.47 * h, z0, a, 0, -.15 * h, 0, .15, .4 * h, .15, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.ELL);                // upper arm: one tapered piece from the shoulder
   const ey = 1.47 * h - .3 * h * Math.cos(a), ez = z0 - .3 * h * Math.sin(a), b = a - eb, fc = slv ? s : k, m = slv ? .92 : 1;
-  limb(buf, F, x0, ey, ez, b, 0, 0, 0, .13, .13, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.ELL);                                    // the elbow joins the two halves
-  limb(buf, F, x0, ey, ez, b, 0, -.1 * h, 0, .118, .22 * h, .118, M.SOLID, fc[0] * m, fc[1] * m, fc[2] * m, SH.CAPY);                        // forearm, slimming to the wrist
-  limb(buf, F, x0, ey, ez, b, 0, -.24 * h, 0, .1, .2 * h, .1, M.SOLID, fc[0] * m, fc[1] * m, fc[2] * m, SH.CAPY);
-  if (!slv) limb(buf, F, x0, ey, ez, b, 0, -.33 * h, 0, .12, .045, .12, M.SOLID, s[0] * .8, s[1] * .8, s[2] * .8, SH.CYLY);   // cuff
-  limb(buf, F, x0, ey, ez, b, 0, -.34 * h, 0, .105, .12, .105, M.SOLID, k[0], k[1], k[2], SH.ELL);
-  limb(buf, F, x0, ey, ez, b, 0, -.41 * h, .015, .09, .09, .06, M.SOLID, k[0] * .96, k[1] * .94, k[2] * .94, SH.ELL);                   // fingers
-  limb(buf, F, x0, ey, ez, b, -Math.sign(sx) * .06, -.36 * h, .04, .04, .08, .045, M.SOLID, k[0], k[1], k[2], SH.ELL);                  // thumb
+  limb(buf, F, x0, ey, ez, b, 0, 0, 0, .12, .12, .12, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.ELL);                                    // the elbow joins the two halves
+  limb(buf, F, x0, ey, ez, b, 0, -.17 * h, 0, .122, .4 * h, .122, M.SOLID, fc[0] * m, fc[1] * m, fc[2] * m, SH.ELL);                        // forearm: fullest below the elbow, slim at the wrist
+  limb(buf, F, x0, ey, ez, b, 0, -.36 * h, 0, .092, .12, .095, M.SOLID, k[0], k[1], k[2], SH.ELL);
+  limb(buf, F, x0, ey, ez, b, 0, -.43 * h, .015, .08, .08, .05, M.SOLID, k[0] * .96, k[1] * .94, k[2] * .94, SH.ELL);                   // fingers
+  limb(buf, F, x0, ey, ez, b, -Math.sign(sx) * .055, -.38 * h, .04, .035, .07, .04, M.SOLID, k[0], k[1], k[2], SH.ELL);                  // thumb
   if (phone) limb(buf, F, x0 + .02, ey, ez, b, 0, -.36 * h, .05, .05, .13, .03, M.SOLID, .1, .1, .1);
 }
 export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
@@ -167,7 +162,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     qAxis(_q3, 0, 1, 0, tw); qAxis(_q4, 0, 1, 0, tw * .5);
     const br = 1;
     part(buf, F, 0, 1.3 * h, 0, (L.fem ? .41 : .47) * br, .46 * h, .27 * br, M.SOLID, s[0], s[1], s[2], _q3, 0, SH.ELL);
-    part(buf, F, 0, 1.47 * h, 0, L.fem ? .5 : .56, .16, .2, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q3, 0, SH.CAPX);          // rounded shoulder line
+    part(buf, F, 0, 1.47 * h, 0, L.fem ? .46 : .52, .14, .19, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q3, 0, SH.CAPX);          // rounded shoulder line
     part(buf, F, 0, 1.02 * h, 0, L.fem ? .35 : .38, .34 * h, .235, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q4, 0, SH.ELL);
     if (L.belt) part(buf, F, 0, .9 * h, 0, .385, .05 * h, .235, M.SOLID, .1, .08, .07, null, 0, SH.CYLY);
     if (L.cop) {                                                         // uniform kit
