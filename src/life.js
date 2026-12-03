@@ -20,7 +20,7 @@ const SHIRT = [[.85, .2, .2], [.2, .4, .8], [.95, .95, .92], [.2, .6, .35], [.95
 const PANTS = [[.15, .2, .35], [.2, .2, .22], [.5, .42, .3], [.3, .3, .32], [.1, .1, .12], [.6, .55, .45]];
 const SHOE = [[.1, .1, .12], [.9, .9, .9], [.35, .22, .12], [.16, .2, .35], [.5, .1, .1]];
 export function randomLook(o = {}, adult = false) {
-  o.skin = pick(SKIN); o.hair = pick(HAIR); o.shirt = pick(SHIRT); o.pants = pick(PANTS); o.long = Math.random() < .45; o.h = rr(.92, 1.08); o.shoe = pick(SHOE); o.slv = Math.random() < .55; o.hs = Math.random() < .12 ? 3 : Math.random() < .25 ? 2 : o.long ? 1 : 0; o.belt = Math.random() < .7; o.top = pick([0, 0, 1, 1, 2, 3, 4]); o.pack = Math.random() < .16; o.specs = Math.random() < .14; o.cap = o.hs !== 1 && o.hs !== 2 && Math.random() < .1;
+  o.skin = pick(SKIN); o.hair = pick(HAIR); o.shirt = pick(SHIRT); o.pants = pick(PANTS); o.long = Math.random() < .45; o.h = rr(.92, 1.08); o.shoe = pick(SHOE); o.slv = Math.random() < .55; o.hs = Math.random() < .12 ? 3 : Math.random() < .25 ? 2 : o.long ? 1 : 0; o.belt = Math.random() < .7; o.top = pick([0, 0, 1, 1, 2, 3, 4, 5]); o.pack = Math.random() < .16; o.specs = Math.random() < .14; o.cap = o.hs !== 1 && o.hs !== 2 && Math.random() < .1;
   // age and sex: 0 child, 1 adult, 2 elder. Women: long hair or a bun, dresses, bags, a narrower build. Elders: grey or bald, stooped, slower, sometimes a cane.
   const ra = Math.random();
   o.age = adult ? (ra < .8 ? 1 : 2) : ra < .13 ? 0 : ra < .8 ? 1 : 2; o.fem = Math.random() < .5;
@@ -163,16 +163,34 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     part(buf, F, 0, 1.47 * h, 0, L.fem ? .5 : .56, .16, .2, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q3, 0, SH.CAPX);          // rounded shoulder line
     part(buf, F, 0, 1.02 * h, 0, L.fem ? .35 : .38, .34 * h, .235, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q4, 0, SH.ELL);
     if (L.belt) part(buf, F, 0, .9 * h, 0, .385, .05 * h, .235, M.SOLID, .1, .08, .07, null, 0, SH.CYLY);
+    if (L.cop) {                                                         // uniform kit
+      part(buf, F, 0, .93 * h, 0, .43, .08 * h, .255, M.SOLID, .06, .06, .07, null, 0, SH.CYLY);              // duty belt
+      part(buf, F, 0, .93 * h, .125, .07, .06, .02, M.METAL, .8, .7, .25);                                      // buckle
+      part(buf, F, -.25, .8 * h, .04, .09, .24 * h, .13, M.SOLID, .06, .06, .07, null, .02);                   // holster
+      part(buf, F, .22, .86 * h, .06, .06, .14 * h, .1, M.SOLID, .08, .08, .09, null, .02);                    // cuffs pouch
+    }
     part(buf, F, 0, .88 * h, 0, L.fem ? .43 : .4, .26 * h, .25, M.SOLID, p[0], p[1], p[2], null, 0, SH.ELL);
     if (L.top) {
       const tp = L.top, ts = _ts, dk = _dk; ts[0] = Math.min(1, s[0] * 1.15); ts[1] = Math.min(1, s[1] * 1.15); ts[2] = Math.min(1, s[2] * 1.15); dk[0] = s[0] * .72; dk[1] = s[1] * .72; dk[2] = s[2] * .72;
       if (tp === 1) { part(buf, F, 0, 1.5 * h, .03, .22, .05, .2, M.SOLID, ts[0], ts[1], ts[2], _q3); part(buf, F, 0, 1.36 * h, .122, .02, .26 * h, .012, M.SOLID, dk[0], dk[1], dk[2], _q3); }
       else if (tp === 2) { part(buf, F, 0, 1.3 * h, .125, .025, .4 * h, .012, M.METAL, .75, .75, .78, _q3); part(buf, F, 0, 1.5 * h, .02, .24, .06, .22, M.SOLID, dk[0], dk[1], dk[2], _q3); part(buf, F, 0, .99 * h, 0, .385, .05 * h, .235, M.SOLID, dk[0], dk[1], dk[2], _q4); }
       else if (tp === 3) { part(buf, F, 0, 1.52 * h, -.12, .34, .22, .16, M.SOLID, s[0] * .9, s[1] * .9, s[2] * .9, _q3, 0, SH.ELL); part(buf, F, 0, 1.02 * h, .115, .3, .1, .02, M.SOLID, dk[0], dk[1], dk[2], _q4); }
+      else if (tp === 5) {                                                   // an open jacket: lapels, a lighter shirt between them, pocket flaps
+        part(buf, F, 0, 1.3 * h, .124, .05, .42 * h, .012, M.SOLID, .9, .9, .88, _q3);
+        for (const sx of [-.1, .1]) part(buf, F, sx, 1.36 * h, .13, .06, .32 * h, .014, M.SOLID, dk[0], dk[1], dk[2], _q3);
+        for (const sx of [-.13, .13]) part(buf, F, sx, 1.08 * h, .125, .1, .03, .02, M.SOLID, dk[0], dk[1], dk[2], _q4);
+      }
       else if (tp === 4) for (let k2 = 0; k2 < 3; k2++) part(buf, F, 0, (1.2 + k2 * .12) * h, .127, .445, .045, .014, M.SOLID, .93, .93, .9, _q3);
     }
     if (L.pack) { part(buf, F, 0, 1.28 * h, -.22, .32, .42 * h, .17, M.SOLID, .16, .3, .34, _q3, .05); part(buf, F, 0, 1.12 * h, -.31, .24, .14, .06, M.SOLID, .12, .24, .28, _q3, .02); for (const sx of [-.13, .13]) part(buf, F, sx, 1.4 * h, .02, .045, .08, .27, M.SOLID, .1, .1, .12, _q3); }
     part(buf, F, 0, 1.55 * h, 0, .2, .07, .18, M.SOLID, s[0] * .88, s[1] * .88, s[2] * .88, _q3, 0, SH.CYLY);                                      // collar
+    if (L.cop) {
+      part(buf, F, .17, 1.38 * h, .135, .06, .07, .02, M.METAL, .9, .78, .25, _q3);                            // badge
+      part(buf, F, 0, 1.3 * h, .14, .045, .28 * h, .014, M.SOLID, .04, .04, .06, _q3);                          // tie
+      part(buf, F, -.2, 1.44 * h, .11, .06, .1, .04, M.SOLID, .06, .06, .07, _q3);                             // shoulder radio
+      part(buf, F, 0, 1.3 * h, -.135, .32, .08, .012, M.SOLID, .95, .85, .1, _q3);                              // yellow POLICE strip across the back
+      for (const sx of [-sx0, sx0]) part(buf, F, sx * Math.cos(tw), 1.53 * h, -sx * Math.sin(tw), .14, .03, .15, M.SOLID, .05, .07, .15);   // epaulettes
+    }
     for (const sx of [-sx0, sx0]) part(buf, F, sx * Math.cos(tw), 1.47 * h, -sx * Math.sin(tw), .17, .16, .17, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, null, 0, SH.ELL);
     const eb = bendOf(pose);
     const sw = pose === POSE.PUNCH && L.sw ? 0 : 1;
@@ -204,12 +222,20 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     for (const sx of [-.056, .056]) {
       part(buf, H, sx, 0.120 * h, .108, .05, blink ? .01 : .035, .03, M.SOLID, .96, .96, .96, null, 0, SH.ELL);
       part(buf, H, sx, 0.120 * h, .12, .026, blink ? .004 : .026, .02, M.SOLID, .08, .06, .05, null, 0, SH.ELL);
+      part(buf, H, sx, 0.138 * h, .112, .056, .014, .03, M.SOLID, k[0] * .82, k[1] * .78, k[2] * .76, null, 0, SH.ELL);                                   // eyelid
       part(buf, H, sx, 0.155 * h, .105, .06, .014, .03, M.SOLID, r[0] * .8, r[1] * .8, r[2] * .8);
       part(buf, H, sx * 2.1, 0.110 * h, 0, .03, .07, .05, M.SOLID, k[0] * .94, k[1] * .94, k[2] * .94, null, 0, SH.ELL);
     }
     part(buf, H, 0, 0.085 * h, .125, .04, .06, .05, M.SOLID, k[0] * .9, k[1] * .86, k[2] * .84, null, 0, SH.ELL);
     part(buf, H, 0, 0.045 * h, .115, .07, .014, .03, M.SOLID, L.fem ? .75 : k[0] * .72, L.fem ? .28 : k[1] * .5, L.fem ? .3 : k[2] * .46);
   }
+  if (L.cop) {
+    part(buf, H, 0, .205 * h, -.005, .285, .11, .3, M.SOLID, .07, .09, .2, null, 0, SH.ELL);                   // cap crown
+    part(buf, H, 0, .165 * h, .01, .275, .035, .27, M.SOLID, .06, .08, .18);                                    // band
+    part(buf, H, 0, .16 * h, .2, .23, .018, .13, M.SOLID, .03, .03, .04);                                       // peak
+    part(buf, H, 0, .2 * h, .153, .05, .05, .015, M.METAL, .9, .78, .25);                                       // cap badge
+  }
+  if (dist < 30) part(buf, H, 0, .035 * h, .04, .19, .1, .18, M.SOLID, k[0], k[1], k[2], null, 0, SH.ELL);       // jaw and chin
   if (L.beard && dist < 30) part(buf, H, 0, .03 * h, .07, .2, .12, .15, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
   if (L.cap) { part(buf, H, 0, .22 * h, .0, .27, .08, .29, M.SOLID, .7, .15, .15, null, 0, SH.ELL); part(buf, H, 0, .17 * h, .16, .22, .02, .14, M.SOLID, .62, .12, .12); }
   if (L.specs && dist < 14) { for (const sx of [-.056, .056]) part(buf, H, sx, .12 * h, .128, .075, .06, .012, M.SOLID, .1, .1, .12); part(buf, H, 0, .125 * h, .128, .03, .012, .012, M.SOLID, .1, .1, .12); }
@@ -294,7 +320,7 @@ function spawnCiv(v, c, px, pz) {
     placeOnLattice(v, c, i, j); break;
   }
   if (!v.city) placeOnLattice(v, c, Math.random() * n | 0, Math.random() * n | 0);
-  randomLook(v);
+  randomLook(v); v.hp = undefined;                                   // a recycled person starts unhurt, with a fresh nerve
   v.state = ST.WALK; v.t = rr(5, 30); v.speed = rr(1.1, 1.6) * (v.spd || 1); v.ph = rr(0, 6); v.jog = v.age !== 2 && Math.random() < .08;
   v.drunk = S.night > .5 && Math.random() < .12; if (v.drunk) { v.jog = false; v.speed = rr(.7, 1); v.dog = null; }
   if (v.jog) v.speed = rr(3, 3.8);
@@ -364,7 +390,7 @@ export function knock(v, vx, vy, vz) {
 // A blow lands: civilians have hit points. Most flee when hurt, some stand and fight back; a kick or the last hit puts them down.
 export function hurtCiv(v, dmg, dx, dz, down) {
   if (v.state === ST.RAG || v.state === ST.DOWN) return;
-  if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .6; v.hits = 0; }
+  if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .8; v.hits = 0; }
   if (v.cop) return;
   if (v.gang >= 0) provokeGang(v);
   v.hp -= dmg;
@@ -989,7 +1015,7 @@ export function spawnOfficer(car) {
   let v = civs.find(c => !c.active);
   if (!v) { let bd = -1; for (const c of civs) { if (c.state === ST.RAG || c.state === ST.DOWN || c.state === ST.FIGHT || c.state === ST.DRAG || c.state === ST.COP) continue; const d = Math.hypot(c.x - car.x, c.z - car.z); if (d > bd) { bd = d; v = c; } } if (v) { if (v.state === ST.WAIT) stops[v.stop].wait--; if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; } if (v.partner) { v.partner.partner = null; v.partner = null; } } }
   if (!v) return null;
-  randomLook(v); Object.assign(v, { shirt: [.14, .22, .5], pants: [.08, .1, .18], hair: [.1, .08, .06], brolly: null, cop: true, gang: -1, hold: null, aim: 0, age: 1, dress: false, bag: false, cane: false, beard: false, stoop: 0, spd: 1, h: rr(.96, 1.02), cap: false, hs: v.fem ? 2 : 0, tk: 0, lunge: 0 });
+  randomLook(v); Object.assign(v, { shirt: [.14, .22, .5], pants: [.08, .1, .18], hair: [.1, .08, .06], brolly: null, cop: true, gang: -1, hold: null, aim: 0, shoe: [.04, .04, .05], top: 0, belt: true, pack: false, specs: false, age: 1, dress: false, bag: false, cane: false, beard: false, stoop: 0, spd: 1, h: rr(.96, 1.02), cap: false, hs: v.fem ? 2 : 0, tk: 0, lunge: 0 });
   v.x = car.x + Math.cos(car.yaw) * 2.2; v.z = car.z - Math.sin(car.yaw) * 2.2; v.y = car.y; v.yaw = car.yaw;
   v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = 5; v.jog = false; v.city = cityAt(car.x, car.z, 10); v.hp = 200; v.state = ST.COP; v.t = 99;
   return v;
