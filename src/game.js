@@ -325,7 +325,7 @@ function stepFoot(dt) {
     return;
   }
   // vertical
-  if (P.ground && tap('jump')) { P.vy = 6.8; P.ground = false; P.deck = null; }
+  if (P.ground && tap('jump')) { P.vy = 9.6; P.ground = false; P.deck = null; }
   P.vy -= 24 * dt;
   if (!P.ground && P.vy < -14 && P.y - groundAt(P.x, P.z, P.y) > 25) P.chute = true;
   if (P.chute) P.vy = Math.max(P.vy, -5.5);
