@@ -36,7 +36,7 @@ export function randomLook(o = {}, adult = false) {
     o.beard = o.age > 0 && Math.random() < (o.age === 2 ? .3 : .16);
   }
   o.cap = o.cap && o.hs !== 1 && o.hs !== 2 && o.hs !== 3;
-  o.cop = false; o.brolly = Math.random() < .6 ? pick([[.1, .1, .12], [.75, .1, .12], [.15, .3, .6], [.9, .75, .1], [.2, .5, .3]]) : null;
+  o.cop = false; o.gang = -1; o.hold = null; o.aim = 0; o.brolly = Math.random() < .6 ? pick([[.1, .1, .12], [.75, .1, .12], [.15, .3, .6], [.9, .75, .1], [.2, .5, .3]]) : null;
   return o;
 }
 // two-piece leg with a knee, and a shoe; two-piece arm with an elbow and a hand (used close up)
@@ -132,11 +132,11 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
   let ebA = -1, ebB = -1;
   if (showBr) { if (L.cane) { armA = -.9; ebA = 1.2; } else { armB = -.9; ebB = 1.2; } }       // the arm holding an umbrella is raised
   // holding a weapon (L.hold): the arms take up a grip. Raised and level when L.aim, otherwise carried low; two hands for long guns.
-  const hk = L.hold && !showBr && !sit && pose !== POSE.RAG && pose !== POSE.LIE && pose !== POSE.SWIM && pose !== POSE.PUNCH && pose !== POSE.COWER && pose !== POSE.HANG ? L.hold : null;
+  const hk = L.hold && !showBr && !sit && pose !== POSE.RAG && pose !== POSE.LIE && pose !== POSE.SWIM && (pose !== POSE.PUNCH || L.hold === 'bat') && pose !== POSE.COWER && pose !== POSE.HANG ? L.hold : null;
   if (hk) {
     const two = hk === 'shotgun' || hk === 'smg', up = L.aim > 0;
     if (hk === 'launcher') { armB = -1.3; ebB = .2; }                                           // on the shoulder, steadied by the raised arm
-    else if (hk === 'bat') { armA = -.75; ebA = 1.5; }
+    else if (hk === 'bat') { if (pose !== POSE.PUNCH) { armA = -.75; ebA = 1.5; } }
     else if (up) { armA = two ? -1.3 : -1.4; ebA = two ? .3 : .12; if (two) { armB = -1.1; ebB = .8; } }
     else { armA = two ? -.55 : -.45; ebA = 1.1; if (two) { armB = -.6; ebB = 1.0; } }
   }
@@ -256,7 +256,7 @@ function drawDog(buf, sh, x, y, z, yaw, ph, col, dist) {
 }
 
 // ═══════════════════════════════ civilians ═══════════════════════════════
-const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11, WAIT: 12, BOARD: 13, FIGHT: 14, DRAG: 15, COP: 16 };
+const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11, WAIT: 12, BOARD: 13, FIGHT: 14, DRAG: 15, COP: 16, GANG: 17 };
 const civs = [];
 let benches = [];
 const CIV_CAP = [90, 190, 330];
@@ -302,13 +302,43 @@ function spawnCiv(v, c, px, pz) {
   v.pi = undefined; v.bench = -1; v.partner = null; v.active = true; v.vx = v.vy = v.vz = 0; v.lod = 0;
   v.pose = POSE.WALK; v.yaw = rr(0, 6.28); v.q = v.q || [0, 0, 0, 1];
   nextNode(v);
-  if (Math.random() < .14) {             // waiting for a bus
+  maybeGang(v, c);
+  if (v.gang < 0 && Math.random() < .14) {             // waiting for a bus
     const k = stops.findIndex(st => st.city === c && st.wait < 3 && Math.hypot(st.x - v.x, st.z - v.z) < 120 && Math.hypot(st.x - px, st.z - pz) > 25);
     if (k >= 0) { const st = stops[k]; v.x = st.x - 1.2 + st.wait * 1.1; v.z = st.z + .3; v.yaw = Math.PI; v.state = ST.WAIT; v.stop = k; st.wait++; v.pose = Math.random() < .4 ? POSE.PHONE : POSE.IDLE; v.t = rr(40, 120); }
   }
 }
+// ── gangs: crews of three to five hang about on their own turf in their colours. Hurt one and the crew comes for you, armed with bats
+// and pistols; the whole gang then stays hostile for a while wherever you meet them. ──
+export const GANGS = [{ name: 'Crimson Kings', c: [.72, .08, .1] }, { name: 'Vipers', c: [.1, .55, .22] }, { name: 'Blue Jackals', c: [.12, .28, .85] }];
+S.gangHate = [0, 0, 0];
+const turfOf = (c, i, j) => { const z = Math.abs((((i >> 3) * 31 + (j >> 3) * 17 + ((c.x0 / BLOCK) | 0) * 7) | 0)) % 6; return z < 3 ? z : -1; };
+function gangLook(o, g) {
+  const c = GANGS[g].c;
+  o.shirt = [c[0], c[1], c[2]]; o.top = 3; o.pants = [.12, .12, .15]; o.age = 1; o.h = rr(.98, 1.05); o.stoop = 0; o.cane = false; o.bag = false; o.brolly = null; o.dress = false; o.slv = false; o.cap = false;
+  o.gang = g; o.hp = rr(38, 52); o.brave = true; o.hits = 0; o.hold = null; o.aim = 0; o.arm = pick(['bat', 'bat', 'pistol', null]);
+}
+function maybeGang(v, c) {
+  const g = turfOf(c, v.i, v.j);
+  if (g < 0 || v.age === 0 || Math.random() > .1 || v.state !== ST.WALK) return;
+  let gm = 0; for (const o of civs) if (o.active && o.gang >= 0) gm++;
+  const free = civs.filter(o => !o.active && o !== v), k = 2 + (Math.random() * 3 | 0);
+  if (gm > 22 || free.length < k + 20) return;                      // a few crews at a time, never starving the street of ordinary people
+  const crew = { x: v.x, z: v.z, list: [v] };
+  gangLook(v, g); v.dog = null; v.state = ST.GANG; v.t = 99; v.crew = crew; v.pose = POSE.TALK; v.jog = false; v.drunk = false;
+  for (let n = 0; n < k; n++) {
+    const o = free[n]; o.city = c; randomLook(o); gangLook(o, g);
+    Object.assign(o, { x: v.x + rr(-1.7, 1.7), z: v.z + rr(-1.7, 1.7), y: v.y, yaw: rr(0, 6.28), active: true, dog: null, bench: -1, partner: null, lod: 0, ph: rr(0, 6), speed: 1.3, jog: false, drunk: false, vx: 0, vy: 0, vz: 0, state: ST.GANG, t: 99, pose: n & 1 ? POSE.IDLE : POSE.TALK, crew });
+    o.q = o.q || [0, 0, 0, 1]; crew.list.push(o);
+  }
+}
+function startGangFight(v) { v.state = ST.FIGHT; v.t = 18; v.cd = rr(.2, .7); v.sw = 0; v.hit = false; v.hold = v.arm; v.aim = 0; }
+function provokeGang(v) {
+  S.gangHate[v.gang] = 90;
+  if (v.crew) for (const m of v.crew.list) if (m.active && m.gang === v.gang && m.state === ST.GANG) startGangFight(m);
+}
 function fleeFrom(v, x, z, t = rr(7, 12)) {
-  if (v.state === ST.RAG || v.state === ST.DOWN || v.state === ST.FIGHT || v.state === ST.DRAG) return;
+  if (v.state === ST.RAG || v.state === ST.DOWN || v.state === ST.FIGHT || v.state === ST.DRAG || v.state === ST.GANG) return;
   if (v.state === ST.WAIT) stops[v.stop].wait--;
   if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
   if (v.partner) { v.partner.partner = null; v.partner = null; }
@@ -336,6 +366,7 @@ export function hurtCiv(v, dmg, dx, dz, down) {
   if (v.state === ST.RAG || v.state === ST.DOWN) return;
   if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .6; v.hits = 0; }
   if (v.cop) return;
+  if (v.gang >= 0) provokeGang(v);
   v.hp -= dmg;
   if (S.crime) S.crime(v.hp <= 0 || down ? 9 : 5, v.hp <= 0 || down ? v : null);
   if (v.hp <= 0 || down) { knock(v, dx * (down ? 9 : 6) + rr(-1, 1), down ? 4 : 3, dz * (down ? 9 : 6) + rr(-1, 1)); if (v.hp <= 0) v.hp = 14; return; }
@@ -421,16 +452,29 @@ function stepCiv(v, dt, px, pz) {
       if (v.t < 0) { const d = v.drag; v.drag = null; knock(v, d.lx * 5 - fx * 1.5, 2.5, d.lz * 5 - fz * 1.5); }
       break;
     }
+    case ST.GANG: {                                                  // hanging about, facing each other; hostile on sight if their gang is angry with you
+      const dx = px - v.x, dz = pz - v.z, d = Math.hypot(dx, dz);
+      if (S.gangHate[v.gang] > 0 && d < 28 && S.player && S.player.hp > 0) { startGangFight(v); break; }
+      if (v.crew) v.yaw += wrapA(Math.atan2(v.crew.x - v.x, v.crew.z - v.z) - v.yaw) * damp(4, dt);
+      v.ph += dt;
+      break;
+    }
     case ST.FIGHT: {
       const dx = px - v.x, dz = pz - v.z, d = Math.hypot(dx, dz);
       v.yaw += wrapA(Math.atan2(dx, dz) - v.yaw) * damp(12, dt);
-      if (v.hp < 12 || v.t < 0 || d > 25 || (S.player && S.player.hp <= 0)) { v.sw = 0; v.state = ST.WALK; v.t = 10; if (v.hp < 12 && v.city) { snapToLattice(v); fleeFrom(v, px, pz); } else if (v.city) { snapToLattice(v); nextNode(v); } break; }
+      if (v.hp < 12 || v.t < 0 || d > 25 || (S.player && S.player.hp <= 0)) { v.sw = 0; v.hold = null; v.aim = 0; v.state = ST.WALK; v.t = 10; if (v.hp < 12 && v.city) { snapToLattice(v); fleeFrom(v, px, pz); } else if (v.city) { snapToLattice(v); nextNode(v); } break; }
+      if (v.hold === 'pistol') {                                     // a gunman keeps his distance and shoots
+        if (d > 11) { v.aim = 0; v.pose = POSE.RUN; const st = Math.min(d - 10, 4 * dt); v.x += dx / d * st; v.z += dz / d * st; v.ph += stride(5, dt); break; }
+        v.aim = 1; v.pose = POSE.IDLE; v.cd -= dt;
+        if (v.cd <= 0) { v.cd = rr(1.1, 1.8); if (S.sound) S.sound.shot?.('pistol'); if (Math.random() < .3 && S.hurtPlayer) S.hurtPlayer(rr(4, 7), v.x, v.z); }
+        break;
+      }
       if (v.sw > 0) {                                                // mid-swing: the fist lands halfway
         v.pose = POSE.PUNCH; v.sw += dt / .42;
-        if (!v.hit && v.sw > .5) { v.hit = true; if (d < 1.7 && S.hurtPlayer) S.hurtPlayer(rr(4, 7), v.x, v.z); }
+        if (!v.hit && v.sw > .5) { v.hit = true; if (d < 1.7 && S.hurtPlayer) S.hurtPlayer(v.hold === 'bat' ? rr(6, 9) : rr(4, 7), v.x, v.z); }
         if (v.sw >= 1) v.sw = 0;
       } else if (d > 1.25) { v.pose = POSE.RUN; const st = Math.min(d - 1.1, 3.4 * dt); v.x += dx / d * st; v.z += dz / d * st; v.ph += stride(5, dt); }
-      else { v.pose = POSE.PUNCH; v.cd -= dt; if (v.cd <= 0) { v.sw = .001; v.hit = false; v.cd = rr(.7, 1.1); } }
+      else { v.pose = POSE.PUNCH; v.cd -= dt; if (v.cd <= 0) { v.sw = .001; v.hit = false; v.cd = v.gang >= 0 ? rr(1, 1.5) : rr(.7, 1.1); } }
       break;
     }
     case ST.COP: {
@@ -797,6 +841,7 @@ export function updateLife(dt) {
   const rush = Math.exp(-((env.hour - 8.5) ** 2) / 2) + Math.exp(-((env.hour - 17.5) ** 2) / 2);                // commuters swell the streets twice a day
   const cap = Math.round(CIV_CAP[S.quality] * (S.night > .6 ? .4 : 1) * (S.wet > .5 ? .7 : 1) * (1 + .18 * Math.min(1, rush)));
   let n = 0, nn = 0;
+  for (let g = 0; g < 3; g++) if (S.gangHate[g] > 0) S.gangHate[g] -= dt;
   for (let i = 0; i < civs.length; i++) {
     const v = civs[i];
     if (!v.active) {
@@ -944,7 +989,7 @@ export function spawnOfficer(car) {
   let v = civs.find(c => !c.active);
   if (!v) { let bd = -1; for (const c of civs) { if (c.state === ST.RAG || c.state === ST.DOWN || c.state === ST.FIGHT || c.state === ST.DRAG || c.state === ST.COP) continue; const d = Math.hypot(c.x - car.x, c.z - car.z); if (d > bd) { bd = d; v = c; } } if (v) { if (v.state === ST.WAIT) stops[v.stop].wait--; if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; } if (v.partner) { v.partner.partner = null; v.partner = null; } } }
   if (!v) return null;
-  randomLook(v); Object.assign(v, { shirt: [.14, .22, .5], pants: [.08, .1, .18], hair: [.1, .08, .06], brolly: null, cop: true, age: 1, dress: false, bag: false, cane: false, beard: false, stoop: 0, spd: 1, h: rr(.96, 1.02), cap: false, hs: v.fem ? 2 : 0, tk: 0, lunge: 0 });
+  randomLook(v); Object.assign(v, { shirt: [.14, .22, .5], pants: [.08, .1, .18], hair: [.1, .08, .06], brolly: null, cop: true, gang: -1, hold: null, aim: 0, age: 1, dress: false, bag: false, cane: false, beard: false, stoop: 0, spd: 1, h: rr(.96, 1.02), cap: false, hs: v.fem ? 2 : 0, tk: 0, lunge: 0 });
   v.x = car.x + Math.cos(car.yaw) * 2.2; v.z = car.z - Math.sin(car.yaw) * 2.2; v.y = car.y; v.yaw = car.yaw;
   v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = 5; v.jog = false; v.city = cityAt(car.x, car.z, 10); v.hp = 200; v.state = ST.COP; v.t = 99;
   return v;
