@@ -88,3 +88,6 @@ Shops keep hours (Shop 8-21, Bookstore 9-20, Gym 6-23, Diner 6-1, Bank 9-17, Off
 
 ## More people, night life
 Population caps are now 90/190/330 (low/mid/high), up from 70/140/220, with a rush-hour swell (+18% around 8:30 and 17:30) and 40% at night. Spawns favour the 25-110 m ring (about 47 people in view within 60 m at start, was far fewer), and a 12% share of night walkers are drunk (slow, swaying). The dynamic instance buffer grew to 24000 boxes / 26000 round; a busy street uses about 3500 / 8900. Tests: tools/pop2.cjs counts visible people; police, weapons, worldlife pass.
+
+## Benchmark (?bench)
+Open the game with `?bench` (add `&gl` to force WebGL2) for a 45 s scripted run: street at noon, running through the city, then a night storm. It reports average fps, 1% low, worst frame, hitches, draw calls, tris, instance counts and the adaptive render scale, with a Copy button. In the headless software renderer here it reports 1-8 fps, so only a real GPU gives meaningful numbers.

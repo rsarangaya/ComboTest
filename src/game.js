@@ -128,7 +128,7 @@ canvas.addEventListener('mousedown', e => { initAudio(); if (!locked()) { if (ru
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 let rightClicked = false;
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; });
-document.addEventListener('pointerlockchange', () => { if (!locked() && running && !mapOpen && !paused) pause(true); });
+document.addEventListener('pointerlockchange', () => { if (!locked() && running && !mapOpen && !paused && !params.has('bench')) pause(true); });
 addEventListener('keydown', e => { if (e.code === 'Escape' && running && !paused && !mapOpen) pause(true); });
 const k = id => bind[id].some(c => keys.has(c)) ? 1 : 0;      // a bound action held
 const tap = id => bind[id].some(c => pressed.has(c));          // a bound action pressed this frame
@@ -944,7 +944,7 @@ function frame(now) {
     const stats = `${fps.toFixed(0)} fps · ${frameMs.toFixed(1)} ms (cpu ${cpuMs.toFixed(1)})\n${lastStats.calls} draw calls · ${(lastStats.tris / 1000).toFixed(0)}k tris\n` +
       `${(staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count).toLocaleString()} boxes · ${(staticRoundBuf.count + dynRoundBuf.count).toLocaleString()} round · ${ls.civs} people · ${ls.cars} cars\n${gfx.backend} · ${canvas.width}×${canvas.height} · load ${(loadMs / 1000).toFixed(2)} s`;
     updateHud(stats); questHud(cam.yaw);
-    S.perf = { fps, frameMs, cpuMs, calls: lastStats.calls, tris: lastStats.tris, boxes: staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count, round: staticRoundBuf.count + dynRoundBuf.count, backend: gfx.backend, w: canvas.width, h: canvas.height, loadMs, civs: ls.civs, cars: ls.cars };
+    S.perf = { fps, frameMs, cpuMs, calls: lastStats.calls, tris: lastStats.tris, boxes: staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count, round: staticRoundBuf.count + dynRoundBuf.count, scale: resScale, backend: gfx.backend, w: canvas.width, h: canvas.height, loadMs, civs: ls.civs, cars: ls.cars };
   }
   if (miniT <= 0) { miniT = 1 / 15; if (outdoor) drawMinimap(); if (mapOpen) drawBigMap(); }
 }
@@ -998,7 +998,8 @@ initMenu({
 $('load').classList.add('hidden');
 const lp = params.get('load');
 if (lp && readSlot(+lp)) { applySave(readSlot(+lp)); start(); }
-else if (params.has('play') || params.has('autostart')) start();
+else if (params.has('play') || params.has('autostart') || params.has('bench')) start();
 else title();
 window.__combo = { fight, route: () => route, snapshot, applySave, S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
 requestAnimationFrame(frame);
+if (params.has('bench')) import('./bench.js').then(m => setTimeout(() => m.run(window.__combo), 1500));
