@@ -586,6 +586,28 @@ const HINTS = {
   inside: () => `Walk around · ${keyOf('interact')} at the door to leave`,
 };
 let promptFor = null;
+// landing guide: shows the runway end you are lined up on, how far off the 3 degree glide slope and the centreline you are, and what to do next
+function landingAid(v) {
+  const A = w.airport, dxc = v.x - A.x, dzc = v.z - A.z;
+  if (Math.hypot(dxc, dzc) > 7000 || v.wrecked) return '';
+  const east = Math.sin(v.yaw) > 0, endX = A.x + (east ? -1 : 1) * A.len / 2 + (east ? 40 : -40);          // the threshold we are heading toward, just inside the runway end
+  const d = east ? endX - v.x : v.x - endX;                          // metres before the threshold (negative once past it)
+  const agl = v.y - A.y, lat = v.z - A.z, slope = Math.max(0, d) * .0524, dev = agl - slope;
+  const onGround = v.onGround && v.speed < 3;
+  if (onGround) return '';
+  const spd = v.airspeed * 3.6;
+  let line = `<div class="row" style="color:#9df0a8">RWY ${east ? '09' : '27'} · ${d > 0 ? (d / 1000).toFixed(1) + ' km' : 'over the runway'}</div>`;
+  if (d > 150) {
+    const lab = Math.abs(dev) < 15 ? 'on glide slope' : dev > 0 ? Math.round(dev) + ' m high' : Math.round(-dev) + ' m low';
+    const lat2 = Math.abs(lat) < 12 ? 'lined up' : (lat > 0 ? Math.round(lat) + ' m north' : Math.round(-lat) + ' m south');
+    line += `<div class="row">${lab} · ${lat2}</div>`;
+    if (d < 3000 && spd > 200) line += '<div class="row" style="color:#ffcf6b">Too fast: ease the throttle</div>';
+    else if (spd < 110 && !v.onGround) line += '<div class="row" style="color:#ff8b7b">Too slow: add throttle</div>';
+  } else if (agl < 25 && d > -900) {
+    line += `<div class="row" style="color:#ffcf6b">${agl > 6 ? 'Throttle to idle, raise the nose gently' : 'Hold it off, let it settle, then brake'}</div>`;
+  }
+  return line;
+}
 function updateHud(stats) {
   const v = S.vehicle;
   setText(hud.where, placeName() + ` <span class="clk">${clockText(env.hour)} · ${LABEL[env.kind]}</span><small>` + HINTS[S.mode]() + '</small>');
@@ -613,7 +635,8 @@ function updateHud(stats) {
     let html = '';
     if (v.kind === 'plane') {
       const agl = v.y - groundAt(v.x, v.z, v.y);
-      html = `<div class="v">${(v.airspeed * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">ALT ${v.y.toFixed(0)} m · AGL ${agl.toFixed(0)} m</div><div class="row">THR ${(v.throttle * 100).toFixed(0)}% · ${v.sp.name}</div>` + (v.stall ? '<div class="warn">STALL</div>' : '') + (v.onGround ? '<div class="row">on the ground</div>' : '');
+      const aid = landingAid(v);
+      html = `<div class="v">${(v.airspeed * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">ALT ${v.y.toFixed(0)} m · AGL ${agl.toFixed(0)} m</div><div class="row">THR ${(v.throttle * 100).toFixed(0)}% · ${v.sp.name}</div>` + (v.stall ? '<div class="warn">STALL</div>' : '') + (v.onGround ? '<div class="row">on the ground</div>' : '') + aid;
     } else {
       const sp = v.kind === 'car' ? (v.vx * Math.sin(v.yaw) + v.vz * Math.cos(v.yaw)) : v.v;
       html = `<div class="v">${Math.abs(sp * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">${v.kind === 'car' ? v.style + (v.st.body === 'moto' ? '' : ' · gear ' + (Math.abs(sp) < .5 ? 'N' : sp < -.5 ? 'R' : Math.min(6, 1 + (sp / v.st.max * 6.2 | 0)))) : v.type}${v.hp < 60 ? ` · <span class="warn">damage ${(100 - v.hp).toFixed(0)}%</span>` : ''}</div>`;
