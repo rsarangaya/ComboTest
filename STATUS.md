@@ -75,3 +75,6 @@ The story now opens with two tutorial steps (First Steps: walk, run, jump; Stree
 
 ## Visual pass (grade + road wear)
 Outdoor `shade()` (WGSL + GLSL) now saturates slightly, applies a mild S-curve and rolls off highlights; city roads got low-frequency patchiness and polished tyre tracks in each lane (fades with distance, none at junctions). Zero extra draw calls or textures; shader math only. WebGPU 9 draw calls / 232k tris / 3479 boxes + 8417 round in the street view (software renderer, so FPS is not meaningful); WebGL2 compiles with no errors.
+
+## Character detail and animation pass
+Near people (<30 m) gained: shirt styles (collar, jacket with zip, hoodie with hood, stripes), backpacks, glasses, caps, shoe soles and toe caps, cuffs, fingers and thumbs. The player wears a hoodie and backpack so the back view reads. Animation: chest twists against the hips when walking/running with shoulders and arms following, the head counter-turns and stays level over the run lean, idle people look around, breathe and blink, phone callers tilt their head. All of it is arithmetic on boxes already in the frame (about 20 extra instances per near person, none beyond 30 m), no per-frame allocation.

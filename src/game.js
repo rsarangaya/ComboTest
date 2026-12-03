@@ -59,7 +59,7 @@ progress(.9, 'Waking the city');
 
 // ───────────────────────── player ─────────────────────────
 const P = S.player = { x: w.spawns.player[0], y: w.spawns.player[1], z: w.spawns.player[2], vx: 0, vy: 0, vz: 0, yaw: w.spawns.player[3], ph: 0, ground: true,
-  look: { skin: [.86, .66, .5], hair: [.12, .08, .05], shirt: [.85, .25, .15], pants: [.18, .2, .28], long: false, h: 1 }, chute: false, deck: null, fireCD: 0, aim: 0, pose: POSE.IDLE, weapon: 'fists', hp: 100, hurtT: 99 };
+  look: { skin: [.86, .66, .5], hair: [.12, .08, .05], shirt: [.85, .25, .15], pants: [.18, .2, .28], long: false, h: 1, top: 3, pack: true, belt: true }, chute: false, deck: null, fireCD: 0, aim: 0, pose: POSE.IDLE, weapon: 'fists', hp: 100, hurtT: 99 };
 S.hurtPlayer = (dmg, fromX, fromZ) => {              // a punch lands on you
   if (S.vehicle || P.hp <= 0) return;
   P.hp = Math.max(0, P.hp - dmg); P.hurtT = 0; S.shake = Math.max(S.shake, .3); S.hurtFlash = 1;
