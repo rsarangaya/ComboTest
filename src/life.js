@@ -282,8 +282,9 @@ function stepCiv(v, dt, px, pz) {
   };
   switch (v.state) {
     case ST.WALK: {
-      v.pose = v.jog ? POSE.RUN : POSE.WALK;
-      if (moveTo(v.tx, v.tz, v.speed)) {
+      const hurry = S.wet > .5 && !v.brolly && !v.dog;                       // caught in the rain without an umbrella: pick up the pace
+      v.pose = v.jog || (hurry && S.wet > .75) ? POSE.RUN : POSE.WALK;
+      if (moveTo(v.tx, v.tz, hurry ? Math.max(v.speed * 1.5, 2.2) : v.speed)) {
         const r = Math.random();
         if (v.t < 0 && r < .25) { v.state = ST.IDLE; v.t = rr(3, 10); v.pose = Math.random() < .4 ? POSE.PHONE : POSE.IDLE; }
         else if (v.t < 0 && r < .45 && !v.jog) {          // a bench nearby?
@@ -321,7 +322,7 @@ function stepCiv(v, dt, px, pz) {
       if (moveTo(sx, sz, v.speed)) { v.state = ST.SIT; v.t = rr(15, 50); v.yaw = B.yaw; v.y = B.y; }
       break;
     }
-    case ST.SIT: v.pose = Math.random() < .002 ? POSE.PHONE : POSE.SIT; v.ph += dt; if (v.t < 0) { benches[v.bench].used--; v.bench = -1; v.state = ST.LEAVEBENCH; snapToLattice(v); } break;
+    case ST.SIT: v.pose = Math.random() < .002 ? POSE.PHONE : POSE.SIT; v.ph += dt; if (v.t < 0 || (S.wet > .6 && !v.brolly)) { benches[v.bench].used--; v.bench = -1; v.state = ST.LEAVEBENCH; snapToLattice(v); } break;
     case ST.LEAVEBENCH: v.pose = POSE.WALK; if (moveTo(v.tx, v.tz, v.speed)) { v.state = ST.WALK; v.t = rr(10, 30); nextNode(v); } break;
     case ST.TODOOR: v.pose = POSE.WALK; if (moveTo(v.door.x, v.door.z, v.speed)) { v.active = false; } break;
     case ST.FLEE: {

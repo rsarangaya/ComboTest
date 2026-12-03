@@ -71,7 +71,7 @@ const MAIN = [
     target: () => Q.condemned && { x: Q.condemned.x + Q.condemned.nx * V / 2, z: Q.condemned.z + Q.condemned.nz * V / 2, label: 'Condemned tower', b: Q.condemned, red: true },
     done: () => Q.condemned && solidShare(Q.condemned) < .55, reward: 500,
     after: ['Council of Mesa Ridge: "Cleanest demolition we have seen. The islands are yours."', 'People with a ! over their heads always have work. Press J for your jobs and standing.'] },
-  { title: 'Gun Shop', goal: 'Buy a weapon at a gun shop.', hint: 'Every town has a Gun Shop. Inside, stand at the counter and press E. Switch weapons with ' + keyOf('bat') + ' to ' + keyOf('smg') + '. Crimes only count when somebody sees them; police chase from one star up.',
+  { title: 'Gun Shop', goal: 'Buy a weapon at a gun shop.', hint: 'Every town has a Gun Shop (open 8 am to 10 pm). Inside, stand at the counter and press E. Switch weapons with ' + keyOf('bat') + ' to ' + keyOf('smg') + '. Crimes only count when somebody sees them; police chase from one star up.',
     target: () => { let b = null, bd = 1e9; for (const x of S.buildings) if (x.type === 'Gun Shop') { const d = Math.hypot(x.x - here().x, x.z - here().z); if (d < bd) { bd = d; b = x; } } return doorT(b, 'Gun Shop'); },
     done: () => !!(S.arms.bat || S.arms.pistol || S.arms.shotgun || S.arms.smg), reward: 0,
     after: ['Shopkeeper: "Keep it holstered in town. Nobody likes a show-off, least of all the police."'] },

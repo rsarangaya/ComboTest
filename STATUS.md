@@ -82,3 +82,6 @@ Fight rig (combat.js `rig`) now matches: hoodie/jacket/collar/stripes, backpack,
 
 ## Pose blending and profile
 `drawPerson` eases legs, arms, lean and drop toward the target pose (time constant ~40 ms) for people within 30 m, and the fight rig seeds that state with the guard pose, so walking resumes from the guard instead of snapping. Profile (12 s walking in Port Calder): JS is about 6% of samples (the rest is the software GPU), GC 1.2%, about 16 KB/s allocation, load 274 ms, 9 draw calls. Dynamic resolution already holds frame rate on slow GPUs. Nothing in JS worth chasing; real-hardware GPU numbers are still unmeasured.
+
+## World life
+Shops keep hours (Shop 8-21, Bookstore 9-20, Gym 6-23, Diner 6-1, Bank 9-17, Office 8-19, Gun Shop 8-22); the door prompt and a toast say when they open. Cafés, the terminal, hangars, lighthouse, police stations, apartments and a job's drop-off never close, so the story and jobs cannot stall. In rain, walkers without an umbrella hurry (jog in heavy rain) and bench sitters leave. Tests: tools/worldlife.cjs (hours, job exemption, rain), plus weapons/police/twist/tutorial all pass with no page errors.

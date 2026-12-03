@@ -232,7 +232,16 @@ function exitVehicle() {
 // a building you are sent to stays enterable when damaged; any other is closed once half of it is gone
 const questB = () => { const t = questTarget(); return t && t.b && !t.red ? t.b : null; };
 const closed = b => b.condemned || (b.vox && damageOf(b) >= .5 && b !== questB());
+// opening hours [open, close): shops keep sensible hours; story, police, transport and homes never close, and neither does a job's drop-off
+const HOURS = { Shop: [8, 21], Bookstore: [9, 20], Gym: [6, 23], Diner: [6, 25], Bank: [9, 17], Office: [8, 19], 'Gun Shop': [8, 22] };
+const clock12 = h => { h = Math.floor(h) % 24; return (h % 12 || 12) + (h < 12 ? ' am' : ' pm'); };
+function shutNow(b) {
+  const o = HOURS[b.type]; if (!o || (Q.job && Q.job.b === b)) return '';
+  const h = env.hour, hh = h < o[0] ? h + 24 : h;                       // a close past midnight (25) wraps
+  return hh >= o[0] && hh < o[1] ? '' : `Closed · opens ${clock12(o[0])}`;
+}
 function enterBuilding(b) {
+  const sh = shutNow(b); if (sh) { toast(b.name + ': ' + sh, 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
   if (b.vox && closed(b) && !b.condemned) { toast('Building too damaged — can\'t enter', 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
   if (b.condemned) { toast('Condemned — boarded up', 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
   outside.x = b.door.x + b.door.nx * 1.6; outside.z = b.door.z + b.door.nz * 1.6; outside.y = b.y0 + .1; outside.yaw = Math.atan2(b.door.nx, b.door.nz);
@@ -629,7 +638,7 @@ function updateHud(stats) {
       const b = doorNear(P.x, P.z, 2.6);
       const gv = giverNear(P.x, P.z);
       if (gv) pr = `<b>${keyOf('interact')}</b> Talk to ${gv.name}`;
-      else if (b) { pr = (pr ? pr + ' &nbsp;·&nbsp; ' : '') + (closed(b) ? `<span style="color:#ff8b7b">${b.name}: ${b.condemned ? 'boarded up' : 'too damaged'}</span>` : `<b>${keyOf('interact')}</b> Enter ${b.name}`); }
+      else if (b) { pr = (pr ? pr + ' &nbsp;·&nbsp; ' : '') + (closed(b) ? `<span style="color:#ff8b7b">${b.name}: ${b.condemned ? 'boarded up' : 'too damaged'}</span>` : shutNow(b) ? `<span style="color:#ff8b7b">${b.name}: ${shutNow(b)}</span>` : `<b>${keyOf('interact')}</b> Enter ${b.name}`); }
       S.door = b;
     }
     if (P.deck && P.deck.type === 'ferry') pr = (pr ? pr + ' · ' : '') + 'Riding the ferry';

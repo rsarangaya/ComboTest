@@ -4,7 +4,7 @@ module.exports = async (B) => {
   await p.waitForTimeout(2500);
   const hud = () => ev(() => ({ mode: window.__combo.S.mode, money: document.getElementById('money').innerText, wanted: window.__combo.S.wanted, heat: Math.round(window.__combo.S.heat), arms: JSON.stringify(window.__combo.S.arms), weapon: window.__combo.P.weapon,
     prompt: document.getElementById('prompt').innerText, dlg: document.getElementById('dlg').style.display !== 'none' ? document.getElementById('dlg').innerText.replace(/\n/g, ' / ') : '', toast: window.__combo.S.msg?.text || '' }));
-  await ev(async () => { const qm = await import('./src/quests.js'); qm.Q.main = 12; qm.Q.money = 3000; });
+  await ev(async () => { const qm = await import('./src/quests.js'); qm.Q.main = 12; qm.Q.money = 3000; window.__combo.env.dayOff += 12 - window.__combo.env.hour; });
 
   // 1. no witness, no crime: the open countryside, then the street
   await ev(() => { const C = window.__combo, w = C.S.world; C.__home = [C.P.x, C.P.y, C.P.z]; C.P.x = w.cities[0].x1 + 400; C.P.z = w.cities[0].z0 - 400; C.P.y = 80; });
