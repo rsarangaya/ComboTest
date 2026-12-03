@@ -108,12 +108,15 @@ S.arms = { launcher: false };            // you start with your hands; the light
 const outside = { x: 0, y: 0, z: 0, yaw: 0 };   // where to come back to after an interior
 
 // ───────────────────────── input ─────────────────────────
+let kbLocked = false;
 const keys = new Set(), pressed = new Set();
 let mdx = 0, mdy = 0, mouseDown = false, mouseClicked = false, lastMouse = -10;
 const locked = () => document.pointerLockElement === canvas;
 function lockPointer() { try { const r = canvas.requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch {} }
 addEventListener('keydown', e => {
-  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown'].includes(e.code) || (e.ctrlKey && e.code === 'KeyW')) e.preventDefault();
+  // while playing the browser gets none of the keys: no find, print, save, reload, zoom, tab-hopping or page scroll (F11 and F12 still work)
+  if (e.code !== 'F11' && e.code !== 'F12' && e.code !== 'Escape') e.preventDefault();
+  if (running && navigator.keyboard?.lock && !kbLocked) { kbLocked = true; navigator.keyboard.lock().catch(() => {}); }   // in fullscreen this also captures Ctrl+W, Ctrl+T, Alt+Tab-style combos
   if (!keys.has(e.code)) pressed.add(e.code);
   if (running) initAudio();
   keys.add(e.code);
