@@ -251,7 +251,7 @@ export function splash(x, z, n, power) {
   for (let i = 0; i < n; i++) { const a = rr(0, 6.283), s = rr(.2, 1) * power; particle(3, x, .3, z, rr(.2, .55), .85, .93, .97, Math.cos(a) * s, rr(.6, 1.4) * power * 1.6, Math.sin(a) * s, rr(.6, 1.4)); }
 }
 // smoke is drawn as solid blobs (no translucency in the renderer), so "less opaque" means 80% fewer puffs, half the size
-export function smoke(x, y, z, size, dark = .3) { if (Math.random() > .35) return; size *= .6; particle(2, x, y, z, size, dark, dark, dark * 1.02, rr(-1, 1), rr(2, 4), rr(-1, 1), rr(1.5, 3)); }
+export function smoke(x, y, z, size, dark = .3) { if (Math.random() > .5) return; size *= .5; particle(2, x, y, z, size, dark, dark, dark * 1.02, rr(-.4, .4), rr(1.6, 3), rr(-.4, .4), rr(2, 3.8)); }
 export function fire(x, y, z, size) { particle(1, x, y, z, size, 1, rr(.35, .7), .1, rr(-1.5, 1.5), rr(2, 6), rr(-1.5, 1.5), rr(.3, .8)); }
 
 const _pq = [0, 0, 0, 1];
@@ -278,15 +278,20 @@ export function stepParticles(dt, out) {
       const drag = Math.exp(-dt * 1.5);
       P.vx[i] *= drag; P.vz[i] *= drag; P.vy[i] *= k === 1 ? 1 : Math.exp(-dt * .6);
       P.x[i] += P.vx[i] * dt; P.y[i] += P.vy[i] * dt; P.z[i] += P.vz[i] * dt;
-      if (k === 2) P.s[i] += dt * 1.6;
+      if (k === 2) {                                        // puffs billow fast, then slow down; a gentle swirl and buoyancy carry them
+        const u = P.life[i] / P.max[i], sw = P.a[i] * 1.7 + i;
+        P.s[i] += dt * (.5 + 2.4 * u);
+        P.vx[i] += Math.sin(sw) * dt * .9; P.vz[i] += Math.cos(sw * .8) * dt * .9; P.vy[i] += dt * .8 * u;
+      }
       P.a[i] += dt;
     }
     const f = P.life[i] / P.max[i];
     let s = P.s[i];
-    if (k === 0) s *= clamp(P.life[i] * 1.5, 0, 1); else if (k === 1) s *= f; else if (k === 2) s *= Math.min(1, f * 2.5); else s *= clamp(f * 3, 0, 1);
+    if (k === 0) s *= clamp(P.life[i] * 1.5, 0, 1); else if (k === 1) s *= f; else if (k === 2) s *= Math.min(1, f * 2.5) * Math.min(1, (1 - f) * 5 + .2); else s *= clamp(f * 3, 0, 1);
     qAxis(_pq, .6, .53, .6, P.a[i]);
     out.box(P.x[i], P.y[i], P.z[i], k === 1 ? M.EMIT : k === 2 ? M.SMOKE : M.SOLID, s, s, s, _pq,
-      k === 1 ? P.r[i] * (1 + f) : P.r[i], k === 1 ? P.g[i] * f + .1 : P.g[i], P.b[i], k === 0 ? .06 : k === 2 ? .85 * Math.min(1, f * 2) : 0, k === 0 ? 0 : SH.ELL);
+      k === 1 ? P.r[i] * (1 + f) : k === 2 ? P.r[i] + (1 - f) * .2 : P.r[i], k === 1 ? P.g[i] * f + .1 : k === 2 ? P.g[i] + (1 - f) * .2 : P.g[i], k === 2 ? P.b[i] + (1 - f) * .21 : P.b[i],
+      k === 0 ? .06 : k === 2 ? .85 * Math.min(1, f * 2) * Math.min(1, (1 - f) * 6 + .15) : 0, k === 0 ? 0 : SH.ELL);
   }
   if (!any) live = 0;
 }

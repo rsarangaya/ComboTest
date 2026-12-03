@@ -297,7 +297,7 @@ export function generate(progress = () => {}) {
         parks.push(lx0, lz0, lx1, lz1, y);
         if (kind === 'plaza' && bx === 0 && bz === 0) {      // fountain at the very centre of the city
           box(S, ox, y + .45, oz, M.SOLID, 12, .9, 12, 0, [.75, .72, .66], 0, 0, CYLY);
-          box(S, ox, y + .8, oz, M.SOLID, 10.6, .2, 10.6, 0, [.25, .55, .7], 0, 0, CYLY);
+          box(S, ox, y + .83, oz, M.FOUNTAIN, 10.6, .2, 10.6, 0, [.25, .55, .7], 0, 0, CYLY);   // water top 3 cm above the rim top: no z-fighting, still visible
           box(S, ox, y + 2, oz, M.SOLID, 1.2, 4, 1.2, 0, [.8, .78, .72], 0, 0, CYLY);
           box(S, ox, y + 4.1, oz, M.SOLID, 2.6, .4, 2.6, 0, [.75, .72, .66], 0, 0, CYLY);
           trunks.push(ox, oz, 6.2);

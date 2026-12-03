@@ -14,12 +14,28 @@ export const POSE = { WALK: 0, RUN: 1, IDLE: 2, SIT: 3, PHONE: 4, TALK: 5, RAG: 
 // leg cadence: walking steps scale with speed, running settles near 3 steps a second whatever the speed
 export const stride = (sp, dt) => dt * (sp > 3.4 ? 7 + sp * .45 : sp * 3.2);
 const SKIN = [[.96, .8, .66], [.86, .66, .5], [.64, .45, .32], [.45, .3, .2], [.98, .86, .74]];
+const GREY = [[.72, .72, .74], [.86, .86, .86], [.6, .6, .62]];
 const HAIR = [[.1, .07, .05], [.3, .2, .12], [.6, .45, .25], [.85, .75, .5], [.5, .5, .5], [.55, .2, .1]];
 const SHIRT = [[.85, .2, .2], [.2, .4, .8], [.95, .95, .92], [.2, .6, .35], [.95, .75, .2], [.5, .3, .6], [.15, .15, .18], [.9, .5, .6], [.3, .7, .8], [.7, .45, .3]];
 const PANTS = [[.15, .2, .35], [.2, .2, .22], [.5, .42, .3], [.3, .3, .32], [.1, .1, .12], [.6, .55, .45]];
 const SHOE = [[.1, .1, .12], [.9, .9, .9], [.35, .22, .12], [.16, .2, .35], [.5, .1, .1]];
-export function randomLook(o = {}) {
+export function randomLook(o = {}, adult = false) {
   o.skin = pick(SKIN); o.hair = pick(HAIR); o.shirt = pick(SHIRT); o.pants = pick(PANTS); o.long = Math.random() < .45; o.h = rr(.92, 1.08); o.shoe = pick(SHOE); o.slv = Math.random() < .55; o.hs = Math.random() < .12 ? 3 : Math.random() < .25 ? 2 : o.long ? 1 : 0; o.belt = Math.random() < .7; o.top = pick([0, 0, 1, 1, 2, 3, 4]); o.pack = Math.random() < .16; o.specs = Math.random() < .14; o.cap = o.hs !== 1 && o.hs !== 2 && Math.random() < .1;
+  // age and sex: 0 child, 1 adult, 2 elder. Women: long hair or a bun, dresses, bags, a narrower build. Elders: grey or bald, stooped, slower, sometimes a cane.
+  const ra = Math.random();
+  o.age = adult ? (ra < .8 ? 1 : 2) : ra < .13 ? 0 : ra < .8 ? 1 : 2; o.fem = Math.random() < .5;
+  o.dress = false; o.beard = false; o.cane = false; o.bag = false; o.stoop = 0; o.spd = 1;
+  if (o.age === 0) { o.h = rr(.58, .76); o.belt = false; o.specs = Math.random() < .08; o.top = pick([0, 0, 3, 4]); o.pack = Math.random() < .55; }
+  else if (o.age === 2) { o.h = rr(.9, 1); o.hair = pick(GREY); o.stoop = rr(.07, .16); o.spd = rr(.6, .8); o.specs = Math.random() < .5; o.cane = Math.random() < .4; o.pack = false; o.top = pick([0, 1, 2, 2]); }
+  else o.h *= o.fem ? .97 : 1.02;
+  if (o.fem) {
+    o.hs = o.age === 2 ? pick([2, 2, 0]) : pick([1, 1, 1, 2, 0]); o.belt = false; o.dress = Math.random() < (o.age === 0 ? .55 : .4);
+    o.bag = o.age !== 0 && Math.random() < .5; if (o.top === 1 || o.top === 2) o.top = 0;
+  } else {
+    o.hs = o.age === 2 && Math.random() < .3 ? 3 : o.age && Math.random() < .1 ? 1 : 0;
+    o.beard = o.age > 0 && Math.random() < (o.age === 2 ? .3 : .16);
+  }
+  o.cap = o.cap && o.hs !== 1 && o.hs !== 2 && o.hs !== 3;
   o.cop = false; o.brolly = Math.random() < .6 ? pick([[.1, .1, .12], [.75, .1, .12], [.15, .3, .6], [.9, .75, .1], [.2, .5, .3]]) : null;
   return o;
 }
@@ -28,8 +44,8 @@ function leg(buf, x, h, a, bend, p, sh) {
   limb(buf, F, x, .9 * h, 0, a, 0, -.22 * h, 0, .19, .46 * h, .19, M.SOLID, p[0], p[1], p[2], SH.CAPY);
   const ky = .9 * h - .44 * h * Math.cos(a), kz = -.44 * h * Math.sin(a), b = a + bend;
   limb(buf, F, x, ky, kz, b, 0, -.22 * h, 0, .16, .46 * h, .16, M.SOLID, p[0] * .94, p[1] * .94, p[2] * .94, SH.CAPY);
-  limb(buf, F, x, ky, kz, b, 0, -.45 * h, .06, .15, .09, .3, M.SOLID, sh[0], sh[1], sh[2], SH.BOX ?? 0);
-  limb(buf, F, x, ky, kz, b, 0, -.5 * h, .07, .155, .035, .31, M.SOLID, .09, .09, .1);                       // sole
+  limb(buf, F, x, ky, kz, b, 0, -.45 * h, .06, .16, .1, .32, M.SOLID, sh[0], sh[1], sh[2], SH.ELL);
+  limb(buf, F, x, ky, kz, b, 0, -.5 * h, .07, .16, .04, .33, M.SOLID, .09, .09, .1, SH.ELL);                       // sole
   limb(buf, F, x, ky, kz, b, 0, -.46 * h, .2, .14, .075, .12, M.SOLID, Math.min(1, sh[0] * 1.2 + .05), Math.min(1, sh[1] * 1.2 + .05), Math.min(1, sh[2] * 1.2 + .05), SH.ELL);   // toe cap
 }
 function arm(buf, sx, h, a, eb, s, k, slv, phone, tw = 0) {
@@ -44,7 +60,7 @@ function arm(buf, sx, h, a, eb, s, k, slv, phone, tw = 0) {
   if (phone) limb(buf, F, x0 + .02, ey, ez, b, 0, -.36 * h, .05, .05, .13, .03, M.SOLID, .1, .1, .1);
 }
 export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
-  const s = L.shirt, p = L.pants, k = L.skin, shoe = L.shoe || SHOE[0];
+  const s = L.shirt, p = L.pants, k = L.skin, shoe = L.shoe || SHOE[0], lc = L.dress ? k : p, sx0 = L.fem ? .245 : .27;
   if (dist > 85) {
     if (dist < 260) { qYaw(_q, yaw); buf.box(x, y + .87 * L.h, z, M.SOLID, .42, 1.75 * L.h, .3, _q, s[0], s[1], s[2], 0, SH.CAPY); }
     return;
@@ -73,6 +89,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     case POSE.LIE: armA = -.3; armB = .3; break;
     case POSE.PUNCH: { const w = L.sw ? Math.sin(Math.min(1, L.sw) * Math.PI) : 0; legA = .3; legB = -.3; armA = -1.15 - w * .6; armB = -1.0; lean = .1 + w * .12; break; }
   }
+  if (L.stoop && (pose === POSE.WALK || pose === POSE.IDLE || pose === POSE.TALK || pose === POSE.PHONE)) lean += L.stoop;
   if (L.drunk && (pose === POSE.WALK || pose === POSE.IDLE)) { const w = Math.sin(S.t * 1.7 + L.h * 11); lean += .08 + .1 * w; armA += w * .5; armB -= w * .5; legA *= .7; legB *= .7; }
   if (!q && dist < 30 && pose !== POSE.RAG && pose !== POSE.LIE) {                // blend between poses: legs, arms, lean and drop ease toward the target instead of snapping
     const m = L._s || (L._s = new Float32Array(7));
@@ -81,7 +98,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     legA = m[0]; legB = m[1]; armA = m[2]; armB = m[3]; lean = m[4]; dy = m[5];
   } else if (L._s) L._s[6] = 0;
   const h = L.h, mv = pose === POSE.WALK ? .13 : pose === POSE.RUN || pose === POSE.FLEE ? .3 : 0, tw = mv * Math.sin(ph);
-  let look = -tw * .8, pitch = -lean * .75;                                         // head counters the chest twist and stays level over a forward lean
+  let look = pose === POSE.RUN || pose === POSE.FLEE ? 0 : -tw * .25, pitch = -lean * .75;                                         // head counters the chest twist and stays level over a forward lean
   if (pose === POSE.IDLE || pose === POSE.TALK) look = Math.sin(S.t * .4 + h * 40) * .6 * Math.max(0, Math.sin(S.t * .13 + h * 9) + .25);
   else if (pose === POSE.PHONE) pitch = .18;
   if (lean || dy) {               // lean forward about the hips (local pitch), drop for sitting
@@ -90,41 +107,45 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
   const near = dist < 30, sit = pose === POSE.SIT || pose === POSE.TYPE || pose === POSE.RIDE;
   if (sit) {
     for (const sx of [-.1, .1]) {
-      part(buf, F, sx * h, .9 * h, .22 * h, .17, .18, .52 * h, M.SOLID, p[0], p[1], p[2], null, 0, SH.CAPZ);
-      part(buf, F, sx * h, .68 * h, .44 * h, .16, .46 * h, .16, M.SOLID, p[0], p[1], p[2], null, 0, SH.CAPY);
+      part(buf, F, sx * h, .9 * h, .22 * h, .17, .18, .52 * h, M.SOLID, lc[0], lc[1], lc[2], null, 0, SH.CAPZ);
+      part(buf, F, sx * h, .68 * h, .44 * h, .16, .46 * h, .16, M.SOLID, lc[0], lc[1], lc[2], null, 0, SH.CAPY);
       if (near) part(buf, F, sx * h, .2 * h, .5 * h, .15, .09, .3, M.SOLID, shoe[0], shoe[1], shoe[2], null, .03);
     }
   } else if (near) {
     const kb = pose === POSE.RUN || pose === POSE.FLEE ? 2 : pose === POSE.WALK ? .65 : pose === POSE.COWER ? 2.2 : pose === POSE.JUMP ? 1.2 : pose === POSE.RAG ? .5 : pose === POSE.SWIM ? .3 : pose === POSE.PUNCH ? .3 : 0;
     const bA = kb * Math.max(0, -Math.cos(ph)) + (pose === POSE.RUN || pose === POSE.FLEE ? .3 : 0), bB = kb * Math.max(0, Math.cos(ph)) + (pose === POSE.RUN || pose === POSE.FLEE ? .3 : 0);
-    leg(buf, .1 * h, h, legA, pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG || pose === POSE.JUMP ? kb : bA, p, shoe);
-    leg(buf, -.1 * h, h, legB, pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG || pose === POSE.JUMP ? kb : bB, p, shoe);
+    leg(buf, .1 * h, h, legA, pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG || pose === POSE.JUMP ? kb : bA, lc, shoe);
+    leg(buf, -.1 * h, h, legB, pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG || pose === POSE.JUMP ? kb : bB, lc, shoe);
   } else {
-    limb(buf, F, .1 * h, .9 * h, 0, legA, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, p[0], p[1], p[2], SH.CAPY);
-    limb(buf, F, -.1 * h, .9 * h, 0, legB, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, p[0], p[1], p[2], SH.CAPY);
+    limb(buf, F, .1 * h, .9 * h, 0, legA, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, lc[0], lc[1], lc[2], SH.CAPY);
+    limb(buf, F, -.1 * h, .9 * h, 0, legB, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, lc[0], lc[1], lc[2], SH.CAPY);
   }
+  if (L.dress && !sit) part(buf, F, 0, .74 * h, 0, .47, .5 * h, .33, M.SOLID, p[0], p[1], p[2], null, 0, SH.CYLY);       // skirt
   if (near) {            // chest, belly, belt and shoulders, so the body tapers instead of being one box
     qAxis(_q3, 0, 1, 0, tw); qAxis(_q4, 0, 1, 0, tw * .5);
     const br = 1 + .018 * Math.sin(S.t * 1.9 + h * 20);                              // breathing
-    part(buf, F, 0, 1.31 * h, 0, .44 * br, .42 * h, .25 * br, M.SOLID, s[0], s[1], s[2], _q3, .14);
-    part(buf, F, 0, 1.03 * h, 0, .37, .3 * h, .22, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q4, .1);
-    if (L.belt) part(buf, F, 0, .9 * h, 0, .385, .05 * h, .235, M.SOLID, .1, .08, .07, null, .02);
-    part(buf, F, 0, .86 * h, 0, .38, .12 * h, .23, M.SOLID, p[0], p[1], p[2], null, .06);
+    part(buf, F, 0, 1.3 * h, 0, (L.fem ? .41 : .47) * br, .46 * h, .27 * br, M.SOLID, s[0], s[1], s[2], _q3, 0, SH.ELL);
+    part(buf, F, 0, 1.47 * h, 0, L.fem ? .5 : .56, .16, .2, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q3, 0, SH.CAPX);          // rounded shoulder line
+    part(buf, F, 0, 1.02 * h, 0, L.fem ? .35 : .38, .34 * h, .235, M.SOLID, s[0] * .96, s[1] * .96, s[2] * .96, _q4, 0, SH.ELL);
+    if (L.belt) part(buf, F, 0, .9 * h, 0, .385, .05 * h, .235, M.SOLID, .1, .08, .07, null, 0, SH.CYLY);
+    part(buf, F, 0, .88 * h, 0, L.fem ? .43 : .4, .26 * h, .25, M.SOLID, p[0], p[1], p[2], null, 0, SH.ELL);
     if (L.top) {
       const tp = L.top, ts = _ts, dk = _dk; ts[0] = Math.min(1, s[0] * 1.15); ts[1] = Math.min(1, s[1] * 1.15); ts[2] = Math.min(1, s[2] * 1.15); dk[0] = s[0] * .72; dk[1] = s[1] * .72; dk[2] = s[2] * .72;
-      if (tp === 1) { part(buf, F, 0, 1.5 * h, .03, .22, .05, .2, M.SOLID, ts[0], ts[1], ts[2], _q3); part(buf, F, 0, 1.3 * h, .13, .02, .38 * h, .012, M.SOLID, dk[0], dk[1], dk[2], _q3); }
-      else if (tp === 2) { part(buf, F, 0, 1.28 * h, .131, .025, .5 * h, .012, M.METAL, .75, .75, .78, _q3); part(buf, F, 0, 1.5 * h, .02, .24, .06, .22, M.SOLID, dk[0], dk[1], dk[2], _q3); part(buf, F, 0, .99 * h, 0, .385, .05 * h, .235, M.SOLID, dk[0], dk[1], dk[2], _q4); }
+      if (tp === 1) { part(buf, F, 0, 1.5 * h, .03, .22, .05, .2, M.SOLID, ts[0], ts[1], ts[2], _q3); part(buf, F, 0, 1.36 * h, .122, .02, .26 * h, .012, M.SOLID, dk[0], dk[1], dk[2], _q3); }
+      else if (tp === 2) { part(buf, F, 0, 1.3 * h, .125, .025, .4 * h, .012, M.METAL, .75, .75, .78, _q3); part(buf, F, 0, 1.5 * h, .02, .24, .06, .22, M.SOLID, dk[0], dk[1], dk[2], _q3); part(buf, F, 0, .99 * h, 0, .385, .05 * h, .235, M.SOLID, dk[0], dk[1], dk[2], _q4); }
       else if (tp === 3) { part(buf, F, 0, 1.52 * h, -.12, .34, .22, .16, M.SOLID, s[0] * .9, s[1] * .9, s[2] * .9, _q3, 0, SH.ELL); part(buf, F, 0, 1.02 * h, .115, .3, .1, .02, M.SOLID, dk[0], dk[1], dk[2], _q4); }
       else if (tp === 4) for (let k2 = 0; k2 < 3; k2++) part(buf, F, 0, (1.2 + k2 * .12) * h, .127, .445, .045, .014, M.SOLID, .93, .93, .9, _q3);
     }
     if (L.pack) { part(buf, F, 0, 1.28 * h, -.22, .32, .42 * h, .17, M.SOLID, .16, .3, .34, _q3, .05); part(buf, F, 0, 1.12 * h, -.31, .24, .14, .06, M.SOLID, .12, .24, .28, _q3, .02); for (const sx of [-.13, .13]) part(buf, F, sx, 1.4 * h, .02, .045, .08, .27, M.SOLID, .1, .1, .12, _q3); }
-    for (const sx of [-.27, .27]) part(buf, F, sx * Math.cos(tw), 1.47 * h, -sx * Math.sin(tw), .17, .16, .17, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, null, 0, SH.ELL);
+    for (const sx of [-sx0, sx0]) part(buf, F, sx * Math.cos(tw), 1.47 * h, -sx * Math.sin(tw), .17, .16, .17, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, null, 0, SH.ELL);
     const eb = pose === POSE.RUN || pose === POSE.FLEE ? 1.6 : pose === POSE.PHONE ? 1.9 : pose === POSE.TALK ? .8 : pose === POSE.COWER ? 1.3 : pose === POSE.SIT || pose === POSE.TYPE ? 1 : pose === POSE.WAVE ? .6 : pose === POSE.WALK ? .35 : pose === POSE.HANG ? 0 : .2;
     const sw = pose === POSE.PUNCH && L.sw ? 0 : 1;
-    arm(buf, .27, h, armA, pose === POSE.PUNCH ? (L.sw ? .1 : 1.2) : eb, s, k, L.slv, pose === POSE.PHONE, tw);
-    arm(buf, -.27, h, armB, pose === POSE.PUNCH ? 1.45 : eb, s, k, L.slv, false, tw);
+    arm(buf, sx0, h, armA, pose === POSE.PUNCH ? (L.sw ? .1 : 1.2) : eb, s, k, L.slv, pose === POSE.PHONE, tw);
+    arm(buf, -sx0, h, armB, pose === POSE.PUNCH ? 1.45 : eb, s, k, L.slv, false, tw);
+    if (L.cane) part(buf, F, -.4, .43 * h, .14, .035, .86 * h, .035, M.SOLID, .35, .22, .1, null, 0, SH.CYLY);
+    if (L.bag && pose !== POSE.PUNCH) { part(buf, F, .35, .76 * h, .03, .1, .2, .28, M.SOLID, .5, .2, .16, null, .03); part(buf, F, .31, .9 * h, .03, .02, .2, .02, M.SOLID, .2, .1, .08); }
   } else {
-    part(buf, F, 0, 1.2 * h, 0, .42, .64 * h, .24, M.SOLID, s[0], s[1], s[2], null, .1);
+    part(buf, F, 0, 1.2 * h, 0, .44, .68 * h, .26, M.SOLID, s[0], s[1], s[2], null, 0, SH.ELL);
     if (dist < 60) part(buf, F, 0, 1.47 * h, 0, .5, .14, .24, M.SOLID, s[0], s[1], s[2], null, 0, SH.CAPX);
     limb(buf, F, .27, 1.47 * h, 0, armA, 0, -.3 * h, 0, .13, .64 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
     limb(buf, F, -.27, 1.47 * h, 0, armB, 0, -.3 * h, 0, .13, .64 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
@@ -150,8 +171,9 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
       part(buf, H, sx * 2.1, 0.110 * h, 0, .03, .07, .05, M.SOLID, k[0] * .94, k[1] * .94, k[2] * .94, null, 0, SH.ELL);
     }
     part(buf, H, 0, 0.085 * h, .125, .04, .06, .05, M.SOLID, k[0] * .9, k[1] * .86, k[2] * .84, null, 0, SH.ELL);
-    part(buf, H, 0, 0.045 * h, .115, .07, .014, .03, M.SOLID, k[0] * .72, k[1] * .5, k[2] * .46);
+    part(buf, H, 0, 0.045 * h, .115, .07, .014, .03, M.SOLID, L.fem ? .75 : k[0] * .72, L.fem ? .28 : k[1] * .5, L.fem ? .3 : k[2] * .46);
   }
+  if (L.beard && dist < 30) part(buf, H, 0, .03 * h, .07, .2, .12, .15, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
   if (L.cap) { part(buf, H, 0, .22 * h, .0, .27, .08, .29, M.SOLID, .7, .15, .15, null, 0, SH.ELL); part(buf, H, 0, .17 * h, .16, .22, .02, .14, M.SOLID, .62, .12, .12); }
   if (L.specs && dist < 14) { for (const sx of [-.056, .056]) part(buf, H, sx, .12 * h, .128, .075, .06, .012, M.SOLID, .1, .1, .12); part(buf, H, 0, .125 * h, .128, .03, .012, .012, M.SOLID, .1, .1, .12); }
   if (L.brolly && S.wet > .3 && dist < 90 && (pose === POSE.WALK || pose === POSE.IDLE || pose === POSE.TALK || pose === POSE.SIT)) {
@@ -218,7 +240,7 @@ function spawnCiv(v, c, px, pz) {
   }
   if (!v.city) placeOnLattice(v, c, Math.random() * n | 0, Math.random() * n | 0);
   randomLook(v);
-  v.state = ST.WALK; v.t = rr(5, 30); v.speed = rr(1.1, 1.6); v.ph = rr(0, 6); v.jog = Math.random() < .08;
+  v.state = ST.WALK; v.t = rr(5, 30); v.speed = rr(1.1, 1.6) * (v.spd || 1); v.ph = rr(0, 6); v.jog = v.age !== 2 && Math.random() < .08;
   v.drunk = S.night > .5 && Math.random() < .12; if (v.drunk) { v.jog = false; v.speed = rr(.7, 1); v.dog = null; }
   if (v.jog) v.speed = rr(3, 3.8);
   v.dog = !v.jog && Math.random() < .08 ? { x: v.x, z: v.z, yaw: 0, ph: 0, col: pick([[.6, .4, .2], [.9, .85, .7], [.15, .12, .1], [.75, .6, .35]]) } : null;
@@ -330,7 +352,7 @@ function stepCiv(v, dt, px, pz) {
     case ST.TODOOR: v.pose = POSE.WALK; if (moveTo(v.door.x, v.door.z, v.speed)) { v.active = false; } break;
     case ST.FLEE: {
       v.pose = POSE.FLEE;
-      if (moveTo(v.tx, v.tz, v.speed)) { if (v.t < 0) { v.state = ST.WALK; v.speed = rr(1.1, 1.6); v.t = rr(10, 30); nextNode(v); } else nextNode(v, v.danger); }
+      if (moveTo(v.tx, v.tz, v.speed)) { if (v.t < 0) { v.state = ST.WALK; v.speed = rr(1.1, 1.6) * (v.spd || 1); v.t = rr(10, 30); nextNode(v); } else nextNode(v, v.danger); }
       break;
     }
     case ST.DRAG: {                                                  // hauled out through the door: slides from the seat to the kerb, then hits the ground
@@ -455,7 +477,7 @@ function spawnCar(px, pz, parked = false, force = null) {
     const car = new Car(_lane[0], _lane[1], yaw, style, colorFor(style));
     car.ai = { a, b, t, parked, stuck: 0, ignore: 0, rx: _lane[0], rz: _lane[1], speed: 0 };
     car.driver = parked ? null : 'ai';
-    car.look = randomLook({});
+    car.look = randomLook({}, true);
     traffic.push(car); S.vehicles.push(car);
     return car;
   }
@@ -552,7 +574,7 @@ function busStop(car, ai, dt, target, fx, fz) {
 }
 function spawnAt(v, x, z) {
   randomLook(v); v.x = x; v.z = z; v.y = v.city.y + .1; v.yaw = rr(0, 6.28);
-  v.active = true; v.hp = undefined; v.sw = 0; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = rr(1.1, 1.6); v.jog = false; v.state = ST.WALK; v.t = rr(10, 30); v.pi = undefined;
+  v.active = true; v.hp = undefined; v.sw = 0; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = rr(1.1, 1.6) * (v.spd || 1); v.jog = false; v.state = ST.WALK; v.t = rr(10, 30); v.pi = undefined;
   snapToLattice(v); nextNode(v);
 }
 // a motorbike went into something hard: the rider comes off
@@ -560,7 +582,7 @@ export function throwRider(bike, impact) {
   if (bike.driver !== 'ai') return;
   const v = civs.find(c => !c.active); bike.driver = null; if (bike.ai) bike.ai.parked = true;
   if (!v) return;
-  v.city = cityAt(bike.x, bike.z, 10); Object.assign(v, randomLook({}), bike.look || {});
+  v.city = cityAt(bike.x, bike.z, 10); Object.assign(v, randomLook({}, true), bike.look || {});
   v.x = bike.x; v.z = bike.z; v.y = bike.y + .8; v.yaw = bike.yaw; v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0;
   knock(v, bike.vx * .9 + rr(-2, 2), 5 + impact * .2, bike.vz * .9 + rr(-2, 2));
 }
@@ -726,8 +748,18 @@ export function updateLife(dt) {
   }
   // vehicles run people over
   for (const c of S.vehicles) {
-    if (c.gone || c.kind !== 'car' || c.speed < 3 || Math.abs(c.x - px) > 200 || Math.abs(c.z - pz) > 200) continue;
+    if (c.gone || c.kind !== 'car' || Math.abs(c.x - px) > (c.speed < 3 ? 90 : 200) || Math.abs(c.z - pz) > (c.speed < 3 ? 90 : 200)) continue;
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), hl = c.st.l / 2 + .3, hw = c.st.w / 2 + .35;
+    if (c.speed < 3) {                              // parked, stopped or crawling cars are solid: people are pushed out of the body, not through it
+      for (let i = 0; i < nn; i++) {
+        const v = near[i], rx = v.x - c.x, rz = v.z - c.z; if (Math.abs(rx) > 6 || Math.abs(rz) > 6 || v.y > c.y + 2) continue;
+        const al = rx * fx + rz * fz, ac = -rx * fz + rz * fx, ph = c.st.l / 2 + .25 - Math.abs(al), pw = c.st.w / 2 + .3 - Math.abs(ac);
+        if (ph <= 0 || pw <= 0) continue;
+        const a2 = ph < pw ? Math.sign(al || 1) * (c.st.l / 2 + .25) : al, c2 = ph < pw ? ac : Math.sign(ac || 1) * (c.st.w / 2 + .3);
+        v.x = c.x + a2 * fx - c2 * fz; v.z = c.z + a2 * fz + c2 * fx;
+      }
+      continue;
+    }
     for (const v of civs) {
       if (!v.active || v.state === ST.RAG || v.state === ST.DOWN || Math.abs(v.x - c.x) > 7 || Math.abs(v.z - c.z) > 7 || v.y > c.y + 2) continue;
       const rx = v.x - c.x, rz = v.z - c.z;
@@ -783,7 +815,7 @@ export function ejectDriver(car) {
   }
   if (!v || !car.ai) return null;
   const city = cityAt(car.x, car.z, 10);
-  v.city = city; randomLook(v); if (car.look) Object.assign(v, { shirt: car.look.shirt, pants: car.look.pants, skin: car.look.skin, hair: car.look.hair });
+  v.city = city; randomLook(v); if (car.look) Object.assign(v, car.look);
   v.x = car.x + Math.cos(car.yaw) * 1.8; v.z = car.z - Math.sin(car.yaw) * 1.8; v.y = car.y; v.yaw = car.yaw + 1.6;
   v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = 6; v.jog = false;
   if (city) { v.state = ST.FLEE; v.t = 10; v.danger = [car.x, car.z]; snapToLattice(v); nextNode(v, v.danger); }
@@ -840,7 +872,7 @@ export function spawnOfficer(car) {
   let v = civs.find(c => !c.active);
   if (!v) { let bd = -1; for (const c of civs) { if (c.state === ST.RAG || c.state === ST.DOWN || c.state === ST.FIGHT || c.state === ST.DRAG || c.state === ST.COP) continue; const d = Math.hypot(c.x - car.x, c.z - car.z); if (d > bd) { bd = d; v = c; } } if (v) { if (v.state === ST.WAIT) stops[v.stop].wait--; if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; } if (v.partner) { v.partner.partner = null; v.partner = null; } } }
   if (!v) return null;
-  randomLook(v); Object.assign(v, { shirt: [.14, .22, .5], pants: [.08, .1, .18], hair: [.1, .08, .06], brolly: null, cop: true });
+  randomLook(v); Object.assign(v, { shirt: [.14, .22, .5], pants: [.08, .1, .18], hair: [.1, .08, .06], brolly: null, cop: true, age: 1, dress: false, bag: false, cane: false, beard: false, stoop: 0, spd: 1, h: rr(.98, 1.06), cap: false, hs: v.fem ? 2 : 0 });
   v.x = car.x + Math.cos(car.yaw) * 2.2; v.z = car.z - Math.sin(car.yaw) * 2.2; v.y = car.y; v.yaw = car.yaw;
   v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = 5; v.jog = false; v.city = cityAt(car.x, car.z, 10); v.hp = 200; v.state = ST.COP; v.t = 99;
   return v;

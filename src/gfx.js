@@ -306,7 +306,7 @@ struct FOut { @location(0) color: vec4f, @builtin(frag_depth) depth: f32 };
   if (i.mat == 17u || i.mat == 18u) {                 // smoke and dust: see-through by screen-door dither, thickest where you look through the middle of the puff
     let facing = abs(dot(normalize(res.yzw), rd));
     let thr = fract(52.9829189 * fract(dot(i.pos.xy, vec2f(0.06711056, 0.00583715))));
-    if (thr > i.extra * facing) { discard; }
+    if (thr > clamp(i.extra * (0.35 + facing * 1.15), 0.0, 1.0)) { discard; }
   }
   let p = ro + rd * res.x;
   let w = i.ctr + qrot(i.q, p);
@@ -665,7 +665,7 @@ void main() {
   if (vmat == 17u || vmat == 18u) {
     float facing = abs(dot(normalize(res.yzw), rd));
     float thr = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    if (thr > vextra * facing) discard;
+    if (thr > clamp(vextra * (0.35 + facing * 1.15), 0.0, 1.0)) discard;
   }
   vec3 p = ro + rd * res.x;
   vec3 w = vctr + qrot(vq, p);

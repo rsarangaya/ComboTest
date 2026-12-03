@@ -23,7 +23,7 @@ export function buildInterior(b) {
     I.axis(x, y, z, m, sx, sy, sz, c[0], c[1], c[2], extra);
     if (solid) r.solids.push([x - sx / 2, z - sz / 2, x + sx / 2, z + sz / 2, y + sy / 2]);
   };
-  const person = (x, z, yaw, act, extra = {}) => r.people.push(Object.assign(randomLook({ x, z, yaw, act, ph: rnd() * 6, t: rrs(2, 8), y: 0 }), extra));
+  const person = (x, z, yaw, act, extra = {}) => r.people.push(Object.assign(randomLook({ x, z, yaw, act, ph: rnd() * 6, t: rrs(2, 8), y: 0 }, true), extra));
   const floors = { 'Café': [M.WOOD, [.55, .38, .24]], 'Diner': [M.TILE, [.85, .85, .82]], 'Shop': [M.TILE, [.82, .82, .8]], 'Bookstore': [M.WOOD, [.5, .34, .22]],
     'Office': [M.CARPET, [.35, .4, .48]], 'Apartments': [M.TILE, [.7, .64, .55]], 'Bank': [M.TILE, [.85, .82, .76]], 'Police Station': [M.TILE, [.62, .66, .72]], 'Gun Shop': [M.WOOD, [.4, .3, .22]], 'Gym': [M.CARPET, [.25, .25, .28]],
     'Terminal': [M.TILE, [.78, .78, .76]], 'Hangar': [M.SOLID, [.45, .45, .46]], 'Lighthouse': [M.WOOD, [.5, .36, .25]] };

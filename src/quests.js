@@ -127,7 +127,7 @@ export function initQuests() {
     for (let k = 0; k < 3; k++) {
       const bx = (Math.random() * c.R * 2 | 0), bz = (Math.random() * c.R * 2 | 0);
       const x = c.x0 + bx * 48 + (Math.random() < .5 ? 7 : 41), z = c.z0 + bz * 48 + (Math.random() < .5 ? 7 : 41);
-      const g = randomLook({ x, z, y: c.y + .1, yaw: rr(0, 6.28), city: ci, name: nameOf(), ph: rr(0, 6) });
+      const g = randomLook({ x, z, y: c.y + .1, yaw: rr(0, 6.28), city: ci, name: nameOf(), ph: rr(0, 6) }, true);
       newOffer(g); Q.givers.push(g);
     }
   });

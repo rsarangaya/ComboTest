@@ -24,7 +24,8 @@ export function initTrunks(arr) {
   tGrid = new Map(); tArr = arr;
   for (let i = 0; i < arr.length; i += 3) {
     const x = arr[i], z = arr[i + 1], r = arr[i + 2];
-    for (let cx = Math.floor((x - r) / 8); cx <= Math.floor((x + r) / 8); cx++) for (let cz = Math.floor((z - r) / 8); cz <= Math.floor((z + r) / 8); cz++) {
+    const q = r + 1.6;      // margin: a wide body in a neighbouring cell still finds it
+    for (let cx = Math.floor((x - q) / 8); cx <= Math.floor((x + q) / 8); cx++) for (let cz = Math.floor((z - q) / 8); cz <= Math.floor((z + q) / 8); cz++) {
       const k = tKey(cx, cz); let l = tGrid.get(k); if (!l) tGrid.set(k, l = []); l.push(i);
     }
   }

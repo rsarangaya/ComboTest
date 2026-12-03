@@ -1,11 +1,12 @@
 // Cars, boats and planes: arcade-honest physics and box models.
 // Local axes: +z forward, +y up, +x to the vehicle's left.
 import { M } from './world.js';
-import { cityAt, onRoad, S, SH, Frame, part, qYPR, qMul, qAxis, qNorm, qRot, clamp, rr, damp, groundAt, water, wrapA, toast } from './common.js';
+import { pushTrunks, cityAt, onRoad, S, SH, Frame, part, qYPR, qMul, qAxis, qNorm, qRot, clamp, rr, damp, groundAt, water, wrapA, toast } from './common.js';
 import { drawPerson, POSE } from './life.js';
 import { hit, hitPoint, carve, explode, smoke, fire, splash, particle, supportBelow } from './city.js';
 
 const F = new Frame();
+const _tk = { x: 0, z: 0 };
 const _v = [0, 0, 0], _w = [0, 0, 0], _u = [0, 0, 0], _l = [0, 0, 0], _q = [0, 0, 0, 1];
 const QY90 = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
 
@@ -92,6 +93,7 @@ export class Car extends Vehicle {
     this.vx = nfx * vf + -nfz * vs; this.vz = nfz * vf + nfx * vs;
     // move one axis at a time against buildings
     this.moveAxis(0, this.vx * dt); this.moveAxis(2, this.vz * dt);
+    this.roundHit();
     // ground, slopes and jumps
     const g = Math.max(groundAt(this.x, this.z, this.y + .8), supportBelow(this.x, this.z, this.y + .8, .8));
     const wl = water(this.x, this.z);
@@ -187,6 +189,25 @@ export class Car extends Vehicle {
     // tyre smoke and the odd chirp when the rear lets go
     if (this.slip > .2 && this.speed > 5 && Math.random() < .5) { const bx = this.x - Math.sin(this.yaw) * this.st.l * .4, bz = this.z - Math.cos(this.yaw) * this.st.l * .4; smoke(bx + rr(-.6, .6), this.y + .25, bz + rr(-.6, .6), rr(.4, .8), .4); }
     if (driven && S.sound && S.sound.skid) S.sound.skid(clamp((this.slip - .15) * 4, 0, 1));
+  }
+  // round obstacles (trees, the plaza fountain): push the body out and cancel the speed into them
+  roundHit() {
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), h = this.st.l * .32, r = Math.min(1.05, this.st.w / 2);
+    for (let s = -1; s <= 1; s++) {
+      const ox = this.x + fx * h * s, oz = this.z + fz * h * s;
+      _tk.x = ox; _tk.z = oz; pushTrunks(_tk, r);
+      const dx = _tk.x - ox, dz = _tk.z - oz; if (!dx && !dz) continue;
+      this.x += dx; this.z += dz;
+      const d = Math.hypot(dx, dz), nx = dx / d, nz = dz / d, vn = this.vx * nx + this.vz * nz;
+      if (vn >= 0) continue;
+      const impact = -vn;
+      this.vx -= nx * vn * 1.25; this.vz -= nz * vn * 1.25; this.w *= .6;
+      if (impact > 13) {
+        this.hurt(impact * .9, 'crash ' + impact.toFixed(0) + ' m/s');
+        S.shake = Math.max(S.shake, impact / 40);
+        if (S.sound && this.driver === 'player') S.sound.crunch(impact);
+      }
+    }
   }
   touching() {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), h = this.st.l * .32, r = Math.min(1.05, this.st.w / 2);
