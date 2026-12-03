@@ -466,6 +466,12 @@ export function generate(progress = () => {}) {
       if (b.city !== ci || !b.enterable || b.ny > 12 || !b.type || b.type === 'Terminal' || b.type === 'Hangar') continue;
       const d = Math.hypot(b.x - c.cx, b.z - c.cz); if (d < bd) { bd = d; best = b; }
     }
+    let gun = null; bd = 1e9;
+    for (const b of buildings) {
+      if (b.city !== ci || !b.enterable || b.ny > 12 || !b.type || b.type === 'Terminal' || b.type === 'Hangar' || b === best) continue;
+      const d = Math.hypot(b.x - c.cx, b.z - c.cz); if (d < bd) { bd = d; gun = b; }
+    }
+    if (gun) { gun.type = 'Gun Shop'; gun.name = c.name.split(' ').pop() + ' Gun Shop'; gun.sign = [1, .6, .15]; gun.color = [.45, .36, .3]; }
     if (best) { best.type = 'Police Station'; best.name = c.name.split(' ').pop() + ' Police Station'; best.sign = [.25, .45, 1]; best.color = [.5, .56, .72]; best.police = true; }
   });
   // ── spawn points ──

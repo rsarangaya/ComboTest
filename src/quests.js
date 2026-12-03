@@ -291,7 +291,7 @@ function buildUi() {
     }
   }, true);
 }
-function say(lines, then, opts = null) { Q.dialog = { lines, opts, then, page: 0 }; render(); }
+export function say(lines, then, opts = null) { Q.dialog = { lines, opts, then, page: 0 }; render(); }
 function closeDialog() { const d = Q.dialog; Q.dialog = null; ui.dlg.style.display = 'none'; if (d && d.then) d.then(); }
 function render() {
   const d = Q.dialog; if (!d) return;

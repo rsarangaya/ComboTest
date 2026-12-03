@@ -8,6 +8,7 @@ export const ACTIONS = [
   ['run', 'Run', ['ShiftLeft', 'ShiftRight']], ['jump', 'Jump / climb / handbrake', ['Space']],
   ['interact', 'Doors and people', ['KeyE']], ['vehicle', 'Get in / out', ['KeyF']],
   ['kick', 'Kick (also right-click)', ['KeyR']], ['fists', 'Fists', ['Digit1']], ['launcher', 'Rocket launcher', ['Digit2']],
+  ['bat', 'Bat', ['Digit3']], ['pistol', 'Pistol', ['Digit4']], ['shotgun', 'Shotgun', ['Digit5']], ['smg', 'SMG', ['Digit6']],
   ['throttleUp', 'Plane: throttle up', ['ShiftLeft', 'ShiftRight']], ['throttleDown', 'Plane: throttle down', ['ControlLeft', 'KeyC']],
   ['rudderLeft', 'Plane: rudder left', ['KeyQ']], ['rudderRight', 'Plane: rudder right', ['KeyE']],
   ['view', 'Cockpit view', ['KeyV']], ['horn', 'Horn', ['KeyH']],

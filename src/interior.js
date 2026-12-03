@@ -12,7 +12,7 @@ const rrs = (a, b) => a + rnd() * (b - a);
 const picks = a => a[rnd() * a.length | 0];
 
 export function buildInterior(b) {
-  const r = room, I = r.inst; I.reset(); r.solids.length = 0; r.people.length = 0; r.plane = null; r.b = b;
+  const r = room, I = r.inst; I.reset(); r.solids.length = 0; r.people.length = 0; r.plane = null; r.shop = null; r.b = b;
   seed = (Math.abs(b.x * 73 + b.z * 31) | 0) % 2147483646 + 1;
   const along = b.door.nx !== 0;      // the door wall runs along z when the door faces ±x
   r.W = Math.min(34, (along ? b.nz : b.nx) * V - .6); r.D = Math.min(30, (along ? b.nx : b.nz) * V - .6);
@@ -25,7 +25,7 @@ export function buildInterior(b) {
   };
   const person = (x, z, yaw, act, extra = {}) => r.people.push(Object.assign(randomLook({ x, z, yaw, act, ph: rnd() * 6, t: rrs(2, 8), y: 0 }), extra));
   const floors = { 'Café': [M.WOOD, [.55, .38, .24]], 'Diner': [M.TILE, [.85, .85, .82]], 'Shop': [M.TILE, [.82, .82, .8]], 'Bookstore': [M.WOOD, [.5, .34, .22]],
-    'Office': [M.CARPET, [.35, .4, .48]], 'Apartments': [M.TILE, [.7, .64, .55]], 'Bank': [M.TILE, [.85, .82, .76]], 'Police Station': [M.TILE, [.62, .66, .72]], 'Gym': [M.CARPET, [.25, .25, .28]],
+    'Office': [M.CARPET, [.35, .4, .48]], 'Apartments': [M.TILE, [.7, .64, .55]], 'Bank': [M.TILE, [.85, .82, .76]], 'Police Station': [M.TILE, [.62, .66, .72]], 'Gun Shop': [M.WOOD, [.4, .3, .22]], 'Gym': [M.CARPET, [.25, .25, .28]],
     'Terminal': [M.TILE, [.78, .78, .76]], 'Hangar': [M.SOLID, [.45, .45, .46]], 'Lighthouse': [M.WOOD, [.5, .36, .25]] };
   const [fm, fc] = floors[b.type] || [M.TILE, [.75, .74, .7]];
   const wall = b.type === 'Hangar' ? [.6, .62, .6] : b.type === 'Café' || b.type === 'Diner' ? [.85, .78, .66] : b.type === 'Gym' ? [.8, .82, .84] : [.88, .87, .84];
@@ -116,6 +116,22 @@ export function buildInterior(b) {
       I.axis(-hw + .05, 1.8, 0, M.SOLID, .04, 1.2, 3, .97, .97, .97);
       walkers.push([0, -hd + 2.5], [hw - 1.6, hd - 2.5], [-hw + 1.5, 0]);
       person(0, 0, 0, 'walk', { path: true });
+      break;
+    }
+    case 'Gun Shop': {
+      box(0, .55, hd - 4, M.WOOD, W * .55, 1.1, .9, [.28, .2, .14]);                  // counter with a glass top
+      I.axis(0, 1.15, hd - 4, M.GLASS, W * .55, .06, 1, .6, .7, .75);
+      r.shop = { x: 0, z: hd - 3 };
+      person(0, hd - 5.2, Math.PI, 'stand', { shirt: [.5, .22, .15] });
+      for (let k = 0; k < 5; k++) {                                                   // guns on the back wall
+        const gx = -hw + 4 + k * ((W - 8) / 4);
+        I.axis(gx, 2, hd - .3, M.SOLID, .8, .12, .5, .2, .16, .12);
+        I.axis(gx, 2.2, hd - .3, M.METAL, .12, .12, .9, .2, .2, .22);
+        I.axis(gx - .15, 2, hd - .3, M.WOOD, .14, .18, .35, .4, .26, .15);
+      }
+      box(-hw + 1.5, .5, -hd + 6, M.SOLID, 1.2, 1, 1.2, [.2, .3, .2]);               // ammo crates
+      box(hw - 1.5, .5, -hd + 6, M.SOLID, 1.2, 1, 1.2, [.2, .3, .2]);
+      walkers.push([-hw + 2, 0], [hw - 2, 0]);
       break;
     }
     case 'Police Station': {

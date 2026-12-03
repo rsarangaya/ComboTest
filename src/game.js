@@ -9,7 +9,8 @@ import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior
 import { route, updateRoute, initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
 import { fight, busy, punch, kick, stepFight, startJack, stepJack, drawFighter } from './combat.js';
 import { initMenu, title, pauseMenu, hideMenu, menuOpen, bind, settings, keyOf, readSlot } from './menu.js';
-import { Q } from './quests.js';
+import { Q, say } from './quests.js';
+import { shoot, GUNS, ammoOf, addAmmo, BAT_PRICE } from './weapons.js';
 import { initPolice, stepPolice, clearWanted } from './police.js';
 import { env, updateEnv, drawRain, LABEL, clockText, skipHours, KINDS } from './env.js';
 
@@ -64,6 +65,21 @@ S.hurtPlayer = (dmg, fromX, fromZ) => {              // a punch lands on you
   if (S.sound) S.sound.oof();
   if (P.hp <= 0) knockedOut();
 };
+const nearShop = () => S.mode === 'inside' && room.shop && Math.abs(P.x - room.shop.x) < room.W * .3 && Math.abs(P.z - room.shop.z) < 1.6;
+function openShop() {
+  const opts = [], buy = (label, price, give) => opts.push([`${label} · $${price}`, () => {
+    if (Q.money < price) { toast('Not enough money', 1.5, 'bad'); if (S.sound) S.sound.nope(); } else { Q.money -= price; give(); if (S.sound) S.sound.beep(); }
+    openShop();
+  }]);
+  if (!S.arms.bat) buy('Baseball bat', BAT_PRICE, () => { S.arms.bat = true; P.weapon = 'bat'; toast('Bought a bat', 1.5, 'good'); });
+  for (const id in GUNS) {
+    const g = GUNS[id];
+    if (!S.arms[id]) buy(g.name + ` (${g.pack} rounds)`, g.price, () => { S.arms[id] = true; addAmmo(id, g.pack); P.weapon = id; toast(`Bought a ${g.name.toLowerCase()}`, 1.5, 'good'); });
+    else buy(`${g.name} ammo +${g.pack} (have ${ammoOf(id)})`, g.packPrice, () => { addAmmo(id, g.pack); toast(`${g.name} ammo: ${ammoOf(id)}`, 1.5, 'good'); });
+  }
+  opts.push(['Leave', () => {}]);
+  say([`Shopkeeper: "What can I get you?" You have $${Q.money}.`], null, opts);
+}
 // arrested: a fine, and you are let out at the nearest police station
 S.bust = () => {
   if (P.hp <= 0) return;
@@ -147,6 +163,7 @@ function initAudio() {
     horn: v => { const d = Math.hypot(v.x - P.x, v.z - P.z); const vol = clamp(.4 / (1 + d / 80), 0, .3); tone(110, 1.6, vol, 'sawtooth', 108); tone(138, 1.6, vol, 'sawtooth', 136); },
     beep: () => { tone(420, .3, .12, 'square'); tone(530, .3, .1, 'square'); },
     door: () => tone(660, .12, .08, 'sine', 880),
+    shot: id => { burst(id === 'shotgun' ? .25 : .09, 2600, 300, id === 'shotgun' ? .5 : .28); tone(id === 'shotgun' ? 70 : 140, .1, .2, 'square', 40); },
     nope: () => { tone(220, .15, .1, 'square'); setTimeout(() => tone(180, .2, .1, 'square'), 140); },
   };
 }
@@ -524,6 +541,16 @@ function drawPlayer(buf, sh) {
       part(buf, F, -.32, 1.6, .66, .24, .24, .1, M.SOLID, .1, .1, .1, null, 0, SH.CYLZ);
     }
   }
+  if (S.mode === 'foot') {
+    const g = GUNS[P.weapon];
+    if (g || P.weapon === 'bat') {
+      qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
+      if (P.weapon === 'pistol') part(buf, F, -.3, 1.2, .42, .07, .13, .3, M.METAL, .12, .12, .13);
+      else if (P.weapon === 'shotgun') { part(buf, F, -.3, 1.25, .55, .07, .09, 1, M.METAL, .15, .15, .16); part(buf, F, -.3, 1.2, .0, .08, .14, .35, M.SOLID, .4, .26, .14); }
+      else if (P.weapon === 'smg') { part(buf, F, -.3, 1.22, .45, .07, .12, .5, M.METAL, .13, .13, .14); part(buf, F, -.3, 1.05, .4, .05, .22, .08, M.METAL, .1, .1, .1); }
+      else part(buf, F, -.4, 1.2, .25, .07, .85, .07, M.SOLID, .62, .44, .25);
+    }
+  }
   if (P.chute) {
     qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
     part(buf, F, 0, 6.3, 0, 6, 1.6, 3, M.SOLID, .95, .45, .15, null, 0, SH.ELL);
@@ -546,7 +573,7 @@ function placeName() {
   return P.x > 900 ? 'Mesa Island' : 'Countryside';
 }
 const HINTS = {
-  foot: () => `${keyOf('forward')}${keyOf('left')}${keyOf('back')}${keyOf('right')} move · ${keyOf('run')} run · ${keyOf('jump')} jump · ${P.weapon === 'fists' ? `Click punch · ${keyOf('kick')}/right-click kick` : 'Click fire'} · ${keyOf('fists')}/${keyOf('launcher')} weapons · ${keyOf('interact')} door/talk · ${keyOf('vehicle')} vehicle · ${keyOf('map')} map · ${keyOf('journal')} journal`,
+  foot: () => `${keyOf('forward')}${keyOf('left')}${keyOf('back')}${keyOf('right')} move · ${keyOf('run')} run · ${keyOf('jump')} jump · ${P.weapon === 'fists' || P.weapon === 'bat' ? `Click ${P.weapon === 'bat' ? 'swing' : 'punch'} · ${keyOf('kick')}/right-click kick` : GUNS[P.weapon] ? `Click fire · ${ammoOf(P.weapon)} rounds` : 'Click fire'} · ${keyOf('fists')}-${keyOf('smg')} weapons · ${keyOf('interact')} door/talk · ${keyOf('vehicle')} vehicle · ${keyOf('map')} map · ${keyOf('journal')} journal`,
   swim: () => `${keyOf('forward')}${keyOf('left')}${keyOf('back')}${keyOf('right')} swim · ${keyOf('jump')} climb out · ${keyOf('vehicle')} board a boat`,
   car: () => `${keyOf('forward')}/${keyOf('back')} drive · ${keyOf('left')}/${keyOf('right')} steer · ${keyOf('jump')} handbrake · ${keyOf('horn')} horn · ${keyOf('vehicle')} get out`,
   boat: () => `${keyOf('forward')}/${keyOf('back')} throttle · ${keyOf('left')}/${keyOf('right')} steer · ${keyOf('vehicle')} get out`,
@@ -573,6 +600,7 @@ function updateHud(stats) {
     if (P.deck && P.deck.type === 'ferry') pr = (pr ? pr + ' · ' : '') + 'Riding the ferry';
   } else if (S.mode === 'inside') {
     if (Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) pr = `<b>${keyOf('interact')}</b> Leave`;
+    else if (nearShop()) pr = `<b>${keyOf('interact')}</b> Browse weapons`;
   }
   setText(hud.prompt, pr); show(hud.prompt, !!pr);
   // gauge
@@ -588,7 +616,7 @@ function updateHud(stats) {
     setText(hud.gauge, html);
   }
   show(hud.gauge, !!v);
-  show(hud.cross, (S.mode === 'foot' && P.weapon === 'launcher') || (S.mode === 'plane' && !cam.cockpit));
+  show(hud.cross, (S.mode === 'foot' && (P.weapon === 'launcher' || !!GUNS[P.weapon])) || (S.mode === 'plane' && !cam.cockpit));
   if (S.msg) { setText(hud.toast, S.msg.text); hud.toast.className = S.msg.kind || ''; show(hud.toast, true); } else show(hud.toast, false);
   show(hud.perf, showPerf);
   if (showPerf) setText(hud.perf, stats);
@@ -762,6 +790,7 @@ function frame(now) {
     P.weapon = 'fists';
     if (locked() && !fight.jack) { if (mouseClicked) punch(); if (rightClicked || tap('kick')) kick(); }
     if (tap('interact') && Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) leaveBuilding();
+    else if (tap('interact') && nearShop()) openShop();
   } else if (v) {
     if (v.wrecked && S.mode !== 'plane') { toast(v.kind === 'car' ? 'Car destroyed' : 'Boat destroyed', 2, 'bad'); exitVehicle(); }
     else if (S.mode === 'plane') {
@@ -792,13 +821,16 @@ function frame(now) {
     else stepFoot(dt);
     stepFight(dt, P);
     if (tap('fists') && P.weapon !== 'fists') { P.weapon = 'fists'; toast('Fists', 1); }
+    if (tap('bat')) { if (S.arms.bat) { P.weapon = 'bat'; toast('Bat', 1); } else toast('You do not own a bat. Try a gun shop.', 1.8); }
+    for (const id of ['pistol', 'shotgun', 'smg']) if (tap(id)) { if (S.arms[id]) { P.weapon = id; toast(`${GUNS[id].name} · ${ammoOf(id)} rounds`, 1.2); } else toast(`You do not own a ${GUNS[id].name.toLowerCase()}. Try a gun shop.`, 1.8); }
     if (tap('launcher')) { if (S.arms.launcher) { P.weapon = 'launcher'; toast('Rocket launcher', 1); } else toast('You do not have a launcher yet', 1.5); }
-    if (S.mode === 'foot' && P.weapon === 'fists' && locked() && !fight.jack) { if (mouseClicked) punch(); if (rightClicked || tap('kick')) kick(); }
+    if (S.mode === 'foot' && (P.weapon === 'fists' || P.weapon === 'bat') && locked() && !fight.jack) { if (mouseClicked) punch(); if (rightClicked || tap('kick')) kick(); }
     if (!fight.jack && tap('vehicle')) { const nv = nearestVehicle(); if (nv) enterVehicle(nv); }
     const gv = giverNear(P.x, P.z);
     if (tap('interact') && gv) talkTo(gv);
     else if (tap('interact') && S.door && S.mode === 'foot') enterBuilding(S.door);
     if (mouseDown && S.mode === 'foot' && locked() && P.weapon === 'launcher') fireFromPlayer();
+    else if (S.mode === 'foot' && locked() && !fight.jack && GUNS[P.weapon] && P.fireCD <= 0 && (GUNS[P.weapon].auto ? mouseDown : mouseClicked)) shoot(P, cam, P.weapon, dt);
   }
 
   // ── world ──

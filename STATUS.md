@@ -19,6 +19,9 @@ Last updated 2026-12-02. What works, what play-testing found, and what is known 
 ## Police
 Wanted stars top right. Tests: `tools/police.cjs` (response, arrest, escape, station interior), `tools/police_chase.cjs` (getaway at 150 km/h, cops follow at about 85 km/h), `tools/police_stop.cjs` (arrest while sitting in a car). All three pass; no page errors.
 
+## Weapons
+Keys 1 fists, 2 launcher, 3 bat, 4 pistol, 5 shotgun, 6 SMG (rebindable). Bought at each town's Gun Shop (stand at the counter, E): bat $70, pistol $220, shotgun $480, SMG $850, ammo packs $40-90. Guns are hitscan from the crosshair (`src/weapons.js`); bat is melee at 2.4x fist damage. Test: `tools/weapons.cjs` (witness rule, shopping, a pistol round that hit a civilian for 15). Not yet: reload, police shooting back, weapon drops, gun sounds beyond a synthesised bang.
+
 ## Performance (measured)
 
 There was no GPU in the build container, so these figures are from CPU-emulated rendering. Real frame rates need a real device: press **P** in game.

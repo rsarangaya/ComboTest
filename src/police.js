@@ -2,17 +2,25 @@
 // officers step out and arrest you. Break line of sight for a while, change vehicles or duck inside to lose them.
 import { S, toast } from './common.js';
 import { hooks } from './city.js';
-import { spawnPatrol, spawnOfficer, stepPatrolCars } from './life.js';
+import { spawnPatrol, spawnOfficer, stepPatrolCars, witnessCount } from './life.js';
+import { room } from './interior.js';
 
 const STARS = [0, 10, 35, 70, 110, 160];           // heat needed for each wanted level
 const MAX_HEAT = 200;
-let heat = 0, level = 0, unseen = 0, dispatchT = 0, hold = 0, seenVeh = null, el = null, label = null, lastShown = -1;
+let witnessed = -99, heat = 0, level = 0, unseen = 0, dispatchT = 0, hold = 0, seenVeh = null, el = null, label = null, lastShown = -1;
 
 export function initPolice() {
   S.wanted = 0; S.heat = 0; S.copTouch = 0;
   el = document.getElementById('wanted');
-  S.crime = (amt) => {
-    if (S.mode === 'plane' && S.player.y > 150) return;
+  // a crime only counts when somebody saw it: a civilian or driver with a clear line, someone in the room, or police already on your tail
+  S.crime = (amt, skip = null) => {
+    const P = S.player, tv = S.vehicle || P;
+    if (S.mode === 'plane' && P.y > 150) return;
+    let n;
+    if (S.mode === 'inside') n = room.people.reduce((a, q) => a + (q.act !== 'down' && Math.hypot(q.x - P.x, q.z - P.z) < 18 ? 1 : 0), 0);
+    else n = witnessCount(tv.x, (tv.y || 0) + 1.4, tv.z, 34, skip);
+    if (!n && !(level > 0 && unseen < 10)) return;
+    if (!level && heat <= 0) witnessed = S.t;
     heat = Math.min(MAX_HEAT, heat + amt); unseen = 0; seenVeh = S.vehicle;
   };
   hooks.explosion.push((x, y, z, power, from) => { if (from === null || from === S.vehicle) S.crime(14); });

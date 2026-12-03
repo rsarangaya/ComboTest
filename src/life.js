@@ -2,7 +2,7 @@
 // Only what is near the player is simulated and drawn in full; the rest is recycled around them.
 import { M, BLOCK } from './world.js';
 import { S, SH, Frame, part, limb, qYaw, qYPR, qAxis, qMul, clamp, rr, pick, wrapA, damp, groundAt, water, cityAt } from './common.js';
-import { hooks, hitPoint, splash } from './city.js';
+import { hooks, hitPoint, splash, raycast } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
 
 const F = new Frame();
@@ -220,7 +220,7 @@ export function hurtCiv(v, dmg, dx, dz, down) {
   if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .3; }
   if (v.cop) return;
   v.hp -= dmg;
-  if (S.crime) S.crime(v.hp <= 0 || down ? 9 : 5);
+  if (S.crime) S.crime(v.hp <= 0 || down ? 9 : 5, v.hp <= 0 || down ? v : null);
   if (v.hp <= 0 || down) { knock(v, dx * (down ? 9 : 6) + rr(-1, 1), down ? 4 : 3, dz * (down ? 9 : 6) + rr(-1, 1)); if (v.hp <= 0) v.hp = 14; return; }
   v.x += dx * .3; v.z += dz * .3;                                    // a stagger, not a launch
   if (v.state === ST.FIGHT) return;
@@ -680,7 +680,7 @@ export function updateLife(dt) {
     for (const v of civs) {
       if (!v.active || v.state === ST.RAG || v.state === ST.DOWN || Math.abs(v.x - c.x) > 7 || Math.abs(v.z - c.z) > 7 || v.y > c.y + 2) continue;
       const rx = v.x - c.x, rz = v.z - c.z;
-      if (Math.abs(rx * fx + rz * fz) < hl && Math.abs(-rx * fz + rz * fx) < hw) { knock(v, c.vx * .9 + rr(-2, 2), 4 + c.speed * .25, c.vz * .9 + rr(-2, 2)); if (c.driver === 'player' && S.crime) S.crime(18); }
+      if (Math.abs(rx * fx + rz * fz) < hl && Math.abs(-rx * fz + rz * fx) < hw) { knock(v, c.vx * .9 + rr(-2, 2), 4 + c.speed * .25, c.vz * .9 + rr(-2, 2)); if (c.driver === 'player' && S.crime) S.crime(18, v); }
     }
   }
   // traffic around the player
@@ -752,6 +752,32 @@ export function pullDriver(car, lx, lz) {
   if (d.bench >= 0) d.bench = -1;
   if (S.crime) S.crime(car.st.siren ? 45 : 22);
   d.state = ST.DRAG; d.t = .5; d.drag = { car, lx, lz, dur: .5, side: lx * Math.cos(car.yaw) - lz * Math.sin(car.yaw) > 0 ? 1 : -1 }; d.pose = POSE.RIDE;
+}
+// people who can see a point: awake civilians with a clear line, and drivers
+export function witnessCount(x, y, z, r, skip) {
+  let n = 0;
+  for (const v of civs) {
+    if (!v.active || v === skip || v.state === ST.RAG || v.state === ST.DOWN || v.state === ST.SWIM) continue;
+    const dx = v.x - x, dz = v.z - z; if (Math.abs(dx) > r || Math.abs(dz) > r) continue;
+    const dy = v.y + 1.6 - y, L = Math.hypot(dx, dy, dz); if (L > r) continue;
+    if (L > 3 && raycast(x, y, z, dx / L, dy / L, dz / L, L, 1) < L - 1.5) continue;
+    n++;
+  }
+  for (const c of traffic) if (c.driver === 'ai' && !c.ai.parked && !c.wrecked && Math.hypot(c.x - x, c.z - z) < r * .8) n++;
+  return n;
+}
+// the nearest person along a ray (a bullet), within maxT
+export function rayCiv(ox, oy, oz, dx, dy, dz, maxT) {
+  let best = null, bt = maxT;
+  for (const v of civs) {
+    if (!v.active || v.state === ST.SWIM || v.state === ST.SIT) continue;
+    for (const h of v.state === ST.RAG || v.state === ST.DOWN ? [.3] : [.4, 1, 1.55]) {
+      const rx = v.x - ox, ry = v.y + h - oy, rz = v.z - oz, t = rx * dx + ry * dy + rz * dz;
+      if (t < 0 || t > bt) continue;
+      if (rx * rx + ry * ry + rz * rz - t * t < .17) { bt = t; best = v; }
+    }
+  }
+  return best ? { v: best, t: bt } : null;
 }
 // police: a patrol car out of sight, and an officer stepping out of one
 export function spawnPatrol(px, pz) {

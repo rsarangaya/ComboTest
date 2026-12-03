@@ -49,10 +49,11 @@ export function punch() {
 export function kick() { if (!fight.move && !fight.jack) { fight.move = 'kick'; fight.t = 0; fight.hit = false; } }
 
 // strike whatever is in front: people go flying a little, cars take a dent
-function strike(P, reach, force, lift, label) {
+function strike(P, reach0, force, lift, label) {
+  const bat = P.weapon === 'bat', reach = reach0 + (bat ? .6 : 0);
   const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
   let landed = false;
-  const dmg = force * .9, down = label === 'Kick';
+  const dmg = force * .9 * (bat ? 2.4 : 1), down = label === 'Kick';
   const inArc = (x, z) => { const rx = x - P.x, rz = z - P.z, d = Math.hypot(rx, rz); return d <= reach + .4 && (rx * fx + rz * fz) / (d || 1) >= .35; };
   if (S.mode === 'inside') {                         // the room has its own people, and no street outside to hit
     for (const p of room.people) if (inArc(p.x, p.z)) { hurtPerson(p, dmg, fx, fz, down); landed = true; }
