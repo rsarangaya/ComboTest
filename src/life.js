@@ -322,9 +322,13 @@ function latN(c) { return c.R * 4; }
 function placeOnLattice(v, c, i, j) { v.city = c; v.i = i; v.j = j; v.x = latX(c, i); v.z = latZ(c, j); v.y = c.y + .1; }
 function nextNode(v, away = null) {
   const c = v.city, n = latN(c);
-  const opts = [];
+  let opts = [];
   if (v.i > 0) opts.push(v.i - 1, v.j); if (v.i < n - 1) opts.push(v.i + 1, v.j);
   if (v.j > 0) opts.push(v.i, v.j - 1); if (v.j < n - 1) opts.push(v.i, v.j + 1);
+  if (v.lod === 0 && opts.length > 2) {                               // prefer a way that is not blocked by a wall or prop
+    const clr = []; for (let k = 0; k < opts.length; k += 2) if (clearPath(v.x, v.z, latX(c, opts[k]), latZ(c, opts[k + 1]), v.y)) clr.push(opts[k], opts[k + 1]);
+    if (clr.length >= 2) opts = clr;
+  }
   let bi = 0;
   if (away) {
     let bd = -1;
@@ -410,6 +414,16 @@ function slide(v, mx, mz) {
   }
   v.x += mx; v.z += mz; return true;
 }
+// a moving car heading toward this person within about 22 m
+function carComing(v) {
+  for (const o of S.vehicles) {
+    if (o.kind !== 'car' || o.gone || o.speed < 2) continue;
+    const dx = v.x - o.x, dz = v.z - o.z; if (Math.abs(dx) > 22 || Math.abs(dz) > 22) continue;
+    const fx = Math.sin(o.yaw), fz = Math.cos(o.yaw);
+    if (dx * fx + dz * fz > 0 && dx * fx + dz * fz < 22 && Math.abs(dx * fz - dz * fx) < 6) return true;
+  }
+  return false;
+}
 function clearPath(x0, z0, x1, z1, y) { for (let k = 1; k <= 6; k++) if (hitPoint(x0 + (x1 - x0) * k / 6, y + .9, z0 + (z1 - z0) * k / 6, .3)) return false; return true; }
 function snapToLattice(v) {
   const c = v.city, n = latN(c);
@@ -467,6 +481,10 @@ export function hurtCiv(v, dmg, dx, dz, down) {
 }
 function stepCiv(v, dt, px, pz) {
   v.t -= dt;
+  if (v.watch > 0) {                                                  // watching a fight: face it, stand still, then carry on
+    if (v.state === ST.WALK || v.state === ST.IDLE || v.state === ST.WAIT) { v.watch -= dt; v.yaw += wrapA(Math.atan2(v.wx - v.x, v.wz - v.z) - v.yaw) * damp(6, dt); v.pose = POSE.IDLE; v.ph += dt; return; }
+    v.watch = 0;
+  }
   const moveTo = (tx, tz, sp) => {
     const dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz);
     if (d < .05) return true;
@@ -487,6 +505,11 @@ function stepCiv(v, dt, px, pz) {
   };
   switch (v.state) {
     case ST.WALK: {
+      if (v.lod === 0 && v.city && v.pi !== undefined) {                 // at the kerb with a car coming: wait for it to pass
+        const cross = (v.i !== v.pi && (Math.max(v.i, v.pi) & 1) === 0) || (v.j !== v.pj && (Math.max(v.j, v.pj) & 1) === 0);
+        if (cross && Math.hypot(v.x - latX(v.city, v.pi), v.z - latZ(v.city, v.pj)) < 3 && carComing(v) && (v.cw = (v.cw || 0) + dt) < 6) { v.pose = POSE.IDLE; v.ph += dt; break; }
+        if (!cross) v.cw = 0;
+      }
       const hurry = S.wet > .5 && !v.brolly && !v.dog;                       // caught in the rain without an umbrella: pick up the pace
       v.pose = v.jog || (hurry && S.wet > .75) ? POSE.RUN : POSE.WALK;
       if (moveTo(v.tx, v.tz, hurry ? Math.max(v.speed * 1.5, 2.2) : v.speed)) {
@@ -759,12 +782,21 @@ function driveAI(car, dt) {
     if (P && S.mode === 'foot') check(P.x, P.z, 1.6);
     for (const v of civs) if (v.active && v.lod < 2 && v.state !== ST.SIT && Math.abs(v.x - car.x) < 25 && Math.abs(v.z - car.z) < 25) check(v.x, v.z, 1.4);
   }
+  // static obstacles ahead: probe straight and a little to each side, slow for what is in the way and steer off it
+  let bias = 0;
+  if (ai.ignore <= 0 && !ai.chase) {
+    const probe = ang => { const sx = Math.sin(car.yaw + ang), sz = Math.cos(car.yaw + ang); for (let d = 3; d <= reach + 2; d += 3) if (hitPoint(car.x + sx * d, car.y + .9, car.z + sz * d, .5)) return d; return 1e9; };
+    const wc = probe(0), wl = probe(.45), wr = probe(-.45);
+    if (wc < 1e9) block = Math.min(block, wc);
+    if (wl < 1e9 && wr >= 1e9) bias = .7; else if (wr < 1e9 && wl >= 1e9) bias = -.7; else if (wl < 1e9 && wr < 1e9) block = Math.min(block, Math.min(wl, wr));
+    if (wl < 1e9 || wr < 1e9) target = Math.min(target, 8);
+  }
   if (block < 1e9) target = Math.min(target, Math.max(0, (block - car.st.l / 2 - 2.5) * .9));
   if (car.st.body === 'bus' && !hw) target = busStop(car, ai, dt, target, fx, fz);
   if (car.speed < .5 && target < .5) { ai.stuck += dt; if (ai.stuck > 5) { ai.ignore = 2; ai.stuck = 0; car.horn = .4; } } else ai.stuck = 0;
   const vf = car.vx * fx + car.vz * fz;
   ctl.throttle = clamp((target - vf) * .6, -1, 1);
-  ctl.steer = clamp(err * 2.4, -1, 1);
+  ctl.steer = clamp(err * 2.4 + bias, -1, 1);
   ctl.brake = target < .3 && vf < 1.5;
   car.step(dt, ctl);
 }
@@ -939,13 +971,19 @@ function onBlast(x, y, z, power) {
 export function alarm(x, z, r = 35, melee = false) {
   for (const v of civs) {
     if (!v.active || Math.abs(v.x - x) > r || Math.abs(v.z - z) > r || v.state === ST.RAG || v.state === ST.FIGHT || v.state === ST.DRAG) continue;
-    if (melee && !v.cop && v.state !== ST.DOWN && v.state !== ST.GETUP && true) {             // a fist fight near them: they wade in
-      if (v.hp === undefined || v.hp < 14) v.hp = rr(24, 40); v.brave = true;
-      if (v.state === ST.WAIT) stops[v.stop].wait--;
-      if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
-      if (v.partner) { v.partner.partner = null; v.partner = null; }
-      v.state = ST.FIGHT; v.t = 14; v.cd = rr(.3, .8); v.sw = 0; v.hit = false;
-    } else fleeFrom(v, x, z);
+    if (melee) {                                        // fists: whoever you swing at fights back; people nearby stop and watch, then carry on; nobody joins in
+      const d = Math.hypot(v.x - x, v.z - z);
+      if (v.cop || v.state === ST.DOWN || v.state === ST.GETUP || v.state === ST.GANG) continue;
+      if (d < 2.6) {
+        if (v.hp === undefined || v.hp < 14) v.hp = rr(24, 40); v.brave = true;
+        if (v.state === ST.WAIT) stops[v.stop].wait--;
+        if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
+        if (v.partner) { v.partner.partner = null; v.partner = null; }
+        v.state = ST.FIGHT; v.t = 14; v.cd = rr(.3, .8); v.sw = 0; v.hit = false;
+      } else if (v.state === ST.WALK || v.state === ST.IDLE || v.state === ST.WAIT) { v.watch = rr(3, 6); v.wx = x; v.wz = z; }
+      continue;
+    }
+    fleeFrom(v, x, z);                                  // guns, explosions, crashes: run
   }
 }
 
