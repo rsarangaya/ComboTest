@@ -78,3 +78,4 @@ Outdoor `shade()` (WGSL + GLSL) now saturates slightly, applies a mild S-curve a
 
 ## Character detail and animation pass
 Near people (<30 m) gained: shirt styles (collar, jacket with zip, hoodie with hood, stripes), backpacks, glasses, caps, shoe soles and toe caps, cuffs, fingers and thumbs. The player wears a hoodie and backpack so the back view reads. Animation: chest twists against the hips when walking/running with shoulders and arms following, the head counter-turns and stays level over the run lean, idle people look around, breathe and blink, phone callers tilt their head. All of it is arithmetic on boxes already in the frame (about 20 extra instances per near person, none beyond 30 m), no per-frame allocation.
+Fight rig (combat.js `rig`) now matches: hoodie/jacket/collar/stripes, backpack, cap, glasses, shoe soles and knuckles while punching, kicking and carjacking. Punches and kicks run on WebGPU and WebGL2 with no page errors (not viewed).
