@@ -35,6 +35,7 @@ const WAVES = array<vec4f, 4>(${WAVE_WGSL});
 const OMEGA = array<f32, 4>(${OMEGA_WGSL});
 fn hash2(q: vec2f) -> f32 { var p3 = fract(vec3f(q.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 fn hash3(q: vec3f) -> f32 { var p3 = fract(q * 0.1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
+fn dashA(v: f32, px: f32) -> f32 { let f = fract(v); return smoothstep(0.5 - px, 0.5 + px, f) * (1.0 - smoothstep(1.0 - px * 2.0, 1.0, f)); }
 fn vnoise(p: vec2f) -> f32 {
   let i = floor(p); var f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2f(1, 0)), f.x), mix(hash2(i + vec2f(0, 1)), hash2(i + vec2f(1, 1)), f.x), f.y);
@@ -173,10 +174,11 @@ fn windows(cell: vec2f, fw: vec2f, x0: f32, x1: f32, y0: f32, y1: f32) -> f32 {
       if (dx < 5.0 || dz < 5.0) {
         base = vec3f(0.13, 0.135, 0.15) * (0.85 + 0.3 * vnoise(w.xz * 0.7));
         var mark = 0.0; var yel = 0.0;
-        if (dx < 5.0 && dz >= 9.0) { yel = step(dx, 0.13) * step(0.5, fract(w.z / 6.0)); mark = step(4.55, dx) * step(dx, 4.7); }
-        if (dz < 5.0 && dx >= 9.0) { yel = max(yel, step(dz, 0.13) * step(0.5, fract(w.x / 6.0))); mark = max(mark, step(4.55, dz) * step(dz, 4.7)); }
-        if (dx < 5.0 && dz >= 5.4 && dz < 8.6) { mark = max(mark, step(0.5, fract(w.x * 0.9)) * step(dx, 4.2)); }
-        if (dz < 5.0 && dx >= 5.4 && dx < 8.6) { mark = max(mark, step(0.5, fract(w.z * 0.9)) * step(dz, 4.2)); }
+        let px = clamp(max(gw.x, gw.y) * 0.7, 0.02, 0.6);                      // one pixel in world units: soften every painted edge by it so thin lines fade instead of shimmering
+        if (dx < 5.0 && dz >= 9.0) { yel = (1.0 - smoothstep(0.13 - px, 0.13 + px, dx)) * dashA(w.z / 6.0, px / 6.0); mark = smoothstep(4.55 - px, 4.55 + px, dx) * (1.0 - smoothstep(4.7 - px, 4.7 + px, dx)); }
+        if (dz < 5.0 && dx >= 9.0) { yel = max(yel, (1.0 - smoothstep(0.13 - px, 0.13 + px, dz)) * dashA(w.x / 6.0, px / 6.0)); mark = max(mark, smoothstep(4.55 - px, 4.55 + px, dz) * (1.0 - smoothstep(4.7 - px, 4.7 + px, dz))); }
+        if (dx < 5.0 && dz >= 5.4 && dz < 8.6) { mark = max(mark, dashA(w.x * 0.9, px * 0.9) * (1.0 - smoothstep(4.2 - px, 4.2 + px, dx))); }
+        if (dz < 5.0 && dx >= 5.4 && dx < 8.6) { mark = max(mark, dashA(w.z * 0.9, px * 0.9) * (1.0 - smoothstep(4.2 - px, 4.2 + px, dz))); }
         base = mix(base, vec3f(0.85, 0.85, 0.82), mark * fade);
         base = mix(base, vec3f(0.9, 0.72, 0.2), yel * fade);
       } else if (dx < 9.0 || dz < 9.0) {
@@ -192,8 +194,9 @@ fn windows(cell: vec2f, fw: vec2f, x0: f32, x1: f32, y0: f32, y1: f32) -> f32 {
     if (n.y > 0.5) {
       base = vec3f(0.14, 0.14, 0.16) * (0.88 + 0.25 * vnoise(w.xz * 0.6));
       let ax = abs(i.lp.x); let fade = 1.0 - clamp(lw.x * 3.0 - 0.3, 0.0, 1.0);
-      let yel = step(abs(ax - 0.22), 0.08);
-      let wht = step(abs(ax - 5.3), 0.1);
+      let hp = clamp(lw.x * 0.7, 0.02, 0.6);
+      let yel = 1.0 - smoothstep(0.08 - hp, 0.08 + hp, abs(ax - 0.22));
+      let wht = 1.0 - smoothstep(0.1 - hp, 0.1 + hp, abs(ax - 5.3));
       base = mix(base, vec3f(0.9, 0.72, 0.2), yel * fade);
       base = mix(base, vec3f(0.85, 0.85, 0.82), wht * fade);
     } else { base = vec3f(0.5, 0.49, 0.47); }
@@ -417,6 +420,7 @@ const vec4 WAVES[4] = vec4[4](${WAVE_GLSL});
 const float OMEGA[4] = float[4](${OMEGA_WGSL});
 float hash2(vec2 q) { vec3 p3 = fract(vec3(q.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float hash3(vec3 q) { vec3 p3 = fract(q * 0.1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
+float dashA(float v, float px) { float f = fract(v); return smoothstep(0.5 - px, 0.5 + px, f) * (1.0 - smoothstep(1.0 - px * 2.0, 1.0, f)); }
 float vnoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + vec2(1, 1)), f.x), f.y); }
 vec3 sunDir() { return sun.xyz; }
@@ -530,10 +534,11 @@ void main() {
       if (dx < 5.0 || dz < 5.0) {
         base = vec3(0.13, 0.135, 0.15) * (0.85 + 0.3 * vnoise(w.xz * 0.7));
         float mark = 0.0; float yel = 0.0;
-        if (dx < 5.0 && dz >= 9.0) { yel = step(dx, 0.13) * step(0.5, fract(w.z / 6.0)); mark = step(4.55, dx) * step(dx, 4.7); }
-        if (dz < 5.0 && dx >= 9.0) { yel = max(yel, step(dz, 0.13) * step(0.5, fract(w.x / 6.0))); mark = max(mark, step(4.55, dz) * step(dz, 4.7)); }
-        if (dx < 5.0 && dz >= 5.4 && dz < 8.6) mark = max(mark, step(0.5, fract(w.x * 0.9)) * step(dx, 4.2));
-        if (dz < 5.0 && dx >= 5.4 && dx < 8.6) mark = max(mark, step(0.5, fract(w.z * 0.9)) * step(dz, 4.2));
+        float px = clamp(max(gw.x, gw.y) * 0.7, 0.02, 0.6);
+        if (dx < 5.0 && dz >= 9.0) { yel = (1.0 - smoothstep(0.13 - px, 0.13 + px, dx)) * dashA(w.z / 6.0, px / 6.0); mark = smoothstep(4.55 - px, 4.55 + px, dx) * (1.0 - smoothstep(4.7 - px, 4.7 + px, dx)); }
+        if (dz < 5.0 && dx >= 9.0) { yel = max(yel, (1.0 - smoothstep(0.13 - px, 0.13 + px, dz)) * dashA(w.x / 6.0, px / 6.0)); mark = max(mark, smoothstep(4.55 - px, 4.55 + px, dz) * (1.0 - smoothstep(4.7 - px, 4.7 + px, dz))); }
+        if (dx < 5.0 && dz >= 5.4 && dz < 8.6) mark = max(mark, dashA(w.x * 0.9, px * 0.9) * (1.0 - smoothstep(4.2 - px, 4.2 + px, dx)));
+        if (dz < 5.0 && dx >= 5.4 && dx < 8.6) mark = max(mark, dashA(w.z * 0.9, px * 0.9) * (1.0 - smoothstep(4.2 - px, 4.2 + px, dz)));
         base = mix(base, vec3(0.85, 0.85, 0.82), mark * fade);
         base = mix(base, vec3(0.9, 0.72, 0.2), yel * fade);
       } else if (dx < 9.0 || dz < 9.0) {
@@ -547,8 +552,8 @@ void main() {
     if (n.y > 0.5) {
       base = vec3(0.14, 0.14, 0.16) * (0.88 + 0.25 * vnoise(w.xz * 0.6));
       float ax = abs(vlp.x); float fade = 1.0 - clamp(lw.x * 3.0 - 0.3, 0.0, 1.0);
-      base = mix(base, vec3(0.9, 0.72, 0.2), step(abs(ax - 0.22), 0.08) * fade);
-      base = mix(base, vec3(0.85, 0.85, 0.82), step(abs(ax - 5.3), 0.1) * fade);
+      base = mix(base, vec3(0.9, 0.72, 0.2), (1.0 - smoothstep(0.08 - clamp(lw.x * 0.7, 0.02, 0.6), 0.08 + clamp(lw.x * 0.7, 0.02, 0.6), abs(ax - 0.22))) * fade);
+      base = mix(base, vec3(0.85, 0.85, 0.82), (1.0 - smoothstep(0.1 - clamp(lw.x * 0.7, 0.02, 0.6), 0.1 + clamp(lw.x * 0.7, 0.02, 0.6), abs(ax - 5.3))) * fade);
     } else base = vec3(0.5, 0.49, 0.47);
   } else if (mat == 5u) {
     vec3 v = normalize(w - eye.xyz);
