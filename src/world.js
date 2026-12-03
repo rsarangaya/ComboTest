@@ -300,6 +300,7 @@ export function generate(progress = () => {}) {
           box(S, ox, y + .8, oz, M.SOLID, 10.6, .2, 10.6, 0, [.25, .55, .7], 0, 0, CYLY);
           box(S, ox, y + 2, oz, M.SOLID, 1.2, 4, 1.2, 0, [.8, .78, .72], 0, 0, CYLY);
           box(S, ox, y + 4.1, oz, M.SOLID, 2.6, .4, 2.6, 0, [.75, .72, .66], 0, 0, CYLY);
+          trunks.push(ox, oz, 6.2);
         }
         const nt = kind === 'park' ? 5 : 2;
         for (let t = 0; t < nt; t++) tree(rr(lx0 + 3, lx1 - 3), y + .15, rr(lz0 + 3, lz1 - 3), 0, rr(.8, 1.2));

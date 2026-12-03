@@ -157,12 +157,12 @@ export class Car extends Vehicle {
       FxF = Fd * dF; FxR = Fd * (1 - dF);
       if (Fb) { FxF -= sg * Fb * P.bias; FxR -= sg * Fb * (1 - P.bias); }
       if (hb) FxR -= sg * P.m * (hand ? 4.4 : 9);
-      const mu = P.mu * surf, maxF = mu * fzF, maxR = mu * fzR;
+      const mu = P.mu * surf * 1.35, maxF = mu * fzF, maxR = mu * fzR;
       FxF = clamp(FxF, -maxF * .98, maxF * .98); FxR = clamp(FxR, -maxR * .98, maxR * .98);
       // slip angles and lateral forces, reduced by what the tyre is already spending on driving and braking
       const vr = Math.max(av, 2.2);
       const aF = Math.atan2(vl + P.a * this.w, vr) - sg * d, aR = Math.atan2(vl - P.b * this.w, vr);
-      const lat = (al, B) => Math.sin(1.45 * Math.atan(B * al));
+      const lat = (al, B) => Math.sin(1.45 * Math.atan(B * al * 1.25));
       const FyF = -Math.sqrt(Math.max(0, maxF * maxF - FxF * FxF)) * lat(aF, P.B), FyR = -Math.sqrt(Math.max(0, maxR * maxR - FxR * FxR)) * lat(aR, P.B * 1.08);
       this.slip = Math.abs(aR) * clamp(av / 8, 0, 1);
       // equations of motion in the body frame
@@ -178,6 +178,7 @@ export class Car extends Vehicle {
         const wk = nvf * Math.tan(d) / P.L;
         this.w += (wk - this.w) * (1 - k) * damp(10, h); nvl *= Math.exp(-(1 - k) * 12 * h);
       }
+      if (!hand) nvl *= Math.exp(-1.6 * h * clamp(av / 9, 0, 1));          // the tyres bite: sideways speed bleeds off
       this.w = clamp(this.w, -3.2, 3.2);
       this.yaw += this.w * h;
       const gx = Math.sin(this.yaw), gz = Math.cos(this.yaw);

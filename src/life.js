@@ -1,7 +1,7 @@
 // Street life: civilians on the pavements, traffic on the road graph, the ferry and other boats, planes overhead.
 // Only what is near the player is simulated and drawn in full; the rest is recycled around them.
 import { M, BLOCK } from './world.js';
-import { S, SH, Frame, part, limb, qYaw, qYPR, qAxis, qMul, clamp, rr, pick, wrapA, damp, groundAt, water, cityAt } from './common.js';
+import { S, SH, Frame, part, limb, qYaw, qYPR, qAxis, qMul, clamp, rr, pick, wrapA, damp, groundAt, water, cityAt, pushTrunks } from './common.js';
 import { hooks, hitPoint, splash, raycast } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
 
@@ -9,7 +9,9 @@ const F = new Frame();
 const _q = [0, 0, 0, 1], _q2 = [0, 0, 0, 1];
 
 // ═══════════════════════════════ people (shared with interiors) ═══════════════════════════════
-export const POSE = { WALK: 0, RUN: 1, IDLE: 2, SIT: 3, PHONE: 4, TALK: 5, RAG: 6, LIE: 7, COWER: 8, TYPE: 9, FLEE: 10, SWIM: 11, HANG: 12, WAVE: 13, RIDE: 14, PUNCH: 15 };
+export const POSE = { WALK: 0, RUN: 1, IDLE: 2, SIT: 3, PHONE: 4, TALK: 5, RAG: 6, LIE: 7, COWER: 8, TYPE: 9, FLEE: 10, SWIM: 11, HANG: 12, WAVE: 13, RIDE: 14, PUNCH: 15, JUMP: 16 };
+// leg cadence: walking steps scale with speed, running settles near 3 steps a second whatever the speed
+export const stride = (sp, dt) => dt * (sp > 3.4 ? 7 + sp * .45 : sp * 3.2);
 const SKIN = [[.96, .8, .66], [.86, .66, .5], [.64, .45, .32], [.45, .3, .2], [.98, .86, .74]];
 const HAIR = [[.1, .07, .05], [.3, .2, .12], [.6, .45, .25], [.85, .75, .5], [.5, .5, .5], [.55, .2, .1]];
 const SHIRT = [[.85, .2, .2], [.2, .4, .8], [.95, .95, .92], [.2, .6, .35], [.95, .75, .2], [.5, .3, .6], [.15, .15, .18], [.9, .5, .6], [.3, .7, .8], [.7, .45, .3]];
@@ -44,12 +46,18 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
   if (q) F.set(x, y, z, q); else { qYaw(_q, yaw); F.set(x, y, z, _q); }
   let legA = 0, legB = 0, armA = 0, armB = 0, lean = 0, dy = 0;
   switch (pose) {
-    case POSE.WALK: legA = Math.sin(ph) * .55; legB = -legA; armA = -legA * .7; armB = legA * .7; break;
-    case POSE.RUN: case POSE.FLEE: legA = Math.sin(ph) * 1.0; legB = -legA; armA = -legA * 1.1; armB = legA * 1.1; lean = .2; break;
+    case POSE.WALK: { const s = Math.sin(ph); legA = s * .5; legB = -legA; armA = -legA * .6; armB = legA * .6; lean = .03; dy = -.03 * Math.abs(s); break; }
+    case POSE.RUN: case POSE.FLEE: {                 // a real stride: the leg reaches forward more than it trails, the knee folds on the swing, arms pump bent, the body bobs
+      const s = Math.sin(ph), a = pose === POSE.FLEE ? 1 : .85;
+      legA = -.22 + s * .72 * a; legB = -.22 - s * .72 * a;
+      armA = -.15 - s * .85 * a; armB = -.15 + s * .85 * a;
+      lean = .27; dy = -.07 + .07 * Math.abs(s); break;
+    }
     case POSE.IDLE: armA = .05 + Math.sin(ph * .3) * .04; armB = -armA; break;
     case POSE.TALK: armA = -.5 + Math.sin(ph * 2.1) * .5; armB = -.2 + Math.sin(ph * 1.7 + 1) * .3; break;
     case POSE.PHONE: armA = -2.7; armB = .05; break;
     case POSE.WAVE: armA = -2.9 + Math.sin(ph * 6) * .4; armB = .05; break;
+    case POSE.JUMP: legA = -.75; legB = .3; armA = -1.1; armB = -.5; lean = .06; break;
     case POSE.COWER: legA = legB = -1.1; armA = armB = -2.6; dy = -.45; break;
     case POSE.RIDE: dy = -.38; armA = armB = -1.15; break;
     case POSE.SIT: case POSE.TYPE: dy = -.38; armA = armB = pose === POSE.TYPE ? -1.2 + Math.sin(ph * 9) * .12 : -.5; if (pose === POSE.TYPE) armB = -1.2 + Math.sin(ph * 9 + 2) * .12; break;
@@ -71,10 +79,10 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
       if (near) part(buf, F, sx * h, .2 * h, .5 * h, .15, .09, .3, M.SOLID, shoe[0], shoe[1], shoe[2], null, .03);
     }
   } else if (near) {
-    const kb = pose === POSE.RUN || pose === POSE.FLEE ? 1.3 : pose === POSE.WALK ? .65 : pose === POSE.COWER ? 2.2 : pose === POSE.RAG ? .5 : pose === POSE.SWIM ? .3 : pose === POSE.PUNCH ? .3 : 0;
-    const bA = kb * Math.max(0, -Math.cos(ph)) + (pose === POSE.RUN || pose === POSE.FLEE ? .2 : 0), bB = kb * Math.max(0, Math.cos(ph)) + (pose === POSE.RUN || pose === POSE.FLEE ? .2 : 0);
-    leg(buf, .1 * h, h, legA, pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG ? kb : bA, p, shoe);
-    leg(buf, -.1 * h, h, legB, pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG ? kb : bB, p, shoe);
+    const kb = pose === POSE.RUN || pose === POSE.FLEE ? 2 : pose === POSE.WALK ? .65 : pose === POSE.COWER ? 2.2 : pose === POSE.JUMP ? 1.2 : pose === POSE.RAG ? .5 : pose === POSE.SWIM ? .3 : pose === POSE.PUNCH ? .3 : 0;
+    const bA = kb * Math.max(0, -Math.cos(ph)) + (pose === POSE.RUN || pose === POSE.FLEE ? .3 : 0), bB = kb * Math.max(0, Math.cos(ph)) + (pose === POSE.RUN || pose === POSE.FLEE ? .3 : 0);
+    leg(buf, .1 * h, h, legA, pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG || pose === POSE.JUMP ? kb : bA, p, shoe);
+    leg(buf, -.1 * h, h, legB, pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG || pose === POSE.JUMP ? kb : bB, p, shoe);
   } else {
     limb(buf, F, .1 * h, .9 * h, 0, legA, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, p[0], p[1], p[2], SH.CAPY);
     limb(buf, F, -.1 * h, .9 * h, 0, legB, 0, -.44 * h, 0, .18, .9 * h, .18, M.SOLID, p[0], p[1], p[2], SH.CAPY);
@@ -85,7 +93,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     if (L.belt) part(buf, F, 0, .9 * h, 0, .385, .05 * h, .235, M.SOLID, .1, .08, .07, null, .02);
     part(buf, F, 0, .86 * h, 0, .38, .12 * h, .23, M.SOLID, p[0], p[1], p[2], null, .06);
     for (const sx of [-.27, .27]) part(buf, F, sx, 1.47 * h, 0, .17, .16, .17, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, null, 0, SH.ELL);
-    const eb = pose === POSE.RUN || pose === POSE.FLEE ? 1.3 : pose === POSE.PHONE ? 1.9 : pose === POSE.TALK ? .8 : pose === POSE.COWER ? 1.3 : pose === POSE.SIT || pose === POSE.TYPE ? 1 : pose === POSE.WAVE ? .6 : pose === POSE.WALK ? .35 : pose === POSE.HANG ? 0 : .2;
+    const eb = pose === POSE.RUN || pose === POSE.FLEE ? 1.6 : pose === POSE.PHONE ? 1.9 : pose === POSE.TALK ? .8 : pose === POSE.COWER ? 1.3 : pose === POSE.SIT || pose === POSE.TYPE ? 1 : pose === POSE.WAVE ? .6 : pose === POSE.WALK ? .35 : pose === POSE.HANG ? 0 : .2;
     const sw = pose === POSE.PUNCH && L.sw ? 0 : 1;
     arm(buf, .27, h, armA, pose === POSE.PUNCH ? (L.sw ? .1 : 1.2) : eb, s, k, L.slv, pose === POSE.PHONE);
     arm(buf, -.27, h, armB, pose === POSE.PUNCH ? 1.45 : eb, s, k, L.slv, false);
@@ -240,7 +248,7 @@ function stepCiv(v, dt, px, pz) {
     const st = Math.min(d, sp * dt);
     v.x += dx / d * st; v.z += dz / d * st;
     v.yaw += wrapA(Math.atan2(dx, dz) - v.yaw) * damp(10, dt);
-    v.ph += sp * dt * 3.2;
+    v.ph += stride(sp, dt);
     return d < sp * dt + .02;
   };
   switch (v.state) {
@@ -308,7 +316,7 @@ function stepCiv(v, dt, px, pz) {
         v.pose = POSE.PUNCH; v.sw += dt / .42;
         if (!v.hit && v.sw > .5) { v.hit = true; if (d < 1.7 && S.hurtPlayer) S.hurtPlayer(rr(4, 7), v.x, v.z); }
         if (v.sw >= 1) v.sw = 0;
-      } else if (d > 1.25) { v.pose = POSE.RUN; const st = Math.min(d - 1.1, 3.4 * dt); v.x += dx / d * st; v.z += dz / d * st; v.ph += 3.4 * dt * 3.4; }
+      } else if (d > 1.25) { v.pose = POSE.RUN; const st = Math.min(d - 1.1, 3.4 * dt); v.x += dx / d * st; v.z += dz / d * st; v.ph += stride(5, dt); }
       else { v.pose = POSE.PUNCH; v.cd -= dt; if (v.cd <= 0) { v.sw = .001; v.hit = false; v.cd = rr(.9, 1.5); } }
       break;
     }
@@ -317,7 +325,7 @@ function stepCiv(v, dt, px, pz) {
       if (!(S.wanted > 0) || d > 90) { v.active = false; v.state = ST.WALK; break; }
       v.yaw += wrapA(Math.atan2(dx, dz) - v.yaw) * damp(12, dt);
       const reach = S.vehicle ? 3.3 : 1.3;
-      if (d > reach) { v.pose = POSE.RUN; const st = Math.min(d - reach + .1, 5.2 * dt); v.x += dx / d * st; v.z += dz / d * st; v.ph += 5.2 * dt * 3.4; if (v.y > S.player.y + .5 || v.y < S.player.y - .5) v.y += (S.player.y - v.y) * Math.min(1, dt * 6); }
+      if (d > reach) { v.pose = POSE.RUN; const st = Math.min(d - reach + .1, 5.2 * dt); v.x += dx / d * st; v.z += dz / d * st; v.ph += stride(5.2, dt); if (v.y > S.player.y + .5 || v.y < S.player.y - .5) v.y += (S.player.y - v.y) * Math.min(1, dt * 6); }
       else { v.pose = POSE.PUNCH; S.copTouch = (S.copTouch || 0) + dt; }
       break;
     }
@@ -367,6 +375,7 @@ function stepCiv(v, dt, px, pz) {
 // ═══════════════════════════════ traffic ═══════════════════════════════
 let NODES, adj;
 const traffic = [];
+const near = [];
 const CAR_CAP = [16, 30, 46];
 const COLORS = [[.75, .08, .08], [.1, .2, .5], [.9, .9, .9], [.12, .12, .14], [.55, .58, .6], [.15, .4, .25], [.85, .55, .1], [.35, .15, .4], [.6, .75, .85]];
 // what drives where: buses and taxis in town, trucks and coaches on the highway, a bit of everything everywhere
@@ -659,7 +668,7 @@ export function updateLife(dt) {
   // civilians: only in the city the player is in or near
   const city = cityAt(P.x, P.z, 160);
   const cap = Math.round(CIV_CAP[S.quality] * (S.night > .6 ? .45 : 1) * (S.wet > .5 ? .75 : 1));
-  let n = 0;
+  let n = 0, nn = 0;
   for (let i = 0; i < civs.length; i++) {
     const v = civs[i];
     if (!v.active) {
@@ -671,7 +680,15 @@ export function updateLife(dt) {
     v.lod = d < 85 ? 0 : d < 170 ? 1 : 2;
     // far ones think less often
     if (v.lod === 0 || v.state === ST.RAG || (frame + i) % (v.lod === 1 ? 2 : 4) === 0) stepCiv(v, v.lod === 0 || v.state === ST.RAG ? dt : dt * (v.lod === 1 ? 2 : 4), px, pz);
+    if (v.lod === 0 && v.state !== ST.RAG && v.state !== ST.DOWN && v.state !== ST.SIT && v.state !== ST.DRAG) { pushTrunks(v, .35); near[nn++] = v; }
     n++;
+  }
+  // near people don't walk through each other
+  for (let i = 0; i < nn; i++) for (let j = i + 1; j < nn; j++) {
+    const a = near[i], b = near[j], dx = b.x - a.x, dz = b.z - a.z;
+    if (Math.abs(dx) > .6 || Math.abs(dz) > .6 || Math.abs(a.y - b.y) > 1) continue;
+    const d = Math.hypot(dx, dz) || .01; if (d >= .6) continue;
+    const m = (.6 - d) * .5; a.x -= dx / d * m; a.z -= dz / d * m; b.x += dx / d * m; b.z += dz / d * m;
   }
   // vehicles run people over
   for (const c of S.vehicles) {

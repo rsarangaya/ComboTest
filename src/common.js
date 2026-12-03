@@ -17,6 +17,26 @@ export const rr = (a, b) => a + Math.random() * (b - a);
 export const pick = a => a[Math.random() * a.length | 0];
 export const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
 export const damp = (k, dt) => 1 - Math.exp(-k * dt);
+// round obstacles (tree trunks, the plaza fountain) in an 8 m grid; pushTrunks nudges anything with x, z out of them
+let tGrid = null, tArr = null;
+const tKey = (cx, cz) => (cx + 4096) * 8192 + cz + 4096;
+export function initTrunks(arr) {
+  tGrid = new Map(); tArr = arr;
+  for (let i = 0; i < arr.length; i += 3) {
+    const x = arr[i], z = arr[i + 1], r = arr[i + 2];
+    for (let cx = Math.floor((x - r) / 8); cx <= Math.floor((x + r) / 8); cx++) for (let cz = Math.floor((z - r) / 8); cz <= Math.floor((z + r) / 8); cz++) {
+      const k = tKey(cx, cz); let l = tGrid.get(k); if (!l) tGrid.set(k, l = []); l.push(i);
+    }
+  }
+}
+export function pushTrunks(o, rad) {
+  if (!tGrid) return;
+  const l = tGrid.get(tKey(Math.floor(o.x / 8), Math.floor(o.z / 8))); if (!l) return;
+  for (let j = 0; j < l.length; j++) {
+    const i = l[j], dx = o.x - tArr[i], dz = o.z - tArr[i + 1], m = tArr[i + 2] + rad, d2 = dx * dx + dz * dz;
+    if (d2 < m * m) { const d = Math.sqrt(d2) || .001; o.x += dx / d * (m - d); o.z += dz / d * (m - d); }
+  }
+}
 
 // ───────────────────────── quaternions: [x, y, z, w] ─────────────────────────
 export function qYaw(o, a) { o[0] = 0; o[1] = Math.sin(a / 2); o[2] = 0; o[3] = Math.cos(a / 2); return o; }
