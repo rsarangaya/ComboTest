@@ -275,6 +275,14 @@ const deckHit = { h: 0, v: null };
 // ───────────────────────── player on foot ─────────────────────────
 const R = .32;
 function blocked(x, y, z) { return hit(x - R, y + .25, z - R, x + R, y + 1.75, z + R); }
+function trackTut(dt) {
+  const t = Q.tut; if (S.mode !== 'foot' || Q.main > 1) return;
+  if (!t.x && !t.z) { t.x = P.x; t.z = P.z; }
+  t.moved = Math.max(t.moved, Math.hypot(P.x - t.x, P.z - t.z));
+  if (Math.hypot(P.vx, P.vz) > 6.5 && P.ground) t.ran += dt;
+  if (!P.ground && P.vy > 2) t.jumped = 1;
+  if (fight.move === 'punch') t.punched = 1; else if (fight.move === 'kick') t.kicked = 1;
+}
 function stepFoot(dt) {
   const fwd = k('forward') - k('back'), side = k('right') - k('left');
   const run = !!k('run');
@@ -754,13 +762,13 @@ function snapshot() {
   S.buildings.forEach((b, i) => { if (b.vox) dmg.push([i, packVox(b.vox)]); });
   const m = questLine();
   return { v: 1, when: Date.now(), t: S.t, seed: env.seed, dayOff: env.dayOff, p: [x, y, z, yaw],
-    q: { main: Q.main, money: Q.money, rep: Q.rep.slice(), done: Q.done, v: 2 }, arms: { ...S.arms }, dmg,
+    q: { main: Q.main, money: Q.money, rep: Q.rep.slice(), done: Q.done, v: 3 }, arms: { ...S.arms }, dmg,
     meta: { place: placeName(), story: m.title, money: Q.money, play: S.t } };
 }
 function applySave(s) {
   S.t = s.t; env.seed = s.seed; env.dayOff = s.dayOff;
   [P.x, P.y, P.z, P.yaw] = s.p; P.vx = P.vy = P.vz = 0; cam.yaw = P.yaw;
-  Object.assign(S.arms, s.arms || {}); Q.main = s.q.v >= 2 || s.q.main < 5 ? s.q.main : s.q.main + 1; Q.money = s.q.money; Q.rep = s.q.rep.slice(); Q.done = s.q.done; Q.job = null;
+  Object.assign(S.arms, s.arms || {}); Q.main = s.q.v >= 3 ? s.q.main : (s.q.v >= 2 || s.q.main < 5 ? s.q.main : s.q.main + 1) + 2; Q.money = s.q.money; Q.rep = s.q.rep.slice(); Q.done = s.q.done; Q.job = null;
   for (const [i, b64] of s.dmg) { const b = S.buildings[i]; if (b) restoreVox(b, unpackVox(b64, b.nx * b.ny * b.nz)); }
   S.mode = groundAt(P.x, P.z, P.y + 1) < water(P.x, P.z) - 1.3 ? 'swim' : 'foot';
 }
@@ -848,6 +856,7 @@ function frame(now) {
     if (fight.jack) { if (!stepJack(dt, P, c => enterVehicle(c, true))) P.vx = P.vz = 0; }
     else stepFoot(dt);
     stepFight(dt, P);
+    trackTut(dt);
     if (tap('fists') && P.weapon !== 'fists') { P.weapon = 'fists'; toast('Fists', 1); }
     if (tap('bat')) { if (S.arms.bat) { P.weapon = 'bat'; toast('Bat', 1); } else toast('You do not own a bat. Try a gun shop.', 1.8); }
     for (const id of ['pistol', 'shotgun', 'smg']) if (tap(id)) { if (S.arms[id]) { P.weapon = id; toast(`${GUNS[id].name} · ${ammoOf(id)} rounds`, 1.2); } else toast(`You do not own a ${GUNS[id].name.toLowerCase()}. Try a gun shop.`, 1.8); }

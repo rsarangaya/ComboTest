@@ -69,3 +69,6 @@ A headless player bot follows the compass, the GPS line and the prompts, using o
 - Saves drop an active side job.
 - AI traffic doesn't collide with other AI traffic (it brakes instead).
 - Saves live in the browser's local storage, so they don't carry over to another browser or device.
+
+## Tutorials as quests
+The story now opens with two tutorial steps (First Steps: walk, run, jump; Street Wise: punch, kick) tracked in `Q.tut`, and ends the scripted line with a Gun Shop step (buy a weapon; explains keys, witnesses, police). Main indices: 0 First Steps, 1 Street Wise, 2 Coffee, 3 Borrow a Car, 4 Highway North, 5 Interview, 6 First Flight, 7 Landing Practice, 8 Across the Water, 9 Keeper, 10 Condemned, 11 Gun Shop, 12+ free roam. Saves are v3 (older saves are shifted). Test: tools/tutorial.cjs.

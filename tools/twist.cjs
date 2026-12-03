@@ -5,7 +5,7 @@ module.exports = async (B) => {
   await p.waitForTimeout(2500);
   for (const [choice, label] of [[1, 'Deliver it anyway'], [2, 'Open it'], [3, 'Throw it in the sea']]) {
     await ev(async () => {
-      const qm = await import('./src/quests.js'), C = window.__combo; qm.Q.main = 9; qm.Q.job = null;
+      const qm = await import('./src/quests.js'), C = window.__combo; qm.Q.main = 12; qm.Q.job = null;
       const g = qm.Q.givers[0], b = C.S.buildings.find(b => b.door && b.city === g.city && b.type !== 'Terminal' && !b.condemned && !b.vox);
       g.taken = false; g.offer = { kind: 'courier', title: 'Parcel for ' + b.name, b, pay: 100, secs: 200, ask: '"Please deliver this."',
         twist: { text: 'The parcel is ticking softly. The note on it says DO NOT OPEN.', opts: [['Deliver it anyway', 1, -2], ['Open it', .5, 3, 'Inside: an alarm clock and a very rude birthday card.'], ['Throw it in the sea', 0, -6, 'Somebody will be very upset about this.']] } };

@@ -17,7 +17,7 @@ module.exports = async (B) => {
     if (lines.length) log(`  ${label}: ${lines.length} dialog page(s): ${lines.map(l => l.slice(0, 110)).join(' || ')}`);
     return lines;
   };
-  await ev(async () => { const qm = await import('./src/quests.js'); qm.Q.main = 7; qm.Q.money = 1000; });   // arrive at "The Keeper"
+  await ev(async () => { const qm = await import('./src/quests.js'); qm.Q.main = 9; qm.Q.money = 1000; });   // arrive at "The Keeper"
   let s = await hud(); log('START', JSON.stringify({ quest: s.quest, goal: s.goal, money: s.money }));
 
   // ── the lighthouse ──

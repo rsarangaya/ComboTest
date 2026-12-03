@@ -10,7 +10,7 @@ const FIRST = ['Nora', 'Sam', 'Priya', 'Luca', 'Hana', 'Omar', 'Elena', 'Ben', '
 const LAST = ['Walker', 'Reyes', 'Okafor', 'Novak', 'Ferris', 'Park', 'Moreau', 'Dalton', 'Singh', 'Brandt', 'Hughes', 'Lindqvist'];
 const nameOf = () => pick(FIRST) + ' ' + pick(LAST);
 
-export const Q = { money: 120, rep: [0, 0, 0], main: 0, job: null, done: 0, givers: [], dialog: null, journal: false, condemned: null };
+export const Q = { money: 120, rep: [0, 0, 0], main: 0, job: null, done: 0, givers: [], dialog: null, journal: false, condemned: null, tut: { x: 0, z: 0, moved: 0, ran: 0, jumped: 0, punched: 0, kicked: 0 } };
 const W = () => S.world;
 const cityIdx = c => W().cities.indexOf(c);
 const P = () => S.player;
@@ -34,7 +34,16 @@ const cityT = i => { const c = W().cities[i]; return { x: c.cx, z: c.cz, label: 
 const solidShare = b => { if (!b.vox) return 1; let n = 0; for (let i = 0; i < b.vox.length; i++) if (b.vox[i] === 1) n++; return n / b.vox.length; };
 
 // ───────────────────────── the story ─────────────────────────
+const T = () => Q.tut, tick = b => b ? '✓' : '○';
 const MAIN = [
+  { title: 'First Steps', hint: 'Move with the forward/back/left/right keys, hold Shift to run, tap Space to jump. Look around with the mouse.',
+    get goal() { const t = T(); return `Walk ${tick(t.moved >= 12)}  Run ${tick(t.ran >= 1.5)}  Jump ${tick(t.jumped)}`; },
+    target: () => null, done: () => T().moved >= 12 && T().ran >= 1.5 && T().jumped > 0, reward: 20,
+    after: ['Nora (text): "Good, you can walk. Fights happen on these islands, so learn to throw a punch."'] },
+  { title: 'Street Wise', hint: 'Click to punch, ' + keyOf('kick') + ' or right-click to kick. Pick a fight only when you must: people will hit back.',
+    get goal() { const t = T(); return `Punch ${tick(t.punched)}  Kick ${tick(t.kicked)}`; },
+    target: () => null, done: () => T().punched > 0 && T().kicked > 0, reward: 30,
+    after: ['Nora (text): "Now come find me. I am at a café in Port Calder."'] },
   { title: 'Coffee with Nora', goal: 'Your cousin Nora is waiting at a café in Port Calder.', hint: 'Walk to a door and press E. The arrow at the top points the way.',
     target: () => doorT(nearestBuilding(0, 'Café'), 'Café, Port Calder'), done: () => S.inside?.type === 'Café' && S.inside.city === 0, reward: 50,
     after: ['Nora: "You made it! Welcome to the islands."', 'Nora: "Your interview is at the Northfield airport terminal. My car is in the shop, but nobody here minds if you borrow one."'] },
@@ -62,6 +71,10 @@ const MAIN = [
     target: () => Q.condemned && { x: Q.condemned.x + Q.condemned.nx * V / 2, z: Q.condemned.z + Q.condemned.nz * V / 2, label: 'Condemned tower', b: Q.condemned, red: true },
     done: () => Q.condemned && solidShare(Q.condemned) < .55, reward: 500,
     after: ['Council of Mesa Ridge: "Cleanest demolition we have seen. The islands are yours."', 'People with a ! over their heads always have work. Press J for your jobs and standing.'] },
+  { title: 'Gun Shop', goal: 'Buy a weapon at a gun shop.', hint: 'Every town has a Gun Shop. Inside, stand at the counter and press E. Switch weapons with ' + keyOf('bat') + ' to ' + keyOf('smg') + '. Crimes only count when somebody sees them; police chase from one star up.',
+    target: () => { let b = null, bd = 1e9; for (const x of S.buildings) if (x.type === 'Gun Shop') { const d = Math.hypot(x.x - here().x, x.z - here().z); if (d < bd) { bd = d; b = x; } } return doorT(b, 'Gun Shop'); },
+    done: () => !!(S.arms.bat || S.arms.pistol || S.arms.shotgun || S.arms.smg), reward: 0,
+    after: ['Shopkeeper: "Keep it holstered in town. Nobody likes a show-off, least of all the police."'] },
 ];
 
 // ───────────────────────── side jobs ─────────────────────────

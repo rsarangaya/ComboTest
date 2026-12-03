@@ -10,7 +10,7 @@ module.exports = async (B) => {
       toast: S.msg?.text || '', x: Math.round(h.x), z: Math.round(h.z) }; });
   const stations = await ev(() => window.__combo.S.buildings.filter(b => b.police).map(b => ({ name: b.name, x: Math.round(b.x), z: Math.round(b.z), door: !!b.door })));
   log('stations:', JSON.stringify(stations));
-  await ev(async () => { const qm = await import('./src/quests.js'); qm.Q.main = 9; qm.Q.money = 500; });
+  await ev(async () => { const qm = await import('./src/quests.js'); qm.Q.main = 12; qm.Q.money = 500; });
 
   // 1. a crime, and the response
   log('start', JSON.stringify(await snap()));
