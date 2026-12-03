@@ -4,6 +4,7 @@ import { M, BLOCK } from './world.js';
 import { S, SH, Frame, part, limb, qYaw, qYPR, qAxis, qMul, qRot, clamp, rr, pick, wrapA, damp, groundAt, water, cityAt, pushTrunks } from './common.js';
 import { hooks, hitPoint, splash, raycast } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
+import { env } from './env.js';
 
 const F = new Frame(), H = new Frame(), _q3 = [0, 0, 0, 1], _q4 = [0, 0, 0, 1], _hp = [0, 0, 0], _ts = [0, 0, 0], _dk = [0, 0, 0];
 const _q = [0, 0, 0, 1], _q2 = [0, 0, 0, 1];
@@ -72,6 +73,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     case POSE.LIE: armA = -.3; armB = .3; break;
     case POSE.PUNCH: { const w = L.sw ? Math.sin(Math.min(1, L.sw) * Math.PI) : 0; legA = .3; legB = -.3; armA = -1.15 - w * .6; armB = -1.0; lean = .1 + w * .12; break; }
   }
+  if (L.drunk && (pose === POSE.WALK || pose === POSE.IDLE)) { const w = Math.sin(S.t * 1.7 + L.h * 11); lean += .08 + .1 * w; armA += w * .5; armB -= w * .5; legA *= .7; legB *= .7; }
   if (!q && dist < 30 && pose !== POSE.RAG && pose !== POSE.LIE) {                // blend between poses: legs, arms, lean and drop ease toward the target instead of snapping
     const m = L._s || (L._s = new Float32Array(7));
     if (!m[6]) { m[0] = legA; m[1] = legB; m[2] = armA; m[3] = armB; m[4] = lean; m[5] = dy; m[6] = 1; }
@@ -180,7 +182,7 @@ function drawDog(buf, sh, x, y, z, yaw, ph, col, dist) {
 const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11, WAIT: 12, BOARD: 13, FIGHT: 14, DRAG: 15, COP: 16 };
 const civs = [];
 let benches = [];
-const CIV_CAP = [70, 140, 220];
+const CIV_CAP = [90, 190, 330];
 
 // pavement lattice of a city: x/z index → coordinate (block corner, 7 m off the road centre)
 const latX = (c, i) => c.x0 + (i >> 1) * BLOCK + (i & 1 ? 41 : 7);
@@ -211,12 +213,13 @@ function spawnCiv(v, c, px, pz) {
   for (let tries = 0; tries < 20; tries++) {
     const i = Math.random() * n | 0, j = Math.random() * n | 0;
     const x = latX(c, i), z = latZ(c, j), d = Math.hypot(x - px, z - pz);
-    if (d < 30 || d > 210) continue;
+    if (d < 25 || d > 210 || (d > 60 && Math.random() < (d > 110 ? .85 : .4))) continue;      // most people live close enough to see
     placeOnLattice(v, c, i, j); break;
   }
   if (!v.city) placeOnLattice(v, c, Math.random() * n | 0, Math.random() * n | 0);
   randomLook(v);
   v.state = ST.WALK; v.t = rr(5, 30); v.speed = rr(1.1, 1.6); v.ph = rr(0, 6); v.jog = Math.random() < .08;
+  v.drunk = S.night > .5 && Math.random() < .12; if (v.drunk) { v.jog = false; v.speed = rr(.7, 1); v.dog = null; }
   if (v.jog) v.speed = rr(3, 3.8);
   v.dog = !v.jog && Math.random() < .08 ? { x: v.x, z: v.z, yaw: 0, ph: 0, col: pick([[.6, .4, .2], [.9, .85, .7], [.15, .12, .1], [.75, .6, .35]]) } : null;
   v.pi = undefined; v.bench = -1; v.partner = null; v.active = true; v.vx = v.vy = v.vz = 0; v.lod = 0;
@@ -697,7 +700,8 @@ export function updateLife(dt) {
   const P = S.player, px = S.camX ?? P.x, pz = S.camZ ?? P.z;
   // civilians: only in the city the player is in or near
   const city = cityAt(P.x, P.z, 160);
-  const cap = Math.round(CIV_CAP[S.quality] * (S.night > .6 ? .45 : 1) * (S.wet > .5 ? .75 : 1));
+  const rush = Math.exp(-((env.hour - 8.5) ** 2) / 2) + Math.exp(-((env.hour - 17.5) ** 2) / 2);                // commuters swell the streets twice a day
+  const cap = Math.round(CIV_CAP[S.quality] * (S.night > .6 ? .4 : 1) * (S.wet > .5 ? .7 : 1) * (1 + .18 * Math.min(1, rush)));
   let n = 0, nn = 0;
   for (let i = 0; i < civs.length; i++) {
     const v = civs[i];

@@ -49,7 +49,7 @@ const staticBuf = gfx.instances(w.statics.length / 16), staticRoundBuf = gfx.ins
 staticBuf.write(w.statics, w.statics.length / 16); staticRoundBuf.write(w.staticsRound, w.staticsRound.length / 16);
 initCity(w.buildings);
 const intactBuf = gfx.instances(intactInst.cap), voxBuf = gfx.instances(voxInst.cap);
-const dyn = new Inst(20000, 16000), dynBuf = gfx.instances(dyn.cap), dynRoundBuf = gfx.instances(dyn.r.cap);
+const dyn = new Inst(24000, 26000), dynBuf = gfx.instances(dyn.cap), dynRoundBuf = gfx.instances(dyn.r.cap);
 const shadows = new Shadows(2500), shadowBuf = gfx.instances(shadows.cap, 8);
 const roomBuf = gfx.instances(room.inst.cap), roomRoundBuf = gfx.instances(room.inst.r.cap);
 initLife(w);

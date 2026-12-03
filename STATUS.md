@@ -85,3 +85,6 @@ Fight rig (combat.js `rig`) now matches: hoodie/jacket/collar/stripes, backpack,
 
 ## World life
 Shops keep hours (Shop 8-21, Bookstore 9-20, Gym 6-23, Diner 6-1, Bank 9-17, Office 8-19, Gun Shop 8-22); the door prompt and a toast say when they open. Cafés, the terminal, hangars, lighthouse, police stations, apartments and a job's drop-off never close, so the story and jobs cannot stall. In rain, walkers without an umbrella hurry (jog in heavy rain) and bench sitters leave. Tests: tools/worldlife.cjs (hours, job exemption, rain), plus weapons/police/twist/tutorial all pass with no page errors.
+
+## More people, night life
+Population caps are now 90/190/330 (low/mid/high), up from 70/140/220, with a rush-hour swell (+18% around 8:30 and 17:30) and 40% at night. Spawns favour the 25-110 m ring (about 47 people in view within 60 m at start, was far fewer), and a 12% share of night walkers are drunk (slow, swaying). The dynamic instance buffer grew to 24000 boxes / 26000 round; a busy street uses about 3500 / 8900. Tests: tools/pop2.cjs counts visible people; police, weapons, worldlife pass.
