@@ -14,10 +14,12 @@ const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; retu
 // joint positions of the base pose (arms a little out from the body so hands do not fuse with the hips)
 export const BP = {
   pelvis: [0, .9, 0], neck: [0, 1.5, 0],
-  sh: [.215, 1.47, 0], el: [.24, 1.17, -.01], wr: [.255, .87, .005], hand: [.265, .8, .02],
+  sh: [.215, 1.47, 0], el: [.3, 1.19, -.01], wr: [.355, .92, .005], hand: [.37, .845, .02],
   hip: [.095, .9, 0], knee: [.098, .5, .01], ank: [.1, .085, -.005],
 };
-function body(x, y, z) {
+const _P = [0, 0, 0];
+// torso, arms and legs are kept apart so the weights can tell them apart (no webbing between an arm and the body)
+function parts(x, y, z, o) {
   const ax = Math.abs(x), B = BP;
   let d = cap(ax, y, z, 0, 1.5, 0, 0, 1.66, .012, .062, .056);                                              // neck
   d = smin(d, ell(ax, y, z, 0, 1.32, .0, .2, .24, .132), .05);                                           // chest
@@ -29,14 +31,13 @@ function body(x, y, z) {
   a = smin(a, cap(ax, y, z, B.el[0], B.el[1], B.el[2], B.wr[0], B.wr[1], B.wr[2], .05, .037), .03);         // forearm
   a = smin(a, ell(ax, y, z, B.hand[0], B.hand[1], B.hand[2], .034, .08, .05), .02);                        // hand
   a = smin(a, cap(ax, y, z, B.hand[0] - .03, B.hand[1] + .02, B.hand[2] + .035, B.hand[0] - .035, B.hand[1] - .03, B.hand[2] + .06, .014, .011), .02);   // thumb
-  d = smin(d, a, .05);
   let l = cap(ax, y, z, B.hip[0], B.hip[1], B.hip[2], B.knee[0], B.knee[1], B.knee[2], .108, .072);          // thigh
   l = smin(l, cap(ax, y, z, B.knee[0], B.knee[1], B.knee[2], B.ank[0], B.ank[1], B.ank[2], .07, .042), .04);  // calf
   l = smin(l, ell(ax, y, z, B.knee[0], B.knee[1] + .03, B.knee[2] + .035, .052, .06, .045), .03);           // knee cap
   l = smin(l, cap(ax, y, z, B.ank[0], .062, -.02, B.ank[0], .042, .155, .052, .04), .03);                     // foot, shoe
-  d = smin(d, l, .06);
-  return d;
+  o[0] = d; o[1] = a; o[2] = l;
 }
+function body(x, y, z) { parts(x, y, z, _P); return smin(smin(_P[0], _P[1], .03), _P[2], .06); }
 
 // ── surface nets: one vertex in every cell the surface passes through, joined into quads across sign changes ──
 function build(vox) {
@@ -102,6 +103,9 @@ export function initBody(vox = .036) {
       const id = sided && !left ? bone + 4 : bone, d = ptSeg(ax, y, z, a, b);
       cand.push([id, 1 / Math.pow(d * d + .0006, 2)]);
     }
+    parts(x, y, z, _P);
+    const dT = _P[0], dA = _P[1];
+    for (const c of cand) { const arm = c[0] === 2 || c[0] === 3 || c[0] === 6 || c[0] === 7, tor = c[0] === 0 || c[0] === 1; if (arm && dA > dT + .03) c[1] *= .02; else if (tor && dT > dA + .03) c[1] *= .02; }
     cand.sort((p, q) => q[1] - p[1]);
     const tot = cand[0][1] + cand[1][1];
     b0[v] = cand[0][0]; b1[v] = cand[1][0]; w0[v] = cand[0][1] / tot;
@@ -112,10 +116,9 @@ export function initBody(vox = .036) {
     if (y > 1.53) r = REG.SKIN;
     else if (bone === 2 || bone === 6) r = REG.SLEEVE;
     else if (bone === 3 || bone === 7) r = y < .9 ? REG.SKIN : REG.FORE;
-    else if (bone === 4 || bone === 5 || bone === 8 || bone === 9) r = y < .085 || (y < .12 && z > .02) ? REG.SHOE : (y > .84 ? REG.PANTS : REG.LEG);
-    else if (y > .93) r = y < .95 && ax < .21 ? REG.BELT : REG.SHIRT;
-    else r = y > .88 && y < .93 ? REG.BELT : REG.PANTS;
-    if (bone === 1 || bone === 0) { if (y > 1.5) r = REG.SKIN; else if (y > .93) r = REG.SHIRT; }
+    else if (y > .96) r = REG.SHIRT;                                                  // by height, so the hem and the waist are crisp lines
+    else if (y > .9 && ax < .22) r = REG.BELT;
+    else r = y < .085 || (y < .12 && z > .02) ? REG.SHOE : (y > .84 ? REG.PANTS : REG.LEG);
     reg[v] = r;
   }
   MESH = { n, pos, nrm, b0, b1, w0, reg, idx: new Uint32Array(idx) };

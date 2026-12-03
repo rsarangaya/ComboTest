@@ -71,7 +71,7 @@ function strike(P, reach0, force, lift, label) {
     if (d < c.st.w * .5 + reach + .3 && (rx * fx + rz * fz) / (d || 1) > .2) { c.hurt(force * .4, 'punched'); c.vx += fx * force * .08; c.vz += fz * force * .08; landed = true; }
   }
   if (landed) { S.shake = Math.max(S.shake, .12 + force * .01); if (S.sound) S.sound.thud?.(force); }
-  alarm(P.x, P.z, 14);
+  alarm(P.x, P.z, 14, true);
 }
 export function stepFight(dt, P) {
   fight.chainT -= dt;
