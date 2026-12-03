@@ -93,7 +93,7 @@ export function generate(progress = () => {}) {
   AIRPORT.y = CITIES[2].y;
   // flat zones: [x0, z0, x1, z1, surfaceY, blend]
   const zones = CITIES.map(c => [c.x0 - 6, c.z0 - 6, c.x1 + 6, c.z1 + 6, c.y, 70]);
-  zones.push([AIRPORT.x - AIRPORT.len / 2 - 40, AIRPORT.z - 60, AIRPORT.x + AIRPORT.len / 2 + 40, AIRPORT.apron.z1 + 42, AIRPORT.y, 90]);   // includes the terminal and hangars
+  zones.push([AIRPORT.x - AIRPORT.len / 2 - 40, AIRPORT.z - 60, AIRPORT.x + AIRPORT.len / 2 + 40, AIRPORT.apron.z1 + 42, AIRPORT.y - .4, 90, 1]);     // the land sits a little under the runway and apron slabs, so they never z-fight with it   // includes the terminal and hangars
 
   // ── highways: Catmull-Rom through the city exits and a wobble in the middle ──
   const highways = [];
@@ -190,7 +190,7 @@ export function generate(progress = () => {}) {
     let nx = hl - hr, ny = 2 * GRID, nz = hd - hu; const l = Math.hypot(nx, ny, nz);
     verts.set([-HALF + i * GRID, H[o], -HALF + j * GRID, nx / l, ny / l, nz / l], o * 6);
   }
-  const covered = (x, z) => zones.some(Z => x > Z[0] + 2 && x < Z[2] - 2 && z > Z[1] + 2 && z < Z[3] - 2);
+  const covered = (x, z) => zones.some(Z => !Z[6] && x > Z[0] + 2 && x < Z[2] - 2 && z > Z[1] + 2 && z < Z[3] - 2);
   const idx = [];
   for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
     const a = j * N + i, b = a + 1, c = a + N, d = c + 1;
@@ -353,7 +353,7 @@ export function generate(progress = () => {}) {
   // ── airport ──
   {
     const A = AIRPORT, y = A.y;
-    box(S, A.x, y - .4, A.z, M.RUNWAY, A.len, 1, A.wid, Math.PI / 2, [.2, .2, .22]);
+    box(S, A.x, y - .4, A.z, M.RUNWAY, A.wid, 1, A.len, Math.PI / 2, [.2, .2, .22]);       // the runway shader wants the length on local z; the quarter turn lays it along world x like the physics and the apron
     const ap = A.apron;
     box(S, (ap.x0 + ap.x1) / 2, y - .45, (ap.z0 + ap.z1) / 2, M.TILE, ap.x1 - ap.x0, 1, ap.z1 - ap.z0, 0, [.42, .42, .44]);
     box(S, (ap.x0 + ap.x1) / 2, y - .45, ap.z1 + 21, M.TILE, ap.x1 - ap.x0, 1, 42, 0, [.6, .6, .58]);      // landside paving under the terminal and hangars
