@@ -14,7 +14,14 @@ The next steps in order. Current state is in [STATUS.md](STATUS.md).
 
 Tutorials as quests; colour grade and road wear; character clothes, hands and animation (torso twist, head look, breathing, blinking, pose blending); shop opening hours; rain behaviour; 90/190/330 population with rush hour and drunk night walkers; `?bench` benchmark.
 
+## Done 2026-12-03b
+
+Arrest by tackle or stopped-car pull-out, cops at civilian height, braver civilians, weapons held in the hand, gangs first pass. See STATUS.md.
+
 ## Next
+
+F. **Gangs, rest of it:** gang-versus-gang turf fights, gang quests, visible weapons while idle, reputation per gang that can be repaired, drive-bys, police reacting to gang fights.
+G. **Person models:** better bodies, faces and clothing variety, and a distinct police uniform (cap, badge, vest), without making anyone taller.
 
 A. **Run `?bench` on a real GPU** (local session with the Chrome extension, or the user pastes the report) and act on the numbers: GPU time, round-shape cost, resolution scale.
 B. **Sound first** (item 10, promoted): engine note tied to speed, tyre squeal, sirens, gunshots, footsteps by surface, city and rain ambience, all generated in code.

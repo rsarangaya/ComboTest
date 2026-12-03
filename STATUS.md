@@ -99,3 +99,12 @@ Open the game with `?bench` (add `&gl` to force WebGL2) for a 45 s scripted run:
 - Not done from the night-life idea: closed-shop signs and sleeping people.
 - Fight-to-walk blending only eases the walk pose from the guard; the two drawing paths are still separate.
 - Unresolved user reports: "still happening" (which NPCs clip and through what is unknown), car grip feel, more detail on player/NPC shapes.
+
+## Round 2026-12-03b (arrests, fights, weapons in hand, gangs)
+
+- **Arrests:** officers no longer arrest by standing next to you. On foot one lunges and tackles you (you are down 2.6 s, cannot move or act, 3 damage); another kneels and cuffs you, and you are arrested only after about 1.4 s of cuffing while down. Get up first and the count falls back, with a 7 s pause before the next tackle. A stopped car (under 4 m/s) gets its driver hauled out and put down the same way. Tests: police, police_stop (extended to follow the pull-out to the arrest), police_chase.
+- **Cops** are capped at civilian height (0.96 to 1.02). Punch and kick keep your own facing, with only a gentle turn toward someone right in front.
+- **Civilians:** 60% fight back at once (was 30%), anyone hit twice has a 50% chance to turn on you, a walking partner joins in, swings come faster. Cowering is rarer (5%), short and a shallow crouch.
+- **Weapons in hand:** arms grip the gun (pistol one-handed, shotgun and SMG two-handed, bat gripped and kept in the fist through punches and kicks, launcher steadied on the shoulder). `drawHeld` in `src/life.js` builds the weapon from the hand position for anyone with `L.hold`. Checked in the in-app browser pane (real GPU).
+- **Gangs (first pass, in `src/life.js`):** three gangs (Crimson Kings, Vipers, Blue Jackals) in coloured hoodies. Crews of 3 to 5 hang about on their own turf (a hash of city district), at most about 22 members at a time. Hurt one and the whole crew attacks (bats 6 to 9, pistols keep 10 m and shoot, others punch); that gang then stays hostile on sight within 28 m for 90 s (`S.gangHate`). Not yet: gang-versus-gang fights, quests, drive-bys, pistols visible when idle.
+- **Not done:** better person models (the model code was being edited by someone else at the time), and police reacting to a gang fight unless civilians witness it.
