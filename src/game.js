@@ -568,7 +568,10 @@ function drawPlayer(buf, sh) {
   if (d < .5) return;
   const armed = S.mode === 'foot' && P.downT <= 0 && (GUNS[P.weapon] || P.weapon === 'bat' || P.weapon === 'launcher');
   P.look.hold = armed ? P.weapon : null; P.look.aim = P.aim;                    // drawPerson poses the arms around the weapon and builds it in the hand
-  if (P.downT > 0) { qYPR(_q, P.yaw, -1.5, 0); drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, POSE.LIE, P.ph, P.look, d, _q); }
+  if (P.downT > 0) {                                                            // down; in the last 0.9 s you push up, squat and stand
+    const u = clamp(P.downT / .9, 0, 1), pitch = P.downT > .9 ? -1.5 : -1.5 * u * u;
+    qYPR(_q, P.yaw, pitch, 0); drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.downT > .55 ? POSE.LIE : POSE.COWER, P.ph, P.look, d, _q);
+  }
   else if (!drawFighter(buf, sh, P, P.look)) drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
   if (P.chute) {
     qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);

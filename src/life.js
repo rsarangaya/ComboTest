@@ -90,6 +90,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
   }
   if (q) F.set(x, y, z, q); else { qYaw(_q, yaw); F.set(x, y, z, _q); }
   let legA = 0, legB = 0, armA = 0, armB = 0, lean = 0, dy = 0;
+  const h0 = L.h || 1;
   switch (pose) {
     case POSE.WALK: { const s = Math.sin(ph); legA = s * .5; legB = -legA; armA = -legA * .6; armB = legA * .6; lean = .03; dy = -.03 * Math.abs(s); break; }
     case POSE.RUN: case POSE.FLEE: {                 // a real stride: the leg reaches forward more than it trails, the knee folds on the swing, arms pump bent, the body bobs
@@ -108,7 +109,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     case POSE.SIT: case POSE.TYPE: dy = -.38; armA = armB = pose === POSE.TYPE ? -1.2 + Math.sin(ph * 9) * .12 : -.5; if (pose === POSE.TYPE) armB = -1.2 + Math.sin(ph * 9 + 2) * .12; break;
     case POSE.SWIM: lean = 1.35; armA = Math.sin(ph) * 2.5 - 1.5; armB = Math.sin(ph + 3.1) * 2.5 - 1.5; legA = Math.sin(ph * 2) * .3; legB = -legA; dy = .2; break;
     case POSE.HANG: armA = armB = -2.9; legA = Math.sin(ph) * .1; legB = -legA; break;
-    case POSE.RAG: legA = .6; legB = -.4; armA = -2.4; armB = 2; break;
+    case POSE.RAG: { const f = Math.min(1, Math.hypot(L.vx || 0, L.vy || 0, L.vz || 0) / 9), w = Math.sin(S.t * 14 + h0 * 9); legA = .6 + w * .8 * f; legB = -.4 - w * .8 * f; armA = -2.4 + Math.sin(S.t * 11 + h0 * 5) * .9 * f; armB = 2 - Math.sin(S.t * 12 + h0 * 7) * .9 * f; break; }
     case POSE.LIE: armA = -.3; armB = .3; break;
     case POSE.PUNCH: { const w = L.sw ? Math.sin(Math.min(1, L.sw) * Math.PI) : 0; legA = .3; legB = -.3; armA = -1.15 - w * .6; armB = -1.0; lean = .1 + w * .12; break; }
   }
@@ -282,7 +283,7 @@ function drawDog(buf, sh, x, y, z, yaw, ph, col, dist) {
 }
 
 // ═══════════════════════════════ civilians ═══════════════════════════════
-const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11, WAIT: 12, BOARD: 13, FIGHT: 14, DRAG: 15, COP: 16, GANG: 17 };
+const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11, WAIT: 12, BOARD: 13, FIGHT: 14, DRAG: 15, COP: 16, GANG: 17, GETUP: 18 };
 const civs = [];
 let benches = [];
 const CIV_CAP = [90, 190, 330];
@@ -313,12 +314,16 @@ function nextNode(v, away = null) {
 
 function spawnCiv(v, c, px, pz) {
   const n = latN(c);
-  for (let tries = 0; tries < 20; tries++) {
+  let bi = -1, bj = -1, room = -1e9;                                    // of a few candidate spots, take the one with the most elbow room, so the crowd spreads out
+  for (let tries = 0, got = 0; tries < 30 && got < 6; tries++) {
     const i = Math.random() * n | 0, j = Math.random() * n | 0;
     const x = latX(c, i), z = latZ(c, j), d = Math.hypot(x - px, z - pz);
-    if (d < 25 || d > 210 || (d > 60 && Math.random() < (d > 110 ? .85 : .4))) continue;      // most people live close enough to see
-    placeOnLattice(v, c, i, j); break;
+    if (d < 25 || d > 230 || (d > 70 && Math.random() < (d > 120 ? .35 : .15))) continue;
+    got++; let nd = 40; for (const o of civs) if (o.active && o !== v) { const q = Math.hypot(o.x - x, o.z - z); if (q < nd) nd = q; }
+    const score = Math.min(nd, 30) - d * .1;                         // roomy, but still weighted toward where the player can see
+    if (score > room) { room = score; bi = i; bj = j; }
   }
+  if (bi >= 0) placeOnLattice(v, c, bi, bj);
   if (!v.city) placeOnLattice(v, c, Math.random() * n | 0, Math.random() * n | 0);
   randomLook(v); v.hp = undefined;                                   // a recycled person starts unhurt, with a fresh nerve
   v.state = ST.WALK; v.t = rr(5, 30); v.speed = rr(1.1, 1.6) * (v.spd || 1); v.ph = rr(0, 6); v.jog = v.age !== 2 && Math.random() < .08;
@@ -329,7 +334,7 @@ function spawnCiv(v, c, px, pz) {
   v.pose = POSE.WALK; v.yaw = rr(0, 6.28); v.q = v.q || [0, 0, 0, 1];
   nextNode(v);
   maybeGang(v, c);
-  if (v.gang < 0 && Math.random() < .14) {             // waiting for a bus
+  if (v.gang < 0 && Math.random() < .08) {             // waiting for a bus
     const k = stops.findIndex(st => st.city === c && st.wait < 3 && Math.hypot(st.x - v.x, st.z - v.z) < 120 && Math.hypot(st.x - px, st.z - pz) > 25);
     if (k >= 0) { const st = stops[k]; v.x = st.x - 1.2 + st.wait * 1.1; v.z = st.z + .3; v.yaw = Math.PI; v.state = ST.WAIT; v.stop = k; st.wait++; v.pose = Math.random() < .4 ? POSE.PHONE : POSE.IDLE; v.t = rr(40, 120); }
   }
@@ -364,7 +369,7 @@ function provokeGang(v) {
   if (v.crew) for (const m of v.crew.list) if (m.active && m.gang === v.gang && m.state === ST.GANG) startGangFight(m);
 }
 function fleeFrom(v, x, z, t = rr(7, 12)) {
-  if (v.state === ST.RAG || v.state === ST.DOWN || v.state === ST.FIGHT || v.state === ST.DRAG || v.state === ST.GANG) return;
+  if (v.state === ST.RAG || v.state === ST.DOWN || v.state === ST.FIGHT || v.state === ST.DRAG || v.state === ST.GANG || v.state === ST.GETUP) return;
   if (v.state === ST.WAIT) stops[v.stop].wait--;
   if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
   if (v.partner) { v.partner.partner = null; v.partner = null; }
@@ -389,8 +394,16 @@ export function knock(v, vx, vy, vz) {
 
 // A blow lands: civilians have hit points. Most flee when hurt, some stand and fight back; a kick or the last hit puts them down.
 export function hurtCiv(v, dmg, dx, dz, down) {
-  if (v.state === ST.RAG || v.state === ST.DOWN) return;
-  if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .8; v.hits = 0; }
+  if (v.state === ST.RAG) return;
+  if (v.state === ST.DOWN || v.state === ST.GETUP) {                  // lying or getting up: you can still be hit, and a rising person goes down again
+    if (v.cop) return;
+    if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .9; v.hits = 0; }
+    v.hp -= dmg * .6; if (S.crime) S.crime(5, v);
+    if (v.state === ST.GETUP) knock(v, dx * 4 + rr(-1, 1), 2.5, dz * 4 + rr(-1, 1)); else v.t = Math.max(v.t, 1.5);
+    if (v.hp <= 0) v.hp = 14;
+    return;
+  }
+  if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .9; v.hits = 0; }
   if (v.cop) return;
   if (v.gang >= 0) provokeGang(v);
   v.hp -= dmg;
@@ -415,7 +428,14 @@ function stepCiv(v, dt, px, pz) {
     const dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz);
     if (d < .05) return true;
     const st = Math.min(d, sp * dt);
-    v.x += dx / d * st; v.z += dz / d * st;
+    let mx = dx / d * st, mz = dz / d * st;
+    if (v.lod === 0 && v.state !== ST.RAG) {                         // people near you do not cut through walls or props: slide along them, and if boxed in, snap on to the path
+      const y = v.y + .9;
+      if (hitPoint(v.x + mx, y, v.z + mz, .28)) {
+        if (!hitPoint(v.x + mx, y, v.z, .28)) mz = 0; else if (!hitPoint(v.x, y, v.z + mz, .28)) mx = 0; else { mx = mz = 0; v.stk = (v.stk || 0) + dt; if (v.stk > .5) { v.x = tx; v.z = tz; v.stk = 0; } }
+      } else v.stk = 0;
+    }
+    v.x += mx; v.z += mz;
     v.yaw += wrapA(Math.atan2(dx, dz) - v.yaw) * damp(10, dt);
     v.ph += stride(sp, dt);
     return d < sp * dt + .02;
@@ -545,7 +565,18 @@ function stepCiv(v, dt, px, pz) {
       v.pose = POSE.RAG;
       break;
     }
-    case ST.DOWN: v.pose = POSE.LIE; if (v.t < 0) { qYaw(v.q, v.yaw); if (v.city && cityAt(v.x, v.z)) fleeFrom(v, v.x - Math.sin(v.yaw), v.z - Math.cos(v.yaw)); else v.active = false; } break;
+    case ST.DOWN: v.pose = POSE.LIE; if (v.t < 0) { if (v.city && cityAt(v.x, v.z)) { v.state = ST.GETUP; v.gu = 0; } else v.active = false; } break;
+    case ST.GETUP: {                                                 // push up off the ground, squat, stand; then fight back or run
+      v.gu += dt / 1.5; const u = Math.min(1, v.gu);
+      const pitch = u < .45 ? -1.5 + (u / .45) * .8 : u < .75 ? -.7 + ((u - .45) / .3) * .55 : -.15 * (1 - (u - .75) / .25);
+      qYPR(v.q, v.yaw, pitch, 0); v.pose = u < .4 ? POSE.LIE : u < .78 ? POSE.COWER : POSE.IDLE; v.ph += dt;
+      if (u >= 1) {
+        qYaw(v.q, v.yaw); v.pose = POSE.IDLE;
+        if (v.brave && v.hp >= 12 && !v.cop) { v.state = ST.FIGHT; v.t = 14; v.cd = .4; v.sw = 0; v.hit = false; }          // got up angry
+        else { v.state = ST.WALK; v.t = 5; if (v.city) fleeFrom(v, px, pz); }
+      }
+      break;
+    }
     case ST.WAIT: {
       const st = stops[v.stop];
       v.ph += dt;
@@ -879,7 +910,15 @@ export function updateLife(dt) {
     v.lod = d < 85 ? 0 : d < 170 ? 1 : 2;
     // far ones think less often
     if (v.lod === 0 || v.state === ST.RAG || (frame + i) % (v.lod === 1 ? 2 : 4) === 0) stepCiv(v, v.lod === 0 || v.state === ST.RAG ? dt : dt * (v.lod === 1 ? 2 : 4), px, pz);
-    if (v.lod === 0 && v.state !== ST.RAG && v.state !== ST.DOWN && v.state !== ST.SIT && v.state !== ST.DRAG) { pushTrunks(v, .35); near[nn++] = v; }
+    if (v.lod === 0 && v.state !== ST.RAG && v.state !== ST.DOWN && v.state !== ST.SIT && v.state !== ST.DRAG) {
+      pushTrunks(v, .35);
+      if (v.state !== ST.COP && v.state !== ST.FIGHT) for (let k = 0; k < nn; k++) {          // soft personal space: nobody runs through anybody
+        const o = near[k]; if (o.state === ST.COP || o.state === ST.FIGHT || o.state === ST.GANG && v.state === ST.GANG) continue;
+        const ex = v.x - o.x, ez = v.z - o.z, ed = Math.hypot(ex, ez);
+        if (ed < .5 && ed > .001 && Math.abs(v.y - o.y) < 1.2) { const push = (.5 - ed) * .5; v.x += ex / ed * push; v.z += ez / ed * push; o.x -= ex / ed * push; o.z -= ez / ed * push; }
+      }
+      near[nn++] = v;
+    }
     n++;
   }
   // near people don't walk through each other
@@ -943,7 +982,7 @@ export function drawLife(buf, sh, cx, cy, cz) {
     if (!v.active) continue;
     const d = Math.hypot(v.x - cx, v.y - cy, v.z - cz);
     if (d > 260) continue;
-    const q = v.state === ST.RAG || v.state === ST.DOWN ? v.q : null;
+    const q = v.state === ST.RAG || v.state === ST.DOWN || v.state === ST.GETUP ? v.q : null;
     drawPerson(buf, d < 60 ? sh : null, v.x, v.y, v.z, v.yaw, v.pose, v.ph, v, d, q);
     if (v.dog) drawDog(buf, sh, v.dog.x, v.y, v.dog.z, v.dog.yaw, v.dog.ph, v.dog.col, d);
   }
