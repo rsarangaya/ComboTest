@@ -66,6 +66,17 @@ S.hurtPlayer = (dmg, fromX, fromZ) => {              // a punch lands on you
   if (S.sound) S.sound.oof();
   if (P.hp <= 0) knockedOut();
 };
+// an officer's tackle: you go down and cannot move or act until you get up (cuffing only counts while you are down)
+P.downT = 0;
+S.floorPlayer = (fromX, fromZ) => {
+  if (P.downT > 0 || P.hp <= 0 || S.vehicle || S.mode === 'swim' || !P.ground) return false;
+  P.downT = 2.6; fight.move = null; P.vx = P.vz = 0; P.pose = POSE.LIE;
+  P.hp = Math.max(1, P.hp - 3); P.hurtT = 0; S.shake = Math.max(S.shake, .45); S.hurtFlash = 1;
+  if (S.sound) S.sound.oof();
+  return true;
+};
+// officers at a stopped car haul the driver out and put them on the ground
+S.copPull = (fromX, fromZ) => { if (!S.vehicle) return false; exitVehicle(); return S.floorPlayer(fromX, fromZ); };
 const nearShop = () => S.mode === 'inside' && room.shop && Math.abs(P.x - room.shop.x) < room.W * .3 && Math.abs(P.z - room.shop.z) < 1.6;
 function openShop() {
   const opts = [], buy = (label, price, give) => opts.push([`${label} · $${price}`, () => {
@@ -85,7 +96,7 @@ function openShop() {
 S.bust = () => {
   if (P.hp <= 0) return;
   const fine = Math.min(Q.money, Math.max(25, Math.round(Q.money * .2)));
-  Q.money -= fine; P.hp = Math.max(P.hp, 60); P.hurtT = 0; fight.move = null;
+  Q.money -= fine; P.hp = Math.max(P.hp, 60); P.hurtT = 0; P.downT = 0; fight.move = null;
   clearWanted();
   const v = S.vehicle; if (v) exitVehicle();
   if (S.mode === 'inside') leaveBuilding();
@@ -99,7 +110,7 @@ S.bust = () => {
 function knockedOut() {
   clearWanted();
   const lost = Math.min(Q.money, Math.max(10, Math.round(Q.money * .15)));
-  Q.money -= lost; P.hp = 60; P.hurtT = 0; fight.move = null;
+  Q.money -= lost; P.hp = 60; P.hurtT = 0; P.downT = 0; fight.move = null;
   if (S.mode === 'inside') leaveBuilding();
   const sp = w.spawns.player; P.x = sp[0]; P.y = sp[1]; P.z = sp[2]; P.vx = P.vy = P.vz = 0; P.yaw = sp[3]; cam.yaw = P.yaw;
   toast(`Knocked out. You come to near where you started, $${lost} lighter.`, 4, 'bad');
@@ -304,10 +315,10 @@ function stepFoot(dt) {
   P.vx += (mx * sp - P.vx) * damp(acc, dt); P.vz += (mz * sp - P.vz) * damp(acc, dt);
   if (ml > 0) P.yaw += wrapA(Math.atan2(mx, mz) - P.yaw) * damp(12, dt);
   if (P.aim > 0) P.yaw += wrapA(cy - P.yaw) * damp(20, dt);
-  if (busy()) {                    // fighting: square up to where you look, or to someone right in front of you
-    let want = cy, bd = 2.4;
-    civsNear(P.x, P.z, 2.4, v => { const d = Math.hypot(v.x - P.x, v.z - P.z), a = Math.atan2(v.x - P.x, v.z - P.z); if (d < bd && Math.abs(wrapA(a - cy)) < 1) { bd = d; want = a; } });
-    P.yaw += wrapA(want - P.yaw) * damp(30, dt);
+  if (busy()) {                    // fighting: you keep your own facing; only a gentle assist toward someone right in front of you
+    let want = null, bd = 2.4;
+    civsNear(P.x, P.z, 2.4, v => { const d = Math.hypot(v.x - P.x, v.z - P.z), a = Math.atan2(v.x - P.x, v.z - P.z); if (d < bd && Math.abs(wrapA(a - P.yaw)) < .6) { bd = d; want = a; } });
+    if (want !== null) P.yaw += wrapA(want - P.yaw) * damp(8, dt);
   }
   // carried by a boat deck
   if (P.deck) {
@@ -555,7 +566,8 @@ function drawPlayer(buf, sh) {
   if (S.vehicle) return;
   const d = Math.hypot(P.x - cam.x, P.y - cam.y, P.z - cam.z);
   if (d < .5) return;
-  if (!drawFighter(buf, sh, P, P.look)) drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
+  if (P.downT > 0) { qYPR(_q, P.yaw, -1.5, 0); drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, POSE.LIE, P.ph, P.look, d, _q); }
+  else if (!drawFighter(buf, sh, P, P.look)) drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
   if (S.mode === 'foot' && P.weapon === 'launcher' && !fight.move) {          // rocket launcher on the right shoulder
     {
       qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
@@ -863,19 +875,22 @@ function frame(now) {
     if (tap('vehicle') && S.vehicle) exitVehicle();
   } else {
     if (fight.jack) { if (!stepJack(dt, P, c => enterVehicle(c, true))) P.vx = P.vz = 0; }
+    else if (P.downT > 0) { P.downT -= dt; P.vx = P.vz = 0; P.pose = POSE.LIE; fight.move = null; }
     else stepFoot(dt);
     stepFight(dt, P);
+    const dn = P.downT > 0;
     trackTut(dt);
     if (tap('fists') && P.weapon !== 'fists') { P.weapon = 'fists'; toast('Fists', 1); }
     if (tap('bat')) { if (S.arms.bat) { P.weapon = 'bat'; toast('Bat', 1); } else toast('You do not own a bat. Try a gun shop.', 1.8); }
     for (const id of ['pistol', 'shotgun', 'smg']) if (tap(id)) { if (S.arms[id]) { P.weapon = id; toast(`${GUNS[id].name} · ${ammoOf(id)} rounds`, 1.2); } else toast(`You do not own a ${GUNS[id].name.toLowerCase()}. Try a gun shop.`, 1.8); }
     if (tap('launcher')) { if (S.arms.launcher) { P.weapon = 'launcher'; toast('Rocket launcher', 1); } else toast('You do not have a launcher yet', 1.5); }
-    if (S.mode === 'foot' && (P.weapon === 'fists' || P.weapon === 'bat') && locked() && !fight.jack) { if (mouseClicked) punch(); if (rightClicked || tap('kick')) kick(); }
-    if (!fight.jack && tap('vehicle')) { const nv = nearestVehicle(); if (nv) enterVehicle(nv); }
+    if (!dn && S.mode === 'foot' && (P.weapon === 'fists' || P.weapon === 'bat') && locked() && !fight.jack) { if (mouseClicked) punch(); if (rightClicked || tap('kick')) kick(); }
+    if (!dn && !fight.jack && tap('vehicle')) { const nv = nearestVehicle(); if (nv) enterVehicle(nv); }
     const gv = giverNear(P.x, P.z);
     if (tap('interact') && gv) talkTo(gv);
     else if (tap('interact') && S.door && S.mode === 'foot') enterBuilding(S.door);
-    if (mouseDown && S.mode === 'foot' && locked() && P.weapon === 'launcher') fireFromPlayer();
+    if (dn) {}
+    else if (mouseDown && S.mode === 'foot' && locked() && P.weapon === 'launcher') fireFromPlayer();
     else if (S.mode === 'foot' && locked() && !fight.jack && GUNS[P.weapon] && P.fireCD <= 0 && (GUNS[P.weapon].auto ? mouseDown : mouseClicked)) shoot(P, cam, P.weapon, dt);
   }
 

@@ -81,10 +81,11 @@ export function stepPolice(dt) {
     heat -= dt * (inside ? 8 : swapped ? 7 : 3);
     if (heat < 0) heat = 0;
   }
-  // arrested: stuck still with the law right there, or an officer has hold of you
-  const touching = S.copTouch > 0; S.copTouch = 0;
-  if ((nearSlow && slow && !inside) || touching) hold += dt; else hold = Math.max(0, hold - dt * 2);
-  if (hold > (touching ? 1.2 : 2.4)) { hold = 0; if (S.bust) S.bust(); }
+  // arrested only when immobilised: an officer tackled you (or hauled you out of a stopped car) and is cuffing you while you are down.
+  // Standing still next to the law no longer counts; get up and away before the cuffs are on and the count falls back.
+  const cuffing = S.copTouch > 0 && S.player.downT > 0; S.copTouch = 0;
+  if (cuffing) hold += dt; else hold = Math.max(0, hold - dt * 2);
+  if (hold > 1.4) { hold = 0; if (S.bust) S.bust(); }
 }
 
 // called when the player is busted or knocked out: the law lets go
