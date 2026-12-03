@@ -459,6 +459,15 @@ export function generate(progress = () => {}) {
     edges.push(prev, last);
   }
 
+  // ── one police station per town: the low-rise building nearest the middle ──
+  CITIES.forEach((c, ci) => {
+    let best = null, bd = 1e9;
+    for (const b of buildings) {
+      if (b.city !== ci || !b.enterable || b.ny > 12 || !b.type || b.type === 'Terminal' || b.type === 'Hangar') continue;
+      const d = Math.hypot(b.x - c.cx, b.z - c.cz); if (d < bd) { bd = d; best = b; }
+    }
+    if (best) { best.type = 'Police Station'; best.name = c.name.split(' ').pop() + ' Police Station'; best.sign = [.25, .45, 1]; best.color = [.5, .56, .72]; best.police = true; }
+  });
   // ── spawn points ──
   const C0 = CITIES[0];
   const spawns = {

@@ -17,7 +17,7 @@ const PANTS = [[.15, .2, .35], [.2, .2, .22], [.5, .42, .3], [.3, .3, .32], [.1,
 const SHOE = [[.1, .1, .12], [.9, .9, .9], [.35, .22, .12], [.16, .2, .35], [.5, .1, .1]];
 export function randomLook(o = {}) {
   o.skin = pick(SKIN); o.hair = pick(HAIR); o.shirt = pick(SHIRT); o.pants = pick(PANTS); o.long = Math.random() < .45; o.h = rr(.92, 1.08); o.shoe = pick(SHOE); o.slv = Math.random() < .55; o.hs = Math.random() < .12 ? 3 : Math.random() < .25 ? 2 : o.long ? 1 : 0; o.belt = Math.random() < .7;
-  o.brolly = Math.random() < .6 ? pick([[.1, .1, .12], [.75, .1, .12], [.15, .3, .6], [.9, .75, .1], [.2, .5, .3]]) : null;
+  o.cop = false; o.brolly = Math.random() < .6 ? pick([[.1, .1, .12], [.75, .1, .12], [.15, .3, .6], [.9, .75, .1], [.2, .5, .3]]) : null;
   return o;
 }
 // two-piece leg with a knee, and a shoe; two-piece arm with an elbow and a hand (used close up)
@@ -140,7 +140,7 @@ function drawDog(buf, sh, x, y, z, yaw, ph, col, dist) {
 }
 
 // ═══════════════════════════════ civilians ═══════════════════════════════
-const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11, WAIT: 12, BOARD: 13, FIGHT: 14, DRAG: 15 };
+const ST = { WALK: 0, IDLE: 1, CHAT: 2, SIT: 3, TOBENCH: 4, TODOOR: 5, FLEE: 6, RAG: 7, DOWN: 8, COWER: 9, LEAVEBENCH: 10, SWIM: 11, WAIT: 12, BOARD: 13, FIGHT: 14, DRAG: 15, COP: 16 };
 const civs = [];
 let benches = [];
 const CIV_CAP = [70, 140, 220];
@@ -218,7 +218,9 @@ export function knock(v, vx, vy, vz) {
 export function hurtCiv(v, dmg, dx, dz, down) {
   if (v.state === ST.RAG || v.state === ST.DOWN) return;
   if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = Math.random() < .3; }
+  if (v.cop) return;
   v.hp -= dmg;
+  if (S.crime) S.crime(v.hp <= 0 || down ? 9 : 5);
   if (v.hp <= 0 || down) { knock(v, dx * (down ? 9 : 6) + rr(-1, 1), down ? 4 : 3, dz * (down ? 9 : 6) + rr(-1, 1)); if (v.hp <= 0) v.hp = 14; return; }
   v.x += dx * .3; v.z += dz * .3;                                    // a stagger, not a launch
   if (v.state === ST.FIGHT) return;
@@ -310,6 +312,15 @@ function stepCiv(v, dt, px, pz) {
       else { v.pose = POSE.PUNCH; v.cd -= dt; if (v.cd <= 0) { v.sw = .001; v.hit = false; v.cd = rr(.9, 1.5); } }
       break;
     }
+    case ST.COP: {
+      const dx = px - v.x, dz = pz - v.z, d = Math.hypot(dx, dz);
+      if (!(S.wanted > 0) || d > 90) { v.active = false; v.state = ST.WALK; break; }
+      v.yaw += wrapA(Math.atan2(dx, dz) - v.yaw) * damp(12, dt);
+      const reach = S.vehicle ? 3.3 : 1.3;
+      if (d > reach) { v.pose = POSE.RUN; const st = Math.min(d - reach + .1, 5.2 * dt); v.x += dx / d * st; v.z += dz / d * st; v.ph += 5.2 * dt * 3.4; if (v.y > S.player.y + .5 || v.y < S.player.y - .5) v.y += (S.player.y - v.y) * Math.min(1, dt * 6); }
+      else { v.pose = POSE.PUNCH; S.copTouch = (S.copTouch || 0) + dt; }
+      break;
+    }
     case ST.COWER: v.pose = POSE.COWER; if (v.t < 0) { v.state = ST.WALK; v.t = 20; snapToLattice(v); } break;
     case ST.RAG: {
       v.vy -= 24 * dt;
@@ -382,7 +393,7 @@ function laneAt(a, b, t, off, out) {
   return out;
 }
 const _lane = [0, 0, 0];
-function spawnCar(px, pz, parked = false) {
+function spawnCar(px, pz, parked = false, force = null) {
   const nE = S.world.roadEdges.length / 2;
   for (let tries = 0; tries < 40; tries++) {
     const e = Math.random() * nE | 0;
@@ -391,11 +402,11 @@ function spawnCar(px, pz, parked = false) {
     const t = rr(.15, .85);
     laneAt(a, b, t, parked ? 4.1 : 2.6, _lane);
     const d = Math.hypot(_lane[0] - px, _lane[1] - pz);
-    if (d < 70 || d > 360) continue;
+    if (d < (force ? 100 : 70) || d > (force ? 190 : 360)) continue;
     if (traffic.some(c => Math.hypot(c.x - _lane[0], c.z - _lane[1]) < 12)) continue;
     const yaw = Math.atan2(NODES[b * 3] - NODES[a * 3], NODES[b * 3 + 2] - NODES[a * 3 + 2]);
     const city = cityAt(_lane[0], _lane[1]);
-    const style = parked ? pick(['sedan', 'hatch', 'van', 'sedan', 'suv', 'wagon', 'pickup', 'moto', 'scooter', 'coupe', 'muscle']) : styleFor(city ? S.world.cities.indexOf(city) : -1);
+    const style = force || (parked ? pick(['sedan', 'hatch', 'van', 'sedan', 'suv', 'wagon', 'pickup', 'moto', 'scooter', 'coupe', 'muscle']) : styleFor(city ? S.world.cities.indexOf(city) : -1));
     if (parked && !city) continue;
     const big = style === 'bus' || style === 'double' || style === 'coach' || style === 'truck';
     if (big && traffic.some(c => Math.hypot(c.x - _lane[0], c.z - _lane[1]) < 25)) continue;
@@ -417,7 +428,10 @@ function advanceRabbit(car, dist) {
     dist -= left;
     const opts = adj[ai.b];
     let next = opts.length > 1 ? opts[Math.random() * opts.length | 0] : opts[0];
-    if (next === ai.a && opts.length > 1) next = opts[(opts.indexOf(next) + 1 + (Math.random() * (opts.length - 1) | 0)) % opts.length];
+    if (ai.chase && opts.length > 1) {                                   // police: the way that gets closest to the target
+      let bd = 1e9; for (const o of opts) { if (o === ai.a) continue; const dd = Math.hypot(NODES[o * 3] - ai.tx, NODES[o * 3 + 2] - ai.tz); if (dd < bd) { bd = dd; next = o; } }
+    }
+    if (!ai.chase && next === ai.a && opts.length > 1) next = opts[(opts.indexOf(next) + 1 + (Math.random() * (opts.length - 1) | 0)) % opts.length];
     ai.a = ai.b; ai.b = next; ai.t = 0;
   }
   laneAt(ai.a, ai.b, ai.t, 2.6, _lane);
@@ -430,13 +444,20 @@ function driveAI(car, dt) {
   if (ai.parked) { if (car.speed > .05 || car.air) car.step(dt, ctl0); return; }
   if (ai.jacked) { car.step(dt, ctl0); return; }                     // someone is hauling the driver out
   if (ai.scared > 0) ai.scared -= dt;
+  if (ai.hold) { car.step(dt, ctl0); return; }                       // officers are out of this one
+  let direct = false;
+  if (ai.chase) {                                                     // pursuit: aim the graph search at the player, and when close just drive at them
+    const tv = S.vehicle || S.player; ai.tx = tv.x; ai.tz = tv.z;
+    direct = Math.hypot(ai.tx - car.x, ai.tz - car.z) < 38 && Math.abs(tv.y - car.y) < 6;
+    if (direct) { ai.rx = ai.tx; ai.rz = ai.tz; }
+  }
   // keep the rabbit a little ahead
   const look = 7 + car.speed * .45;
-  for (let k = 0; k < 4 && Math.hypot(ai.rx - car.x, ai.rz - car.z) < look; k++) advanceRabbit(car, 3);
+  if (!direct) for (let k = 0; k < 4 && Math.hypot(ai.rx - car.x, ai.rz - car.z) < look; k++) advanceRabbit(car, 3);
   const want = Math.atan2(ai.rx - car.x, ai.rz - car.z);
   const err = wrapA(car.yaw - want);
   const hw = !cityAt(car.x, car.z, 8);
-  let target = (hw ? 24 : 12.5) * (ai.scared > 0 ? 1.6 : 1) * clamp(1.15 - Math.abs(err) * 1.2, .3, 1);
+  let target = (hw ? 24 : 12.5) * (ai.chase ? (hw ? 1.5 : 1.9) : ai.scared > 0 ? 1.6 : 1) * clamp(1.15 - Math.abs(err) * 1.2, .3, 1);
   // anything in the way? cars, the player, people on the road
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), reach = 6 + car.speed * 1.1;
   let block = 1e9;
@@ -659,7 +680,7 @@ export function updateLife(dt) {
     for (const v of civs) {
       if (!v.active || v.state === ST.RAG || v.state === ST.DOWN || Math.abs(v.x - c.x) > 7 || Math.abs(v.z - c.z) > 7 || v.y > c.y + 2) continue;
       const rx = v.x - c.x, rz = v.z - c.z;
-      if (Math.abs(rx * fx + rz * fz) < hl && Math.abs(-rx * fz + rz * fx) < hw) knock(v, c.vx * .9 + rr(-2, 2), 4 + c.speed * .25, c.vz * .9 + rr(-2, 2));
+      if (Math.abs(rx * fx + rz * fz) < hl && Math.abs(-rx * fz + rz * fx) < hw) { knock(v, c.vx * .9 + rr(-2, 2), 4 + c.speed * .25, c.vz * .9 + rr(-2, 2)); if (c.driver === 'player' && S.crime) S.crime(18); }
     }
   }
   // traffic around the player
@@ -729,6 +750,23 @@ export function pullDriver(car, lx, lz) {
   const d = ejectDriver(car); car.driver = null;
   if (!d) return;
   if (d.bench >= 0) d.bench = -1;
+  if (S.crime) S.crime(car.st.siren ? 45 : 22);
   d.state = ST.DRAG; d.t = .5; d.drag = { car, lx, lz, dur: .5, side: lx * Math.cos(car.yaw) - lz * Math.sin(car.yaw) > 0 ? 1 : -1 }; d.pose = POSE.RIDE;
 }
+// police: a patrol car out of sight, and an officer stepping out of one
+export function spawnPatrol(px, pz) {
+  const c = spawnCar(px, pz, false, 'police');
+  if (c) { c.ai.chase = true; c.ai.tx = px; c.ai.tz = pz; }
+  return c;
+}
+export function spawnOfficer(car) {
+  let v = civs.find(c => !c.active);
+  if (!v) { let bd = -1; for (const c of civs) { if (c.state === ST.RAG || c.state === ST.DOWN || c.state === ST.FIGHT || c.state === ST.DRAG || c.state === ST.COP) continue; const d = Math.hypot(c.x - car.x, c.z - car.z); if (d > bd) { bd = d; v = c; } } if (v) { if (v.state === ST.WAIT) stops[v.stop].wait--; if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; } if (v.partner) { v.partner.partner = null; v.partner = null; } } }
+  if (!v) return null;
+  randomLook(v); Object.assign(v, { shirt: [.14, .22, .5], pants: [.08, .1, .18], hair: [.1, .08, .06], brolly: null, cop: true });
+  v.x = car.x + Math.cos(car.yaw) * 2.2; v.z = car.z - Math.sin(car.yaw) * 2.2; v.y = car.y; v.yaw = car.yaw;
+  v.active = true; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = 5; v.jog = false; v.city = cityAt(car.x, car.z, 10); v.hp = 200; v.state = ST.COP; v.t = 99;
+  return v;
+}
+export function stepPatrolCars() { return S.vehicles.filter(c => c.ai && c.style === 'police' && !c.gone && !c.wrecked && c.driver === 'ai' && !c.ai.parked); }
 export const lifeStats = () => ({ civs: civs.filter(c => c.active).length, cars: traffic.length });

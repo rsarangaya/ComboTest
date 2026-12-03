@@ -17,7 +17,7 @@ The next steps in order. Current state is in [STATUS.md](STATUS.md).
 1. **Play-test pass (done 2026-12-02).** `tools/flight.cjs`, `sea.cjs`, `story.cjs` and `twist.cjs` cover take-off to landing, the boat, the ferry, the lighthouse, the tower and every side-job kind with its choices. Re-run them after big changes.
 2. **Fights with consequences.** Hit points, knockdowns, fight-back and indoor fights are in (see STATUS.md). Left: the switch kick, crowds that react together, and weapons for civilians.
 3. **Player health.** Punches, bar, regeneration and knock-out are in. Left: damage from falls, crashes and blasts, and waking at a clinic.
-4. **Police.** Crime raises a wanted level. Patrol cars respond and give chase, and you lose them by hiding or changing vehicles. Police stations get interiors.
+4. **Police.** DONE (first pass, `src/police.js`): crimes add heat (punch 5, knock-out 9, car-jack 22, police car-jack 45, run over 18, rocket 14), heat sets 1-5 stars, patrol cars spawn 100-190 m out and chase along the road graph, officers step out and arrest ($ fine of 20%, released at the nearest station), lose them by staying out of sight 10 s (faster in another vehicle, fastest indoors). Each town has one Police Station with an interior. Still open: sirens sound, roadblocks at 4-5 stars, tuning by hand on a real device.
 5. **Flying aids.** Approach guidance to the runway (a glide-slope marker), auto-flaps, and AI planes that take off and land at the airport.
 6. **Night streets.** Headlight cones and street-light pools as cheap additive decals, plus lit shop signs.
 7. **More to do inside.** Shops that sell things (vehicles, the launcher, clothes), a garage to keep a car, and elevators in tall buildings leading to a roof view.

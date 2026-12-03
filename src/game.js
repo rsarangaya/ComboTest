@@ -10,6 +10,7 @@ import { route, updateRoute, initQuests, stepQuests, drawQuests, questHud, quest
 import { fight, busy, punch, kick, stepFight, startJack, stepJack, drawFighter } from './combat.js';
 import { initMenu, title, pauseMenu, hideMenu, menuOpen, bind, settings, keyOf, readSlot } from './menu.js';
 import { Q } from './quests.js';
+import { initPolice, stepPolice, clearWanted } from './police.js';
 import { env, updateEnv, drawRain, LABEL, clockText, skipHours, KINDS } from './env.js';
 
 const $ = id => document.getElementById(id);
@@ -50,6 +51,7 @@ const dyn = new Inst(20000, 16000), dynBuf = gfx.instances(dyn.cap), dynRoundBuf
 const shadows = new Shadows(2500), shadowBuf = gfx.instances(shadows.cap, 8);
 const roomBuf = gfx.instances(room.inst.cap), roomRoundBuf = gfx.instances(room.inst.r.cap);
 initLife(w);
+initPolice();
 initQuests(); showQuestUi(false);
 progress(.9, 'Waking the city');
 
@@ -62,7 +64,23 @@ S.hurtPlayer = (dmg, fromX, fromZ) => {              // a punch lands on you
   if (S.sound) S.sound.oof();
   if (P.hp <= 0) knockedOut();
 };
+// arrested: a fine, and you are let out at the nearest police station
+S.bust = () => {
+  if (P.hp <= 0) return;
+  const fine = Math.min(Q.money, Math.max(25, Math.round(Q.money * .2)));
+  Q.money -= fine; P.hp = Math.max(P.hp, 60); P.hurtT = 0; fight.move = null;
+  clearWanted();
+  const v = S.vehicle; if (v) exitVehicle();
+  if (S.mode === 'inside') leaveBuilding();
+  let st = null, bd = 1e9;
+  for (const b of S.buildings) if (b.police && b.door) { const d = Math.hypot(b.door.x - P.x, b.door.z - P.z); if (d < bd) { bd = d; st = b; } }
+  if (st) { P.x = st.door.x + st.door.nx * 2.2; P.z = st.door.z + st.door.nz * 2.2; P.y = st.y0 + .2; P.yaw = Math.atan2(st.door.nx, st.door.nz); cam.yaw = P.yaw; }
+  else { const sp = w.spawns.player; P.x = sp[0]; P.y = sp[1]; P.z = sp[2]; P.yaw = sp[3]; cam.yaw = P.yaw; }
+  P.vx = P.vy = P.vz = 0; P.ground = true;
+  toast(`Busted! Fined $${fine}. Released outside ${st ? st.name : 'the station'}.`, 4.5, 'bad');
+};
 function knockedOut() {
+  clearWanted();
   const lost = Math.min(Q.money, Math.max(10, Math.round(Q.money * .15)));
   Q.money -= lost; P.hp = 60; P.hurtT = 0; fight.move = null;
   if (S.mode === 'inside') leaveBuilding();
@@ -733,7 +751,7 @@ function frame(now) {
 
   // ── control ──
   const v = S.vehicle;
-  if (running) { stepQuests(dt); updateRoute(dt); P.hurtT += dt; if (P.hp < 100 && P.hurtT > 6) P.hp = Math.min(100, P.hp + 4 * dt); }
+  if (running) { stepQuests(dt); updateRoute(dt); stepPolice(dt); P.hurtT += dt; if (P.hp < 100 && P.hurtT > 6) P.hp = Math.min(100, P.hp + 4 * dt); }
   { const hpEl = $('hp'), bar = hpEl.firstChild, hurt = $('hurt'); show(hpEl, running && P.hp < 99.5); if (P.hp < 99.5) { const wd = P.hp.toFixed(0) + '%'; if (bar._w !== wd) { bar._w = wd; bar.style.width = wd; } }
     if (S.hurtFlash > 0) { S.hurtFlash = Math.max(0, S.hurtFlash - dt * 2.5); hurt.style.opacity = S.hurtFlash.toFixed(2); } else if (hurt._o !== '0') { hurt._o = '0'; hurt.style.opacity = 0; } }
   if (!running) {}

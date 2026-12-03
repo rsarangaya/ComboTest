@@ -25,7 +25,7 @@ export function buildInterior(b) {
   };
   const person = (x, z, yaw, act, extra = {}) => r.people.push(Object.assign(randomLook({ x, z, yaw, act, ph: rnd() * 6, t: rrs(2, 8), y: 0 }), extra));
   const floors = { 'Café': [M.WOOD, [.55, .38, .24]], 'Diner': [M.TILE, [.85, .85, .82]], 'Shop': [M.TILE, [.82, .82, .8]], 'Bookstore': [M.WOOD, [.5, .34, .22]],
-    'Office': [M.CARPET, [.35, .4, .48]], 'Apartments': [M.TILE, [.7, .64, .55]], 'Bank': [M.TILE, [.85, .82, .76]], 'Gym': [M.CARPET, [.25, .25, .28]],
+    'Office': [M.CARPET, [.35, .4, .48]], 'Apartments': [M.TILE, [.7, .64, .55]], 'Bank': [M.TILE, [.85, .82, .76]], 'Police Station': [M.TILE, [.62, .66, .72]], 'Gym': [M.CARPET, [.25, .25, .28]],
     'Terminal': [M.TILE, [.78, .78, .76]], 'Hangar': [M.SOLID, [.45, .45, .46]], 'Lighthouse': [M.WOOD, [.5, .36, .25]] };
   const [fm, fc] = floors[b.type] || [M.TILE, [.75, .74, .7]];
   const wall = b.type === 'Hangar' ? [.6, .62, .6] : b.type === 'Café' || b.type === 'Diner' ? [.85, .78, .66] : b.type === 'Gym' ? [.8, .82, .84] : [.88, .87, .84];
@@ -116,6 +116,23 @@ export function buildInterior(b) {
       I.axis(-hw + .05, 1.8, 0, M.SOLID, .04, 1.2, 3, .97, .97, .97);
       walkers.push([0, -hd + 2.5], [hw - 1.6, hd - 2.5], [-hw + 1.5, 0]);
       person(0, 0, 0, 'walk', { path: true });
+      break;
+    }
+    case 'Police Station': {
+      box(0, .55, hd - 4, M.WOOD, W * .5, 1.1, .9, [.3, .32, .4]);                  // front desk
+      I.axis(0, 1.15, hd - 4, M.SOLID, W * .5 + .1, .05, 1, .85, .85, .88);
+      person(0, hd - 5, Math.PI, 'stand', { cop: true, shirt: [.14, .22, .5], pants: [.08, .1, .18], hair: [.1, .08, .06] });
+      for (const s of [-1, 1]) {                                                     // two holding cells at the back
+        const cx = s * (hw - 4.5);
+        for (let k = -2; k <= 2; k++) I.axis(cx + k * 1.6, 1.4, hd - 7, M.METAL, .08, 2.8, .08, .25, .25, .28, 0, SH.CYLY);
+        I.axis(cx, 2.8, hd - 7, M.METAL, 7, .1, .1, .25, .25, .28);
+        box(cx, .3, hd - 1.8, M.SOLID, 2.6, .6, 1, [.45, .4, .35]);
+      }
+      I.axis(0, 1.5, -hd + 6, M.SCREEN, 3, 1.6, .06, .2, .35, .7);                    // wanted board
+      for (let k = 0; k < 6; k++) I.axis(-1.2 + (k % 3) * 1.2, 1.5 + (k >> 2) * .8, -hd + 5.9, M.SOLID, .8, .6, .02, .9, .9, .85);
+      person(-hw + 3, 0, .5, 'stand', { cop: true, shirt: [.14, .22, .5], pants: [.08, .1, .18], hair: [.1, .08, .06] });
+      for (let k = 0; k < 2; k++) person(hw - 3, -3 + k * 3, -1.5, 'stand');
+      walkers.push([-hw + 2, 0], [hw - 2, 0]);
       break;
     }
     case 'Bank': {
