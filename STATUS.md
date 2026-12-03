@@ -72,3 +72,6 @@ A headless player bot follows the compass, the GPS line and the prompts, using o
 
 ## Tutorials as quests
 The story now opens with two tutorial steps (First Steps: walk, run, jump; Street Wise: punch, kick) tracked in `Q.tut`, and ends the scripted line with a Gun Shop step (buy a weapon; explains keys, witnesses, police). Main indices: 0 First Steps, 1 Street Wise, 2 Coffee, 3 Borrow a Car, 4 Highway North, 5 Interview, 6 First Flight, 7 Landing Practice, 8 Across the Water, 9 Keeper, 10 Condemned, 11 Gun Shop, 12+ free roam. Saves are v3 (older saves are shifted). Test: tools/tutorial.cjs.
+
+## Visual pass (grade + road wear)
+Outdoor `shade()` (WGSL + GLSL) now saturates slightly, applies a mild S-curve and rolls off highlights; city roads got low-frequency patchiness and polished tyre tracks in each lane (fades with distance, none at junctions). Zero extra draw calls or textures; shader math only. WebGPU 9 draw calls / 232k tris / 3479 boxes + 8417 round in the street view (software renderer, so FPS is not meaningful); WebGL2 compiles with no errors.

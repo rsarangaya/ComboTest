@@ -84,6 +84,10 @@ fn shade(base: vec3f, n: vec3f, w: vec3f, emit: vec3f, spec: f32) -> vec3f {
   var b = base * (1.0 - wet * 0.35);
   let amb = mix(vec3f(0.3, 0.27, 0.25), vec3f(0.42, 0.5, 0.66), n.y * 0.5 + 0.5) * (1.0 - u.prm.y * 0.84) * (1.0 - u.prm.z * 0.2) + u.ext.w * 0.7;
   c = b * (amb + u.ext.rgb * sun) + emit;
+  let lum = dot(c, vec3f(0.299, 0.587, 0.114));
+  c = mix(vec3f(lum), c, 1.14);                       // richer colour
+  c = clamp(c, vec3f(0.0), vec3f(1.6)); c = mix(c, c * c * (3.0 - 2.0 * min(c, vec3f(1.0))), 0.22);   // gentle S-curve for contrast
+  c = c / (1.0 + c * 0.1) * 1.08;                     // roll off highlights
   let sp = spec + wet * 0.8;
   if (sp > 0.0) {
     let v = normalize(u.eye.xyz - w); let h = normalize(v + l);
@@ -172,7 +176,9 @@ fn windows(cell: vec2f, fw: vec2f, x0: f32, x1: f32, y0: f32, y1: f32) -> f32 {
       let dx = min(g.x, 48.0 - g.x); let dz = min(g.y, 48.0 - g.y);
       let fade = 1.0 - clamp(max(gw.x, gw.y) * 2.0 - 0.4, 0.0, 1.0);
       if (dx < 5.0 || dz < 5.0) {
-        base = vec3f(0.13, 0.135, 0.15) * (0.85 + 0.3 * vnoise(w.xz * 0.7));
+        base = vec3f(0.13, 0.135, 0.15) * (0.85 + 0.3 * vnoise(w.xz * 0.7)) * (0.88 + 0.24 * vnoise(w.xz * 0.11));
+        let lm = select(dz, dx, dz >= 5.0); let strip = f32((dx < 5.0) != (dz < 5.0));        // tyre tracks polish each lane, away from junctions
+        base *= 1.0 - 0.16 * strip * fade * ((1.0 - smoothstep(0.0, 0.4, abs(lm - 1.7))) + (1.0 - smoothstep(0.0, 0.4, abs(lm - 3.1))));
         var mark = 0.0; var yel = 0.0;
         let px = clamp(max(gw.x, gw.y) * 0.7, 0.02, 0.6);                      // one pixel in world units: soften every painted edge by it so thin lines fade instead of shimmering
         if (dx < 5.0 && dz >= 9.0) { yel = (1.0 - smoothstep(0.13 - px, 0.13 + px, dx)) * dashA(w.z / 6.0, px / 6.0); mark = smoothstep(4.55 - px, 4.55 + px, dx) * (1.0 - smoothstep(4.7 - px, 4.7 + px, dx)); }
@@ -460,6 +466,10 @@ vec3 shade(vec3 base, vec3 n, vec3 w, vec3 emit, float spec) {
   vec3 b = base * (1.0 - wet * 0.35);
   vec3 amb = mix(vec3(0.3, 0.27, 0.25), vec3(0.42, 0.5, 0.66), n.y * 0.5 + 0.5) * (1.0 - prm.y * 0.84) * (1.0 - prm.z * 0.2) + ext.w * 0.7;
   vec3 c = b * (amb + ext.rgb * sn) + emit;
+  float lum = dot(c, vec3(0.299, 0.587, 0.114));
+  c = mix(vec3(lum), c, 1.14);
+  c = clamp(c, vec3(0.0), vec3(1.6)); c = mix(c, c * c * (3.0 - 2.0 * min(c, vec3(1.0))), 0.22);
+  c = c / (1.0 + c * 0.1) * 1.08;
   float sp = spec + wet * 0.8;
   if (sp > 0.0) { vec3 v = normalize(eye.xyz - w); vec3 h = normalize(v + l); c += ext.rgb * pow(max(dot(n, h), 0.0), 60.0) * sp * sn; }
   return fogged(c, w);
@@ -538,7 +548,9 @@ void main() {
       float dx = min(g.x, 48.0 - g.x); float dz = min(g.y, 48.0 - g.y);
       float fade = 1.0 - clamp(max(gw.x, gw.y) * 2.0 - 0.4, 0.0, 1.0);
       if (dx < 5.0 || dz < 5.0) {
-        base = vec3(0.13, 0.135, 0.15) * (0.85 + 0.3 * vnoise(w.xz * 0.7));
+        base = vec3(0.13, 0.135, 0.15) * (0.85 + 0.3 * vnoise(w.xz * 0.7)) * (0.88 + 0.24 * vnoise(w.xz * 0.11));
+        float lm = dz >= 5.0 ? dx : dz; float strip = float((dx < 5.0) != (dz < 5.0));
+        base *= 1.0 - 0.16 * strip * fade * ((1.0 - smoothstep(0.0, 0.4, abs(lm - 1.7))) + (1.0 - smoothstep(0.0, 0.4, abs(lm - 3.1))));
         float mark = 0.0; float yel = 0.0;
         float px = clamp(max(gw.x, gw.y) * 0.7, 0.02, 0.6);
         if (dx < 5.0 && dz >= 9.0) { yel = (1.0 - smoothstep(0.13 - px, 0.13 + px, dx)) * dashA(w.z / 6.0, px / 6.0); mark = smoothstep(4.55 - px, 4.55 + px, dx) * (1.0 - smoothstep(4.7 - px, 4.7 + px, dx)); }
