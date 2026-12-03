@@ -566,25 +566,10 @@ function drawPlayer(buf, sh) {
   if (S.vehicle) return;
   const d = Math.hypot(P.x - cam.x, P.y - cam.y, P.z - cam.z);
   if (d < .5) return;
+  const armed = S.mode === 'foot' && P.downT <= 0 && (GUNS[P.weapon] || P.weapon === 'bat' || P.weapon === 'launcher');
+  P.look.hold = armed ? P.weapon : null; P.look.aim = P.aim;                    // drawPerson poses the arms around the weapon and builds it in the hand
   if (P.downT > 0) { qYPR(_q, P.yaw, -1.5, 0); drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, POSE.LIE, P.ph, P.look, d, _q); }
   else if (!drawFighter(buf, sh, P, P.look)) drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
-  if (S.mode === 'foot' && P.weapon === 'launcher' && !fight.move) {          // rocket launcher on the right shoulder
-    {
-      qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
-      part(buf, F, -.32, 1.6, .1, .18, .18, 1.15, M.METAL, .22, .26, .2, null, 0, SH.CYLZ);
-      part(buf, F, -.32, 1.6, .66, .24, .24, .1, M.SOLID, .1, .1, .1, null, 0, SH.CYLZ);
-    }
-  }
-  if (S.mode === 'foot') {
-    const g = GUNS[P.weapon];
-    if (g || P.weapon === 'bat') {
-      qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
-      if (P.weapon === 'pistol') part(buf, F, -.3, 1.2, .42, .07, .13, .3, M.METAL, .12, .12, .13);
-      else if (P.weapon === 'shotgun') { part(buf, F, -.3, 1.25, .55, .07, .09, 1, M.METAL, .15, .15, .16); part(buf, F, -.3, 1.2, .0, .08, .14, .35, M.SOLID, .4, .26, .14); }
-      else if (P.weapon === 'smg') { part(buf, F, -.3, 1.22, .45, .07, .12, .5, M.METAL, .13, .13, .14); part(buf, F, -.3, 1.05, .4, .05, .22, .08, M.METAL, .1, .1, .1); }
-      else part(buf, F, -.4, 1.2, .25, .07, .85, .07, M.SOLID, .62, .44, .25);
-    }
-  }
   if (P.chute) {
     qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
     part(buf, F, 0, 6.3, 0, 6, 1.6, 3, M.SOLID, .95, .45, .15, null, 0, SH.ELL);

@@ -55,6 +55,22 @@ function handPos(sx, h, a, eb, tw, o) {
   const x0 = sx * Math.cos(tw), z0 = -sx * Math.sin(tw), ey = 1.47 * h - .3 * h * Math.cos(a), ez = z0 - .3 * h * Math.sin(a), b = a - eb;
   o[0] = x0; o[1] = ey - .38 * h * Math.cos(b); o[2] = ez - .38 * h * Math.sin(b); return o;
 }
+// A weapon in the hand: arms are posed to hold it (see the arm override in drawPerson) and it is built from the hand position, so it is
+// gripped rather than floating beside the body. Forward is +z in the body frame; `up` is aimed or ready, otherwise carried low.
+const _qh = [0, 0, 0, 1];
+function heldPart(buf, hx, hy, hz, ax, ay, az, bx, by, bz, thick, c, shape = SH.CAPZ) {          // a rod from a to b relative to the hand
+  const dx = bx - ax, dy = by - ay, dz = bz - az, l = Math.hypot(dx, dy, dz) || 1;
+  qYPR(_qh, Math.atan2(dx, dz), Math.asin(clamp(dy / l, -1, 1)), 0);
+  part(buf, F, hx + (ax + bx) / 2, hy + (ay + by) / 2, hz + (az + bz) / 2, thick, thick, l + thick, M.SOLID, c[0], c[1], c[2], _qh, 0, shape);
+}
+const GUNMETAL = [.13, .13, .15], WOOD = [.42, .27, .14], BATWOOD = [.62, .44, .25];
+export function drawHeld(buf, kind, hx, hy, hz) {
+  if (kind === 'pistol') { part(buf, F, hx, hy - .045, hz - .02, .05, .12, .06, M.METAL, .12, .12, .13); heldPart(buf, hx, hy, hz, 0, .02, -.04, 0, .02, .2, .06, GUNMETAL); }
+  else if (kind === 'shotgun') { heldPart(buf, hx, hy, hz, 0, .03, -.12, 0, .04, .7, .05, GUNMETAL); heldPart(buf, hx, hy, hz, 0, -.01, -.3, 0, .0, -.05, .09, WOOD); heldPart(buf, hx, hy, hz, 0, -.03, .3, 0, -.03, .5, .07, WOOD); }
+  else if (kind === 'smg') { heldPart(buf, hx, hy, hz, 0, .04, -.2, 0, .04, .32, .07, GUNMETAL); part(buf, F, hx, hy - .1, hz + .07, .045, .2, .07, M.METAL, .1, .1, .1); heldPart(buf, hx, hy, hz, 0, .02, -.2, 0, -.02, -.32, .05, GUNMETAL); }
+  else if (kind === 'bat') heldPart(buf, hx, hy, hz, 0, -.06, -.1, 0, .6, .42, .07, BATWOOD);
+  else if (kind === 'launcher') { heldPart(buf, hx, hy, hz, 0, .12, -.8, 0, .12, .35, .18, [.22, .26, .2], SH.CYLZ); part(buf, F, hx, hy + .12, hz + .38, .24, .24, .1, M.SOLID, .1, .1, .1, null, 0, SH.CYLZ); }
+}
 function arm(buf, sx, h, a, eb, s, k, slv, phone, tw = 0) {
   const x0 = sx * Math.cos(tw), z0 = -sx * Math.sin(tw);                       // the shoulder turns with the chest
   limb(buf, F, x0, 1.47 * h, z0, a, 0, -.15 * h, 0, .13, .34 * h, .13, M.SOLID, s[0] * .92, s[1] * .92, s[2] * .92, SH.CAPY);
@@ -115,6 +131,15 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
   const showBr = !!L.brolly && S.wet > .3 && dist < 90 && (pose === POSE.WALK || pose === POSE.IDLE || pose === POSE.TALK || pose === POSE.SIT);
   let ebA = -1, ebB = -1;
   if (showBr) { if (L.cane) { armA = -.9; ebA = 1.2; } else { armB = -.9; ebB = 1.2; } }       // the arm holding an umbrella is raised
+  // holding a weapon (L.hold): the arms take up a grip. Raised and level when L.aim, otherwise carried low; two hands for long guns.
+  const hk = L.hold && !showBr && !sit && pose !== POSE.RAG && pose !== POSE.LIE && pose !== POSE.SWIM && pose !== POSE.PUNCH && pose !== POSE.COWER && pose !== POSE.HANG ? L.hold : null;
+  if (hk) {
+    const two = hk === 'shotgun' || hk === 'smg', up = L.aim > 0;
+    if (hk === 'launcher') { armB = -1.3; ebB = .2; }                                           // on the shoulder, steadied by the raised arm
+    else if (hk === 'bat') { armA = -.75; ebA = 1.5; }
+    else if (up) { armA = two ? -1.3 : -1.4; ebA = two ? .3 : .12; if (two) { armB = -1.1; ebB = .8; } }
+    else { armA = two ? -.55 : -.45; ebA = 1.1; if (two) { armB = -.6; ebB = 1.0; } }
+  }
   if (sit) {
     for (const sx of [-.1, .1]) {
       part(buf, F, sx * h, .9 * h, .22 * h, .17, .18, .52 * h, M.SOLID, lc[0], lc[1], lc[2], null, 0, SH.CAPZ);
@@ -201,7 +226,12 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     part(buf, F, _hd[0], top / 2, _hd[2] + .02, .035, top, .035, M.SOLID, .35, .22, .1, null, 0, SH.CYLY);
     part(buf, F, _hd[0], top, _hd[2] + .02, .07, .05, .05, M.SOLID, .3, .18, .08, null, 0, SH.ELL);
   }
-  if (L.bag && dist < 40 && !(showBr && L.cane) && pose !== POSE.PUNCH) {
+  if (hk && dist < 60) {                                    // the weapon sits in the gripping hand (launcher: the raised one)
+    const lh = hk === 'launcher';
+    handPos(lh ? -sx0 : sx0, h, lh ? armB : armA, near ? (lh ? ebB : ebA) : 0, twh, _hd);
+    drawHeld(buf, hk, _hd[0], _hd[1], _hd[2]);
+  }
+  if (L.bag && dist < 40 && !(showBr && L.cane) && pose !== POSE.PUNCH && !hk) {
     handPos(sx0, h, armA, near ? ebs : 0, twh, _hd);
     part(buf, F, _hd[0], _hd[1] - .17, _hd[2], .1, .22, .28, M.SOLID, .5, .2, .16, null, 0, SH.ELL);
     part(buf, F, _hd[0], _hd[1] - .03, _hd[2], .025, .12, .16, M.SOLID, .22, .1, .08, null, 0, SH.CYLX);

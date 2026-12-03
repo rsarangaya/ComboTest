@@ -121,7 +121,7 @@ function seg(buf, a, b, thick, c, shape = SH.CAPZ) {
   part(buf, F, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, thick, thick, l + thick, M.SOLID, c[0], c[1], c[2], _lq, 0, shape);
 }
 const ball = (buf, p, r, c) => part(buf, F, p[0], p[1], p[2], r, r, r, M.SOLID, c[0], c[1], c[2], null, 0, SH.ELL);
-function rig(buf, L, turn, lean, dip, legs, arms) {
+function rig(buf, L, turn, lean, dip, legs, arms, batFist = null) {
   const s = L.shirt, p = L.pants, k = L.skin, h = L.hair;
   for (const [hip, knee, foot] of legs) { seg(buf, hip, knee, .19, p); seg(buf, knee, foot, .17, p); part(buf, F, foot[0], foot[1] + .02, foot[2] + .08, .18, .12, .32, M.SOLID, .12, .12, .14, null, .04); part(buf, F, foot[0], foot[1] - .03, foot[2] + .09, .185, .035, .33, M.SOLID, .08, .08, .09); }
   qYPR(_lq, turn * .8, -lean * .6, 0);
@@ -145,6 +145,7 @@ function rig(buf, L, turn, lean, dip, legs, arms) {
   if (L.cap) { part(buf, F, 0, hy + .15, hz, .27, .08, .29, M.SOLID, .7, .15, .15, _lq, 0, SH.ELL); part(buf, F, 0, hy + .1, hz + .16, .22, .02, .14, M.SOLID, .62, .12, .12, _lq); }
   if (L.specs) for (const sx of [-.056, .056]) part(buf, F, sx, hy + .01, hz + .128, .075, .06, .012, M.SOLID, .1, .1, .12, _lq);
   const ct = Math.cos(turn), st = Math.sin(turn);
+  if (batFist) seg(buf, [batFist[0], batFist[1] - .1, batFist[2] - .12], [batFist[0], batFist[1] + .48, batFist[2] + .5], .07, [.62, .44, .25]);      // the bat is gripped in that fist
   for (const [side, e, f] of arms) { const sh = [side * .27 * ct, 1.42 - dip * .5, -side * .27 * st]; seg(buf, sh, e, .13, s); seg(buf, e, f, .12, k); ball(buf, f, .13, k); part(buf, F, f[0], f[1] - .02, f[2] + .05, .12, .08, .07, M.SOLID, k[0] * .94, k[1] * .92, k[2] * .92, null, 0, SH.ELL); }
 }
 const ride = (side, q, ct, st, own) => own ? q : [q[0] * ct + q[2] * st, q[1], q[2] * ct - q[0] * st];
@@ -163,12 +164,14 @@ export function drawFighter(buf, sh, P, L) {
       return [side, from.e.map((x, j) => mx(x, to.e[j])), from.f.map((x, j) => mx(x, to.f[j]))];
     });
     stanceL[0][1] = stanceR[0][1] = .9 - dip;
-    rig(buf, L, turn, 0, dip, [stanceL, stanceR], arms);
+    const bf = P.weapon === 'bat' ? arms.find(a => a[0] === p.side) : null;
+    rig(buf, L, turn, 0, dip, [stanceL, stanceR], arms, bf ? bf[2] : null);
   } else if (fight.move === 'kick') {
     keyed(clamp(fight.t / KICK_TIME, 0, 1), KICK, K);
     const turn = K[12], ct = Math.cos(turn), st = Math.sin(turn);
     rig(buf, L, turn, K[13], K[14], [[[.13, .9, 0], [.14, .5, 0], [.15, .06, 0]], [[-.13, .9 + K[14], 0], [K[0], K[1], K[2]], [K[3], K[4], K[5]]]],
-      [[-1, [K[6], K[7], K[8]], [K[9], K[10], K[11]]], [1, [.34 * ct + .12 * st, 1.12, .12 * ct - .34 * st], [.16 * ct + .34 * st, 1.46, .34 * ct - .16 * st]]]);
+      [[-1, [K[6], K[7], K[8]], [K[9], K[10], K[11]]], [1, [.34 * ct + .12 * st, 1.12, .12 * ct - .34 * st], [.16 * ct + .34 * st, 1.46, .34 * ct - .16 * st]]],
+      P.weapon === 'bat' ? [.16 * ct + .34 * st, 1.46, .34 * ct - .16 * st] : null);
   } else {
     keyed(clamp(fight.jack.t / PULL_TIME, 0, 1), PULL, PK);
     rig(buf, L, 0, PK[6], 0, [stanceL, stanceR], [[1, [.32, 1.2, PK[2] * .5], [PK[0], PK[1], PK[2]]], [-1, [-.32, 1.2, PK[5] * .5], [PK[3], PK[4], PK[5]]]]);
