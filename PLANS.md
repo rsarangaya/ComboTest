@@ -10,7 +10,17 @@ The next steps in order. Current state is in [STATUS.md](STATUS.md).
 - **Measure:** check draw calls, triangles, JS time per frame and load time against the last version, and report real FPS from a real device when one is available.
 - **Ship each step playable:** update STATUS.md, commit and push.
 
+## Done since the last plan (2026-12-03)
+
+Tutorials as quests; colour grade and road wear; character clothes, hands and animation (torso twist, head look, breathing, blinking, pose blending); shop opening hours; rain behaviour; 90/190/330 population with rush hour and drunk night walkers; `?bench` benchmark.
+
 ## Next
+
+A. **Run `?bench` on a real GPU** (local session with the Chrome extension, or the user pastes the report) and act on the numbers: GPU time, round-shape cost, resolution scale.
+B. **Sound first** (item 10, promoted): engine note tied to speed, tyre squeal, sirens, gunshots, footsteps by surface, city and rain ambience, all generated in code.
+C. **Night life, rest of it:** closed-shop signs, sleepers on benches, emptier streets with a few night spots, more lit shop signs (item 6).
+D. **Police depth:** roadblocks, officers shooting back at 4+ stars, a helicopter at 5.
+E. **Car feel on a real device** (item 0), then skid marks and tyre smoke.
 
 0. **Car handling to Forza level (asked 2026-12-02; first pass done).** Tyre-force model is in. Left: tune by feel on a real device, tyre squeal sound (`S.sound.skid` hook exists, no sound yet), skid marks, a gear and RPM engine note, and a check that AI traffic cornering is smooth.
 

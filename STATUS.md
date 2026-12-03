@@ -1,6 +1,6 @@
 # Status
 
-Last updated 2026-12-02. What works, what play-testing found, and what is known to be rough. The plan for what comes next is in [PLANS.md](PLANS.md).
+Last updated 2026-12-03. What works, what play-testing found, and what is known to be rough. The plan for what comes next is in [PLANS.md](PLANS.md).
 
 ## What is in the game
 
@@ -13,11 +13,11 @@ Last updated 2026-12-02. What works, what play-testing found, and what is known 
 | **Vehicles** | Cars use a tyre-force model: per-axle slip angles and a friction circle, weight transfer, front/rear/all-wheel drive, ABS-limited brakes (about 1 g), speed-sensitive steering with a light counter-steer assist, a handbrake that breaks the rear loose, and less grip on grass and in the wet. Measured in a scripted test: sedan 0–100 km/h in 6.5 s and 100–0 in 2.9 s, sport 2.3 s, no spin at full lock at 120 km/h; bikes keep the older model. 19 road vehicles (cars, SUV, pickup, van, ambulance, police, taxi, limo, box truck, city bus, double-decker, coach, motorbike, scooter), 5 boat types (speedboat, fishing boat, sailboat, ferry, cargo ship) and 3 planes. Taking an occupied car means pulling the driver out first. Bikes lean and throw their rider. Your car collides with traffic and trades momentum. |
 | **Life** | Civilians walk the pavement lattice, chat, sit on benches, walk dogs, wait at bus stops and board buses, carry umbrellas, and flee or get knocked over. Traffic follows the road graph and gives way. Buses serve stops. The ferry runs between Port Calder and Mesa Ridge, and you can ride it standing on deck. Planes circle overhead. |
 | **Buildings** | Every building can be entered, with an interior built from its type: café, diner, shop, bookstore, office, apartments, bank, gym, terminal, hangar, lighthouse. Every building is destructible voxel by voxel and collapses when undermined. A damaged building can't be entered. |
-| **Quests** | An 8-step story (Port Calder café, highway north, airport interview, first flight, Mesa Ridge, lighthouse, condemned tower). Side jobs come from **!** givers: courier, taxi, demolition and timed run, some with choices. There's money, reputation per city, a journal (J), a compass, light beacons and a GPS route on the minimap. |
+| **Quests** | A 12-step story, opening with two control tutorials (First Steps, Street Wise) and closing with the Gun Shop (see Story below). Earlier: an 8-step story (Port Calder café, highway north, airport interview, first flight, Mesa Ridge, lighthouse, condemned tower). Side jobs come from **!** givers: courier, taxi, demolition and timed run, some with choices. There's money, reputation per city, a journal (J), a compass, light beacons and a GPS route on the minimap. |
 | **Menus and saves** | A title screen over a fly-by, a pause menu, and three save slots (position, story, money, standing, weapons, clock, weather, destroyed buildings). Options cover quality, mouse sensitivity and key rebinding. |
 
 ## Story
-Main quest now has 9 steps: Coffee with Nora, Borrow a Car, Highway North, The Interview, First Flight, **Landing Practice** (land and stop on the runway, using the gauge's landing guide, $200), Across the Water, The Keeper, Condemned. Saves carry a quest version (`q.v`) so older saves slide forward one step past First Flight. Test: `tools/story.cjs` starts at The Keeper (step 7).
+Main quest has 12 steps: First Steps (walk, run, jump), Street Wise (punch, kick), Coffee with Nora, Borrow a Car, Highway North, The Interview, First Flight, Landing Practice, Across the Water, The Keeper, Condemned, Gun Shop (buy a weapon). Saves are v3 and older saves are shifted. Details of the landing step: land and stop on the runway using the gauge's landing guide ($200).
 
 ## Police
 Wanted stars top right. Tests: `tools/police.cjs` (response, arrest, escape, station interior), `tools/police_chase.cjs` (getaway at 150 km/h, cops follow at about 85 km/h), `tools/police_stop.cjs` (arrest while sitting in a car). All three pass; no page errors.
@@ -91,3 +91,11 @@ Population caps are now 90/190/330 (low/mid/high), up from 70/140/220, with a ru
 
 ## Benchmark (?bench)
 Open the game with `?bench` (add `&gl` to force WebGL2) for a 45 s scripted run: street at noon, running through the city, then a night storm. It reports average fps, 1% low, worst frame, hitches, draw calls, tris, instance counts and the adaptive render scale, with a Copy button. In the headless software renderer here it reports 1-8 fps, so only a real GPU gives meaningful numbers.
+
+## Open items (2026-12-03)
+- **No real-hardware numbers yet.** This container has no GPU. Run `?bench` (add `&gl` for WebGL2) in Chrome on a real machine and send the report; the headless 1-8 fps is software rendering only.
+- **Chrome extension testing** needs a local session (the cloud session cannot reach the user's browser or computer).
+- Rain behaviour (hurrying, bench sitters leaving) is coded and error-free but wasn't seen at full wetness; drunk night walkers, the new clothes and the pose blending were not viewed in motion.
+- Not done from the night-life idea: closed-shop signs and sleeping people.
+- Fight-to-walk blending only eases the walk pose from the guard; the two drawing paths are still separate.
+- Unresolved user reports: "still happening" (which NPCs clip and through what is unknown), car grip feel, more detail on player/NPC shapes.
