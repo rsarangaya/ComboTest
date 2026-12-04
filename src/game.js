@@ -260,6 +260,7 @@ function enterBuilding(b) {
   if (b.vox && closed(b) && !b.condemned) { toast('Building too damaged — can\'t enter', 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
   if (b.condemned) { toast('Condemned — boarded up', 2.5, 'bad'); if (S.sound) S.sound.nope(); return; }
   outside.x = b.door.x + b.door.nx * 1.6; outside.z = b.door.z + b.door.nz * 1.6; outside.y = b.y0 + .1; outside.yaw = Math.atan2(b.door.nx, b.door.nz);
+  S.heldBefore = P.weapon;                                             // only fists indoors; put the weapon back on leaving
   buildInterior(b);
   roomBuf.write(room.inst.d, room.inst.n); roomRoundBuf.write(room.inst.r.d, room.inst.r.n);
   S.inside = b; S.mode = 'inside';
@@ -271,6 +272,7 @@ function enterBuilding(b) {
 function leaveBuilding() {
   const b = S.inside;
   S.inside = null; S.mode = 'foot';
+  if (S.heldBefore && S.heldBefore !== 'fists') P.weapon = S.heldBefore; else if (P.weapon === 'fists' && S.heldBefore === undefined) P.weapon = 'fists';
   P.x = outside.x; P.z = outside.z; P.y = outside.y; P.yaw = outside.yaw; P.vx = P.vy = P.vz = 0;
   cam.yaw = P.yaw; cam.pitch = -.1;
   if (S.sound) S.sound.door();
@@ -449,6 +451,12 @@ function stepInside(dt) {
   const sp = run ? 5 : 2.6;
   P.vx += (mx * sp - P.vx) * damp(14, dt); P.vz += (mz * sp - P.vz) * damp(14, dt);
   collideRoom(P.x + P.vx * dt, P.z + P.vz * dt, .32, _lo); P.x = _lo[0]; P.z = _lo[1];
+  for (const p of room.people) {                                       // people in the room are solid: you walk round them, not through them
+    if (p.act === 'down') continue;
+    const dx = P.x - p.x, dz = P.z - p.z, d = Math.hypot(dx, dz);
+    if (d < .62 && d > .001) { const push = .62 - d; P.x += dx / d * push; P.z += dz / d * push; }
+  }
+  collideRoom(P.x, P.z, .32, _lo); P.x = _lo[0]; P.z = _lo[1];
   if (ml > 0) P.yaw += wrapA(Math.atan2(mx, mz) - P.yaw) * damp(12, dt);
   const speed = Math.hypot(P.vx, P.vz); P.ph += stride(speed, dt);
   P.pose = speed > 4 ? POSE.RUN : speed > .3 ? POSE.WALK : POSE.IDLE;
@@ -503,9 +511,9 @@ function updateCamera(dt) {
     cam.fov = lerp(cam.fov, 68 + clamp(v.airspeed / 8, 0, 14), damp(2, dt));
   } else if ((S.mode === 'car' || S.mode === 'boat') && v) {
     const sp = v.speed;
-    if (cam.free <= 0 && sp > 1.5) { const hv = Math.atan2(v.vx, v.vz); const fwd = (v.vx * Math.sin(v.yaw) + v.vz * Math.cos(v.yaw)) > -1 ? v.yaw : hv; cam.yaw += wrapA(fwd - cam.yaw) * damp(3.5, dt); cam.pitch += (-.2 - cam.pitch) * damp(2, dt); }
+    if (cam.free <= 0 && sp > 1.5) { const hv = Math.atan2(v.vx, v.vz); const fwd = (v.vx * Math.sin(v.yaw) + v.vz * Math.cos(v.yaw)) > -1 ? v.yaw : hv; cam.yaw += wrapA(fwd - cam.yaw) * damp(sp > 8 ? 5.5 : 3.5, dt); cam.pitch += (-.2 - cam.pitch) * damp(2, dt); }
     const L = v.kind === 'car' ? v.st.l : v.bt.l;
-    dist = L * 1.25 + 4.5 + sp * .04; tx = v.x; ty = v.y + (v.kind === 'car' ? 1.6 : v.bt.h + 1.5); tz = v.z;
+    dist = L * 1.1 + 3.6 + sp * .02; tx = v.x; ty = v.y + (v.kind === 'car' ? 1.6 : v.bt.h + 1.5); tz = v.z;
     cam.fov = lerp(cam.fov, 70 + clamp(sp / 4, 0, 12), damp(2, dt));
   } else if (S.mode === 'inside') {
     dist = 2.9; tx = P.x; ty = P.y + 1.55; tz = P.z; cam.fov = 72;
@@ -518,12 +526,21 @@ function updateCamera(dt) {
   const ox = -Math.cos(cam.yaw) * shoulder, oz = Math.sin(cam.yaw) * shoulder;
   let ex = tx + ox - dx * dist, ey = ty - dy * dist, ez = tz + oz - dz * dist;
   if (S.mode === 'inside') {
-    ex = clamp(ex, -room.W / 2 + .3, room.W / 2 - .3); ez = clamp(ez, -room.D / 2 + .3, room.D / 2 - .3); ey = clamp(ey, .4, room.H - .3);
+    // pull in along the line to the camera only as far as the room allows, and lift it when it ends up close so the player does not fill the view
+    const minx = -room.W / 2 + .3, maxx = room.W / 2 - .3, minz = -room.D / 2 + .3, maxz = room.D / 2 - .3, vx = ex - tx, vz = ez - tz;
+    let f = 1;
+    if (vx > 0 && ex > maxx) f = Math.min(f, (maxx - tx) / vx); else if (vx < 0 && ex < minx) f = Math.min(f, (minx - tx) / vx);
+    if (vz > 0 && ez > maxz) f = Math.min(f, (maxz - tz) / vz); else if (vz < 0 && ez < minz) f = Math.min(f, (minz - tz) / vz);
+    f = Math.max(0, f); const got = f * dist;
+    ex = tx + vx * f; ez = tz + vz * f; ey = ty + (ey - ty) * f + Math.max(0, 2.2 - got) * .75;
+    ex = clamp(ex, minx, maxx); ez = clamp(ez, minz, maxz); ey = clamp(ey, .4, room.H - .3);
   } else {
     // keep the camera out of walls and the ground
     const vx = ex - tx, vy = ey - ty, vz = ez - tz, vl = Math.hypot(vx, vy, vz);
     const t = raycast(tx, ty, tz, vx / vl, vy / vl, vz / vl, vl, .35, false);
-    if (t < vl) { const s = Math.max(.6, t - .35) / vl; ex = tx + vx * s; ey = ty + vy * s; ez = tz + vz * s; }
+    if (t < vl) {                                                      // something behind: come in, but never right onto the player's shoulder; rise instead
+      const got = Math.max(1.5, t - .35), s = got / vl; ex = tx + vx * s; ey = ty + vy * s + Math.max(0, 2.6 - got) * .5; ez = tz + vz * s;
+    }
     ey = Math.max(ey, groundAt(ex, ez, ey) + .35, water(ex, ez) + .3);
   }
   // shake
