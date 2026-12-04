@@ -145,9 +145,14 @@ export function generate(progress = () => {}) {
     }
     // pin both ends to the cities first, then hold every grade under 7% without moving the ends (no step at the city edge)
     y[0] = a.y + .1; y[n - 1] = b.y + .1;
-    for (let it = 0; it < 3; it++) {
-      for (let k = 1; k < n - 1; k++) { const g = (len[k] - len[k - 1]) * .07; y[k] = clamp(y[k], y[k - 1] - g, y[k - 1] + g); }
-      for (let k = n - 2; k > 0; k--) { const g = (len[k + 1] - len[k]) * .07; y[k] = clamp(y[k], y[k + 1] - g, y[k + 1] + g); }
+    const GR = .045;                       // 4.5% at most: gentle enough to drive at speed without launching off the crest
+    for (let k = 1; k < n - 1; k++) {      // first stay inside the band both ends can reach, so the two pinned ends never fight the grade limit
+      const lo = Math.max(y[0] - GR * len[k], y[n - 1] - GR * (total - len[k])), hi = Math.min(y[0] + GR * len[k], y[n - 1] + GR * (total - len[k]));
+      y[k] = lo <= hi ? clamp(y[k], lo, hi) : (lo + hi) / 2;
+    }
+    for (let it = 0; it < 12; it++) {
+      for (let k = 1; k < n - 1; k++) { const g = (len[k] - len[k - 1]) * GR; y[k] = clamp(y[k], y[k - 1] - g, y[k - 1] + g); }
+      for (let k = n - 2; k > 0; k--) { const g = (len[k + 1] - len[k]) * GR; y[k] = clamp(y[k], y[k + 1] - g, y[k + 1] + g); }
     }
     highways.push({ pts: pts.map((p, k) => [p[0], y[k], p[1]]), a: CITIES.indexOf(a), b: CITIES.indexOf(b), A, B });
   }
