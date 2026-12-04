@@ -780,8 +780,29 @@ function driveAI(car, dt) {
     for (const o of S.vehicles) if (o !== car && !o.gone && o.kind === 'car' && Math.abs(o.x - car.x) < 40 && Math.abs(o.z - car.z) < 40) check(o.x, o.z, 2.2 + o.st.w * .3);
     const P = S.player;
     if (P && S.mode === 'foot') check(P.x, P.z, 1.6);
-    for (const v of civs) if (v.active && v.lod < 2 && v.state !== ST.SIT && Math.abs(v.x - car.x) < 25 && Math.abs(v.z - car.z) < 25) check(v.x, v.z, 1.4);
   }
+  // people: look where each one will be when the car gets there (a person stepping off the kerb counts), and always give way to them
+  for (const v of civs) {
+    if (ai.ignore > 0 || !v.active || v.lod > 1 || v.state === ST.SIT) continue;                   // (after 5 s stuck a car pushes on slowly rather than wait for ever)
+    const rx = v.x - car.x, rz = v.z - car.z; if (Math.abs(rx) > 38 || Math.abs(rz) > 38) continue;
+    const along = rx * fx + rz * fz; if (along < 1 || along > reach + 14) continue;
+    const lat = -rx * fz + rz * fx;
+    let vlat = 0;
+    if (v.state === ST.WALK || v.state === ST.FLEE || v.state === ST.FIGHT || v.state === ST.TODOOR) {
+      const dx = (v.tx ?? v.x) - v.x, dz = (v.tz ?? v.z) - v.z, dl = Math.hypot(dx, dz) || 1, sp = v.speed || 1.4;
+      vlat = (-dx * fz + dz * fx) / dl * sp;
+    }
+    const t = along / Math.max(car.speed, 4), latP = lat + vlat * t;
+    if (Math.abs(lat) < 2 || Math.abs(latP) < 2.2) block = Math.min(block, along);
+  }
+  // and along the way it is about to turn (corners cut across the pavement where people stand)
+  { const gx = ai.rx - car.x, gz = ai.rz - car.z, gl = Math.hypot(gx, gz) || 1, ux = gx / gl, uz = gz / gl;
+    if (ai.ignore <= 0 && Math.abs(ux * fz - uz * fx) > .2) for (const v of civs) {
+      if (!v.active || v.lod > 1 || v.state === ST.SIT) continue;
+      const rx = v.x - car.x, rz = v.z - car.z; if (Math.abs(rx) > 24 || Math.abs(rz) > 24) continue;
+      const along = rx * ux + rz * uz; if (along < 1 || along > Math.min(reach, gl + 4)) continue;
+      if (Math.abs(-rx * uz + rz * ux) < 2.4) block = Math.min(block, along * .9 + 1);
+    } }
   // static obstacles ahead: probe straight and a little to each side, slow for what is in the way and steer off it
   let bias = 0;
   if (ai.ignore <= 0 && !ai.chase) {
@@ -797,7 +818,7 @@ function driveAI(car, dt) {
   const vf = car.vx * fx + car.vz * fz;
   ctl.throttle = clamp((target - vf) * .6, -1, 1);
   ctl.steer = clamp(err * 2.4 + bias, -1, 1);
-  ctl.brake = target < .3 && vf < 1.5;
+  ctl.brake = (target < .3 && vf < 1.5) || vf - target > 4;                          // slow down hard when something is close, not just lift off
   car.step(dt, ctl);
 }
 const ctl0 = { throttle: 0, steer: 0, brake: true };
