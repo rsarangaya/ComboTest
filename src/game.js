@@ -4,6 +4,7 @@ import { HALF, N, GRID, M } from './world.js';
 import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp, lerp, rr, wrapA, damp, initTrunks, pushTrunks, initGround, groundAt, water, cityAt, toast, terrainAt } from './common.js';
 import { damageOf, restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
+import { drawTraffic } from './traffic.js';
 import { initBody, bodyReset, bodyData, bodyPeople, bodyIndex, bodyIndexCount, bodyVertexCapacity, MESH } from './body.js';
 import { initLife, updateLife, drawLife, drawPerson, drawGetUp, POSE, stride, ejectDriver, alarm, lifeStats, throwRider, civsNear } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
@@ -910,6 +911,7 @@ function frame(now) {
       if (d < lim) o.draw(dyn, shadows, d);
     }
     drawLife(dyn, shadows, cam.x, cam.y, cam.z);
+    drawTraffic(dyn, cam.x, cam.z);
     drawQuests(dyn, shadows, cam.x, cam.z);
     if (running) drawPlayer(dyn, shadows);
     stepRockets(dt, dyn);

@@ -6,6 +6,7 @@ import { hooks, hitPoint, splash, raycast } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
 import { env } from './env.js';
 import { addBody } from './body.js';
+import { trafficBlock, walkOK } from './traffic.js';
 
 const F = new Frame(), H = new Frame(), _q3 = [0, 0, 0, 1], _q4 = [0, 0, 0, 1], _hp = [0, 0, 0], _ts = [0, 0, 0], _dk = [0, 0, 0];
 const _q = [0, 0, 0, 1], _q2 = [0, 0, 0, 1];
@@ -507,7 +508,13 @@ function stepCiv(v, dt, px, pz) {
     case ST.WALK: {
       if (v.lod === 0 && v.city && v.pi !== undefined) {                 // at the kerb with a car coming: wait for it to pass
         const cross = (v.i !== v.pi && (Math.max(v.i, v.pi) & 1) === 0) || (v.j !== v.pj && (Math.max(v.j, v.pj) & 1) === 0);
-        if (cross && Math.hypot(v.x - latX(v.city, v.pi), v.z - latZ(v.city, v.pj)) < 3 && carComing(v) && (v.cw = (v.cw || 0) + dt) < 6) { v.pose = POSE.IDLE; v.ph += dt; break; }
+        let wait = false;
+        if (cross && Math.hypot(v.x - latX(v.city, v.pi), v.z - latZ(v.city, v.pj)) < 3) {
+          const crossX = v.i !== v.pi;                                    // walking along x: crossing a road that runs along z
+          const kk = crossX ? Math.max(v.i, v.pi) >> 1 : (v.i & 1) ? (v.i >> 1) + 1 : v.i >> 1, ll = crossX ? ((v.j & 1) ? (v.j >> 1) + 1 : v.j >> 1) : Math.max(v.j, v.pj) >> 1;
+          wait = carComing(v) || !walkOK(kk, ll, crossX);                  // wait for a car to pass, and for the signal
+        }
+        if (wait && (v.cw = (v.cw || 0) + dt) < 26) { v.pose = POSE.IDLE; v.ph += dt; break; }
         if (!cross) v.cw = 0;
       }
       const hurry = S.wet > .5 && !v.brolly && !v.dog;                       // caught in the rain without an umbrella: pick up the pace
@@ -812,13 +819,19 @@ function driveAI(car, dt) {
     if (wl < 1e9 && wr >= 1e9) bias = .7; else if (wr < 1e9 && wl >= 1e9) bias = -.7; else if (wl < 1e9 && wr < 1e9) block = Math.min(block, Math.min(wl, wr));
     if (wl < 1e9 || wr < 1e9) target = Math.min(target, 8);
   }
+  let waitingLight = false, stopDist = 1e9;                                          // signals and stop signs: everyone obeys them (except pursuit and ambulances)
+  if (!hw && !ai.chase && car.style !== 'ambulance') {
+    const cc = cityAt(car.x, car.z, 8);
+    if (cc) { const tb = trafficBlock(car, cc, fx, fz, ai, dt); if (tb < 1e9) { waitingLight = true; stopDist = Math.max(0, tb - .3); } }
+  }
   if (block < 1e9) target = Math.min(target, Math.max(0, (block - car.st.l / 2 - 2.5) * .9));
+  if (stopDist < 1e9) target = Math.min(target, Math.sqrt(9 * stopDist));                // a comfortable braking curve that ends at the line
   if (car.st.body === 'bus' && !hw) target = busStop(car, ai, dt, target, fx, fz);
-  if (car.speed < .5 && target < .5) { ai.stuck += dt; if (ai.stuck > 5) { ai.ignore = 2; ai.stuck = 0; car.horn = .4; } } else ai.stuck = 0;
+  if (car.speed < .5 && target < .5 && !waitingLight) { ai.stuck += dt; if (ai.stuck > 5) { ai.ignore = 2; ai.stuck = 0; car.horn = .4; } } else ai.stuck = 0;
   const vf = car.vx * fx + car.vz * fz;
   ctl.throttle = clamp((target - vf) * .6, -1, 1);
   ctl.steer = clamp(err * 2.4 + bias, -1, 1);
-  ctl.brake = (target < .3 && vf < 1.5) || vf - target > 4;                          // slow down hard when something is close, not just lift off
+  ctl.brake = target < .3 && vf < 1.5;                                          // (brake is the handbrake: it only holds a stopped car; slowing is done with negative throttle)
   car.step(dt, ctl);
 }
 const ctl0 = { throttle: 0, steer: 0, brake: true };
