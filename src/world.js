@@ -103,6 +103,7 @@ export function generate(progress = () => {}) {
   }
   // a highway can only climb so much: where two linked towns sit at heights a road cannot join (Port Calder at 3 m, Oldcast at 66 m, 800 m apart),
   // ease the towns' plateaus towards each other until every link is under a drivable grade over its (slightly winding) length. Port Calder, the harbour, stays put.
+  for (const c of CITIES) c.y0 = c.y;
   const LINKS = [[0, 7, 90], [7, 2, 90], [0, 3, 50], [0, 4, 100], [7, 6, 100], [6, 5, 70], [2, 8, 90], [1, 9, 50], [1, 11, 50], [11, 10, 50]];
   for (let it = 0; it < 60; it++) for (const [i, j] of LINKS) {
     const a = CITIES[i], b = CITIES[j], EA = exitNode(a, b.cx, b.cz), EB = exitNode(b, a.cx, a.cz), ok = Math.max(60, Math.hypot(EA.x - EB.x, EA.z - EB.z)) * 1.05 * .036, dy = b.y - a.y;
@@ -113,7 +114,7 @@ export function generate(progress = () => {}) {
   for (const c of CITIES) c.y = Math.max(3, round3(c.y));
   AIRPORT.y = CITIES[2].y;
   // flat zones: [x0, z0, x1, z1, surfaceY, blend]
-  const zones = CITIES.map(c => [c.x0 - 6, c.z0 - 6, c.x1 + 6, c.z1 + 6, c.y, 70]);
+  const zones = CITIES.map(c => [c.x0 - 6, c.z0 - 6, c.x1 + 6, c.z1 + 6, c.y, Math.min(300, Math.max(70, Math.abs(c.y - c.y0) * 8))]);   // a town moved a long way gets a long, gentle cut or fill, not a canyon wall
   zones.push([AIRPORT.x - AIRPORT.len / 2 - 40, AIRPORT.z - 60, AIRPORT.x + AIRPORT.len / 2 + 40, AIRPORT.apron.z1 + 42, AIRPORT.y - .4, 90, 1]);     // the land sits a little under the runway and apron slabs, so they never z-fight with it   // includes the terminal and hangars
 
   // ── highways: Catmull-Rom through the city exits and a wobble in the middle ──
@@ -149,12 +150,19 @@ export function generate(progress = () => {}) {
     { const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
       const tot = cum[cum.length - 1], m = Math.max(4, Math.round(tot / 12)), ev = [];
       for (let q = 0, k = 1; q <= m; q++) { const d = tot * q / m; while (k < cum.length - 1 && cum[k] < d) k++; const u = (d - cum[k - 1]) / ((cum[k] - cum[k - 1]) || 1); ev.push([pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * u, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * u]); }
-      for (let it = 0; it < 1500; it++) for (let k = 1; k < m; k++) { const d = Math.min(tot * k / m, tot - tot * k / m), wt = smooth(30, 120, d) * .5; ev[k][0] += ((ev[k - 1][0] + ev[k + 1][0]) / 2 - ev[k][0]) * wt; ev[k][1] += ((ev[k - 1][1] + ev[k + 1][1]) / 2 - ev[k][1]) * wt; }
-      pts.length = 0; for (const e of ev) pts.push(e); }
+      for (let it = 0; it < 1500; it++) for (let k = 1; k < m; k++) { const d = Math.min(tot * k / m, tot - tot * k / m), wt = smooth(20, 320, d) * .5; ev[k][0] += ((ev[k - 1][0] + ev[k + 1][0]) / 2 - ev[k][0]) * wt; ev[k][1] += ((ev[k - 1][1] + ev[k + 1][1]) / 2 - ev[k][1]) * wt; }
+      pts.length = 0; for (const e of ev) pts.push(e);
+      // then cut every 12 m piece into three along the curve itself (Catmull-Rom), so the slabs laid along it turn by small angles and leave no wedge-shaped gaps on the outside of a bend
+      const sm = ev.slice(); pts.length = 0;
+      for (let q = 0; q + 1 < sm.length; q++) {
+        const p0 = sm[Math.max(0, q - 1)], p1 = sm[q], p2 = sm[q + 1], p3 = sm[Math.min(sm.length - 1, q + 2)];
+        for (let r = 0; r < 3; r++) { const t = r / 3, t2 = t * t, t3 = t2 * t; pts.push([0, 1].map(i => .5 * (2 * p1[i] + (-p0[i] + p2[i]) * t + (2 * p0[i] - 5 * p1[i] + 4 * p2[i] - p3[i]) * t2 + (-p0[i] + 3 * p1[i] - 3 * p2[i] + p3[i]) * t3))); }
+      }
+      pts.push(sm[sm.length - 1].slice()); }
     // height profile: smoothed terrain, never below the shore, max 7% grade, pinned to both cities
     const n = pts.length, y = new Float64Array(n), len = new Float64Array(n);
     for (let k = 0; k < n; k++) { y[k] = Math.max(4, rawAt(pts[k][0], pts[k][1])); if (k) len[k] = len[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); }
-    for (let pass = 0; pass < 3; pass++) { const c = y.slice(); for (let k = 0; k < n; k++) { let s = 0, w = 0; for (let m = -6; m <= 6; m++) { const q = clamp(k + m, 0, n - 1); s += c[q]; w++; } y[k] = s / w; } }
+    for (let pass = 0; pass < 3; pass++) { const c = y.slice(); for (let k = 0; k < n; k++) { let s = 0, w = 0; for (let m = -18; m <= 18; m++) { const q = clamp(k + m, 0, n - 1); s += c[q]; w++; } y[k] = s / w; } }
     const total = len[n - 1];
     for (let k = 0; k < n; k++) {
       const ta = smooth(220, 0, len[k]), tb = smooth(total - 220, total, len[k]);
@@ -167,7 +175,7 @@ export function generate(progress = () => {}) {
       const lo = Math.max(y[0] - GR * len[k], y[n - 1] - GR * (total - len[k])), hi = Math.min(y[0] + GR * len[k], y[n - 1] + GR * (total - len[k]));
       y[k] = lo <= hi ? clamp(y[k], lo, hi) : (lo + hi) / 2;
     }
-    for (let it = 0; it < 80; it++) {
+    for (let it = 0; it < 240; it++) {
       for (let k = 1; k < n - 1; k++) { const g = (len[k] - len[k - 1]) * GR; y[k] = clamp(y[k], y[k - 1] - g, y[k - 1] + g); }
       for (let k = n - 2; k > 0; k--) { const g = (len[k + 1] - len[k]) * GR; y[k] = clamp(y[k], y[k + 1] - g, y[k + 1] + g); }
     }
@@ -183,7 +191,7 @@ export function generate(progress = () => {}) {
   const SEG = new Float32Array(segs), NS = SEG.length / 6, BIN = 64, NB = Math.ceil(HALF * 2 / BIN);
   const bins = Array.from({ length: NB * NB }, () => []);
   for (let s = 0; s < NS; s++) {
-    const o = s * 6, x0 = Math.min(SEG[o], SEG[o + 3]) - 60, x1 = Math.max(SEG[o], SEG[o + 3]) + 60;
+    const o = s * 6, x0 = Math.min(SEG[o], SEG[o + 3]) - 100, x1 = Math.max(SEG[o], SEG[o + 3]) + 100;
     const z0 = Math.min(SEG[o + 2], SEG[o + 5]) - 60, z1 = Math.max(SEG[o + 2], SEG[o + 5]) + 60;
     for (let bx = Math.max(0, (x0 + HALF) / BIN | 0); bx <= Math.min(NB - 1, (x1 + HALF) / BIN | 0); bx++)
       for (let bz = Math.max(0, (z0 + HALF) / BIN | 0); bz <= Math.min(NB - 1, (z1 + HALF) / BIN | 0); bz++) bins[bz * NB + bx].push(s);
@@ -211,7 +219,7 @@ export function generate(progress = () => {}) {
     }
     // the road wins: the ground meets its edges, so leaving the tarmac never means a drop you cannot drive back up
     const [d, ry] = nearestRoad(x, z);
-    if (d < 60 && !zones.some(Z => x > Z[0] && x < Z[2] && z > Z[1] && z < Z[3])) { const w = smooth(55, 9, d); h = h + (ry - .45 - h) * w; }
+    if (d < 100 && !zones.some(Z => x > Z[0] && x < Z[2] && z > Z[1] && z < Z[3])) { const w = smooth(95, 9, d); h = h + (ry - .45 - h) * w; }
     H[o] = h;
   }
   progress(.35, 'Flattening the cities');
@@ -444,7 +452,7 @@ export function generate(progress = () => {}) {
     const dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz);
     const yaw = Math.atan2(dx, dz), pitch = Math.atan2(y1 - y0, L);
     box(S, (x0 + x1) / 2, (y0 + y1) / 2 - .45 + (k & 1) * .04, (z0 + z1) / 2, M.ROAD, 12, .9, Math.hypot(L, y1 - y0) + 1.2, yaw, [.17, .17, .19], 0, pitch);
-    if (k % 6 === 3) { const s = (k % 12 === 3) ? 1 : -1; lamp(x0 + Math.cos(yaw) * 7 * s, y0, z0 - Math.sin(yaw) * 7 * s); }
+    if (k % 18 === 9) { const s = (k % 36 === 9) ? 1 : -1; lamp(x0 + Math.cos(yaw) * 7 * s, y0, z0 - Math.sin(yaw) * 7 * s); }
   }
   progress(.65, 'Paving roads');
 
@@ -488,7 +496,7 @@ export function generate(progress = () => {}) {
     const last = nodeAt.get(h.b + ':' + Math.round((h.B.x - cb.cx) / BLOCK) + ':' + Math.round((h.B.z - cb.cz) / BLOCK));
     for (let k = 1; k + 1 < h.pts.length; k++) {
       const p = h.pts[k];
-      if (k % 2 && k + 2 < h.pts.length) continue;               // every other point is plenty for steering
+      if (k % 6 && k + 6 < h.pts.length) continue;               // every other point is plenty for steering
       const id = addNode(p[0], p[1], p[2]);
       edges.push(prev, id); prev = id;
     }
