@@ -414,6 +414,7 @@ function fleeFrom(v, x, z, t = rr(7, 12)) {
 }
 // move a person on the ground, sliding along walls and props instead of through them (near people only); false if it could not move
 function slide(v, mx, mz) {
+  if (!(mx === mx && mz === mz)) return false;                                  // never move by NaN
   if (v.lod === 0) {
     const y = v.y + .9;
     if (hitPoint(v.x + mx, y, v.z + mz, .28)) { if (!hitPoint(v.x + mx, y, v.z, .28)) mz = 0; else if (!hitPoint(v.x, y, v.z + mz, .28)) mx = 0; else return false; }
@@ -486,6 +487,7 @@ export function hurtCiv(v, dmg, dx, dz, down) {
   }
 }
 function stepCiv(v, dt, px, pz) {
+  if (!isFinite(v.x + v.y + v.z)) { v.active = false; v.state = ST.WALK; v.cop = false; return; }      // a person whose position went bad is dropped, not left invisible and still acting
   v.t -= dt;
   if (v.lod === 0 && (v.state === ST.WALK || v.state === ST.IDLE || v.state === ST.WAIT || v.state === ST.CHAT || v.state === ST.FLEE)) {
     if (v.dodge > 0) {                                                 // jumping clear of a car
@@ -633,7 +635,13 @@ function stepCiv(v, dt, px, pz) {
       // down can be arrested). A stopped car gets its driver hauled out and put on the ground the same way.
       const Pl = S.player, inCar = !!S.vehicle, reach = inCar ? 3.3 : 1.3;
       v.tk = (v.tk || 0) - dt;
-      const run = (rch, sp) => { v.pose = POSE.RUN; const st = Math.min(d - rch + .1, sp * dt); slide(v, dx / d * st, dz / d * st); v.ph += stride(sp, dt); if (v.y > Pl.y + .5 || v.y < Pl.y - .5) v.y += (Pl.y - v.y) * Math.min(1, dt * 6); };
+      const run = (rch, sp) => { v.pose = POSE.RUN; const st = Math.min(d - rch + .1, sp * dt), inv = d > .001 ? 1 / d : 0;
+        if (slide(v, dx * inv * st, dz * inv * st)) v.blk = 0;
+        else {                                                           // blocked by a wall or prop: sidestep along it, and if that fails too, hop past it
+          v.blk = (v.blk || 0) + dt; v.side = v.side || (Math.random() < .5 ? 1 : -1);
+          if (!slide(v, -dz * inv * st * v.side, dx * inv * st * v.side)) v.side = -v.side;
+          if (v.blk > 1.5) { const hx = v.x + dx * inv * 2, hz = v.z + dz * inv * 2; if (!hitPoint(hx, v.y + .9, hz, .28)) { v.x = hx; v.z = hz; } v.blk = 0; }
+        } v.ph += stride(sp, dt); if (v.y > Pl.y + .5 || v.y < Pl.y - .5) v.y += (Pl.y - v.y) * Math.min(1, dt * 6); };
       if (Pl.downT > 0 && !inCar) {                                  // you are down: kneel on you and cuff
         v.lunge = 0;
         if (d > 1.05) run(.9, 5.5); else { v.pose = POSE.COWER; S.copTouch = (S.copTouch || 0) + dt; }
