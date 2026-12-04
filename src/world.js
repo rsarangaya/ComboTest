@@ -101,6 +101,16 @@ export function generate(progress = () => {}) {
     if (!c.y) { let s = 0; for (let k = 0; k < 9; k++) s += rawAt(c.cx + (k % 3 - 1) * c.R * 40, c.cz + ((k / 3 | 0) - 1) * c.R * 40); c.y = Math.max(3, round3(s / 9)); }
     c.x0 = c.cx - c.R * BLOCK; c.x1 = c.cx + c.R * BLOCK; c.z0 = c.cz - c.R * BLOCK; c.z1 = c.cz + c.R * BLOCK;
   }
+  // a highway can only climb so much: where two linked towns sit at heights a road cannot join (Port Calder at 3 m, Oldcast at 66 m, 800 m apart),
+  // ease the towns' plateaus towards each other until every link is under a drivable grade over its (slightly winding) length. Port Calder, the harbour, stays put.
+  const LINKS = [[0, 7, 90], [7, 2, 90], [0, 3, 50], [0, 4, 100], [7, 6, 100], [6, 5, 70], [2, 8, 90], [1, 9, 50], [1, 11, 50], [11, 10, 50]];
+  for (let it = 0; it < 60; it++) for (const [i, j] of LINKS) {
+    const a = CITIES[i], b = CITIES[j], ok = Math.max(150, Math.hypot(a.cx - b.cx, a.cz - b.cz) - (a.R + b.R) * BLOCK * .7) * .036, dy = b.y - a.y;
+    if (Math.abs(dy) <= ok) continue;
+    const ex = Math.abs(dy) - ok, sg = Math.sign(dy);
+    if (i === 0) b.y -= sg * ex; else if (j === 0) a.y += sg * ex; else { a.y += sg * ex / 2; b.y -= sg * ex / 2; }
+  }
+  for (const c of CITIES) c.y = Math.max(3, round3(c.y));
   AIRPORT.y = CITIES[2].y;
   // flat zones: [x0, z0, x1, z1, surfaceY, blend]
   const zones = CITIES.map(c => [c.x0 - 6, c.z0 - 6, c.x1 + 6, c.z1 + 6, c.y, 70]);
@@ -150,14 +160,14 @@ export function generate(progress = () => {}) {
       const lo = Math.max(y[0] - GR * len[k], y[n - 1] - GR * (total - len[k])), hi = Math.min(y[0] + GR * len[k], y[n - 1] + GR * (total - len[k]));
       y[k] = lo <= hi ? clamp(y[k], lo, hi) : (lo + hi) / 2;
     }
-    for (let it = 0; it < 12; it++) {
+    for (let it = 0; it < 80; it++) {
       for (let k = 1; k < n - 1; k++) { const g = (len[k] - len[k - 1]) * GR; y[k] = clamp(y[k], y[k - 1] - g, y[k - 1] + g); }
       for (let k = n - 2; k > 0; k--) { const g = (len[k + 1] - len[k]) * GR; y[k] = clamp(y[k], y[k + 1] - g, y[k + 1] + g); }
     }
     highways.push({ pts: pts.map((p, k) => [p[0], y[k], p[1]]), a: CITIES.indexOf(a), b: CITIES.indexOf(b), A, B });
   }
   // Port Calder to Northfield now runs through Oldcast; Mesa Ridge is across the water (boats, the ferry or a plane) and has its own roads
-  for (const [i, j, wob] of [[0, 7, 90], [7, 2, 90], [0, 3, 50], [0, 4, 100], [7, 6, 100], [6, 5, 70], [2, 8, 90], [1, 9, 50], [1, 11, 50], [11, 10, 50]]) road(CITIES[i], CITIES[j], wob);
+  for (const [i, j, wob] of LINKS) road(CITIES[i], CITIES[j], wob);
   progress(.25, 'Surveying highways');
 
   // segment list + spatial bins for "how far is the nearest road"
