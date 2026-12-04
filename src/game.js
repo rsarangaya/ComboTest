@@ -811,7 +811,8 @@ function setQuality(q) {
   S.quality = q;
   renderScale = [.6, .85, 1][q]; resScale = renderScale; resize(true);
 }
-const infoText = () => `${gfx.backend} · ${gfx.gpu}${gfx.fallbackReason ? ' (WebGPU unavailable)' : ''} · loaded in ${(loadMs / 1000).toFixed(2)} s`;
+const roadGrade = () => { const g = S.world?.segs; if (!g) return ''; let m = 0; for (let o = 0; o < g.length; o += 6) m = Math.max(m, Math.abs(g[o + 4] - g[o + 1]) / (Math.hypot(g[o + 3] - g[o], g[o + 5] - g[o + 2]) || 1)); return ' · steepest highway ' + (m * 100).toFixed(1) + '%'; };   // measured on the world you are actually standing in
+const infoText = () => `${gfx.backend} · ${gfx.gpu}${gfx.fallbackReason ? ' (WebGPU unavailable)' : ''} · loaded in ${(loadMs / 1000).toFixed(2)} s${roadGrade()}`;
 
 // ───────────────────────── saving ─────────────────────────
 // a save is small: where you are, the story, money and standing, the clock and weather seed, and every damaged building packed to bits
