@@ -1,7 +1,7 @@
 // Buildings: collision, destruction (voxels on first damage), collapse, meshing.
 // Effects: one particle pool (debris, fire, smoke, spray), rockets and explosions.
 import { V, M, STYLE } from './world.js';
-import { S, SH, Inst, Q0, clamp, rr, qAxis, groundAt, water, toast } from './common.js';
+import { S, SH, Inst, Q0, clamp, rr, qAxis, qYaw, groundAt, water, toast } from './common.js';
 
 const CELL = 48;
 const grid = new Map();
@@ -339,3 +339,30 @@ export function stepRockets(dt, out) {
   }
 }
 export function clearRockets() { rockets.length = 0; }
+
+// ── floating shop signs: a small board with a picture of what the shop sells, hovering over the door, drawn only for shops within a short walk (nothing is baked into the buildings) ──
+// icon boxes are [across, up, width, height, shade] on a 1 x 1 board
+const W_ = [1, 1, 1], DK = [.25, .25, .27];
+const ICON = {
+  'Café': [[0, -.22, .62, .06, W_], [0, -.05, .4, .3, W_], [.27, -.05, .12, .18, W_], [.27, -.05, .05, .1, DK], [-.1, .2, .05, .16, [.85, .85, .9]], [.1, .22, .05, .16, [.85, .85, .9]]],
+  'Diner': [[-.2, -.18, .06, .5, W_], [-.2, .16, .26, .07, W_], [-.31, .27, .04, .14, W_], [-.2, .27, .04, .14, W_], [-.09, .27, .04, .14, W_], [.2, -.2, .08, .3, W_], [.19, .12, .12, .42, [.85, .88, .92]]],
+  'Shop': [[0, -.1, .56, .44, W_], [0, -.1, .56, .06, DK], [-.12, .22, .05, .2, W_], [.12, .22, .05, .2, W_], [0, .32, .29, .05, W_]],
+  'Bookstore': [[0, -.2, .6, .2, [.9, .35, .3]], [0, -.2, .5, .06, W_], [0, .02, .54, .22, [.35, .6, .95]], [0, .02, .44, .06, W_], [.02, .22, .46, .18, [.95, .8, .3]]],
+  'Gym': [[0, 0, .72, .07, W_], [-.3, 0, .1, .4, W_], [.3, 0, .1, .4, W_], [-.2, 0, .08, .28, W_], [.2, 0, .08, .28, W_]],
+  'Gun Shop': [[0, .12, .62, .15, W_], [-.2, -.09, .15, .3, W_], [.04, -.04, .22, .06, W_], [-.28, .12, .12, .18, DK]],
+  'Police Station': [[0, .1, .5, .34, W_], [0, -.14, .36, .22, W_], [0, -.3, .16, .12, W_], [0, .02, .14, .14, [.25, .45, 1]]],
+};
+const SIGN_RANGE = 32, _sq = [0, 0, 0, 1];
+export function drawShopSigns(buf, cx, cz, t) {
+  for (const b of S.buildings) {
+    const ic = ICON[b.type]; if (!ic || !b.door) continue;
+    const d = b.door, x = d.x + d.nx * .9, z = d.z + d.nz * .9, dist = Math.hypot(x - cx, z - cz); if (dist > SIGN_RANGE) continue;
+    const y = b.y0 + 4.1 + Math.sin(t * 1.6 + b.x * .1) * .08, k = dist > SIGN_RANGE - 6 ? (SIGN_RANGE - dist) / 6 : 1, sg = b.sign || W_, sz = 1.15 * k;   // it shrinks away at the edge of range
+    qYaw(_sq, Math.atan2(cx - x, cz - z));
+    const fx = Math.cos(Math.atan2(cx - x, cz - z)), fz = -Math.sin(Math.atan2(cx - x, cz - z));      // the board's own "across" direction
+    const at = (a, up, w, h, th, m, r, g, bl, o = 0) => buf.box(x + fx * a * sz + Math.sin(Math.atan2(cx - x, cz - z)) * o, y + up * sz, z + fz * a * sz + Math.cos(Math.atan2(cx - x, cz - z)) * o, m, w * sz, h * sz, th, _sq, r, g, bl);
+    at(0, 0, 1, 1, .08, M.SOLID, sg[0] * .3, sg[1] * .3, sg[2] * .3);                    // the board
+    at(0, -.53, 1.04, .07, .1, M.EMIT, sg[0], sg[1], sg[2]);                               // a lit rim under it
+    for (const [a, up, w, h, c] of ic) at(a * .8, up * .8, w * .8, h * .8, .03, M.SOLID, c[0], c[1], c[2], .06);
+  }
+}

@@ -26,7 +26,7 @@ const KICK = [
 const PULL = [          // hands reach for the door, grab, haul back: fist L, fist R, lean
   [0, [.25, 1.3, .3, -.25, 1.3, .3, 0]], [.3, [.3, 1.35, .75, -.1, 1.35, .75, -.1]], [.55, [.25, 1.3, .2, -.15, 1.3, .2, .25]], [1, [.25, 1.3, .3, -.25, 1.3, .3, 0]],
 ];
-const PUNCH_TIME = .34, KICK_TIME = .46, KICK_HIT = .19, PULL_TIME = 1;
+const BAT_TIME = .62, PUNCH_TIME = .34, KICK_TIME = .46, KICK_HIT = .19, PULL_TIME = 1;
 function keyed(u, keys, out) {
   if (u <= keys[0][0]) { for (let j = 0; j < keys[0][1].length; j++) out[j] = keys[0][1][j]; return out; }
   for (let i = 1; i < keys.length; i++) if (u <= keys[i][0]) {
@@ -38,14 +38,15 @@ function keyed(u, keys, out) {
 }
 
 // ── state ──
-export const fight = { move: null, n: 0, t: 0, hit: false, chain: 0, chainT: 0, jack: null };
+export const fight = { bat: false, move: null, n: 0, t: 0, hit: false, chain: 0, chainT: 0, jack: null };
 export const busy = () => !!fight.move || !!fight.jack;
 export function punch() {
   if (fight.jack) return;
-  if (fight.move === 'punch' && fight.t > PUNCH_TIME * .55) { fight.queued = true; return; }
+  const bat = S.player?.weapon === 'bat';                          // with a bat in hand there is no jab-cross-hook chain: one heavy two-handed swing
+  if (fight.move === 'punch' && fight.t > (fight.bat ? BAT_TIME : PUNCH_TIME) * .6) { fight.queued = true; return; }
   if (fight.move) return;
-  fight.n = fight.chainT > 0 ? (fight.n + 1) % 4 : 0;
-  fight.move = 'punch'; fight.t = 0; fight.hit = false;
+  fight.n = bat ? 0 : fight.chainT > 0 ? (fight.n + 1) % 4 : 0;
+  fight.bat = bat; fight.move = 'punch'; fight.t = 0; fight.hit = false;
 }
 export function kick() { if (!fight.move && !fight.jack) { fight.move = 'kick'; fight.t = 0; fight.hit = false; } }
 
@@ -77,9 +78,9 @@ export function stepFight(dt, P) {
   fight.chainT -= dt;
   if (fight.move === 'punch') {
     fight.t += dt;
-    const p = PUNCHES[fight.n];
-    if (!fight.hit && fight.t > PUNCH_TIME * .42) { fight.hit = true; strike(P, 1.1, p.force, p.lift, p.name); }
-    if (fight.t >= PUNCH_TIME) { fight.move = null; fight.chainT = .45; if (fight.queued) { fight.queued = false; punch(); } }
+    const p = PUNCHES[fight.n], T = fight.bat ? BAT_TIME : PUNCH_TIME;
+    if (!fight.hit && fight.t > T * (fight.bat ? .46 : .42)) { fight.hit = true; fight.bat ? strike(P, 1.4, 9, 6, 'Bat') : strike(P, 1.1, p.force, p.lift, p.name); }
+    if (fight.t >= T) { fight.move = null; fight.chainT = .45; if (fight.queued) { fight.queued = false; punch(); } }
   } else if (fight.move === 'kick') {
     fight.t += dt;
     if (!fight.hit && fight.t > KICK_HIT) { fight.hit = true; strike(P, 1.4, 12, 4, 'Kick'); }
@@ -123,7 +124,7 @@ function seg(buf, a, b, thick, c, shape = SH.CAPZ) {
 }
 const ball = (buf, p, r, c) => part(buf, F, p[0], p[1], p[2], r, r, r, M.SOLID, c[0], c[1], c[2], null, 0, SH.ELL);
 const _RJ = new Float32Array(42);
-function rig(buf, L, turn, lean, dip, legs, arms, batFist = null) {
+function rig(buf, L, turn, lean, dip, legs, arms, batFist = null, batTip = null) {
   const s = L.shirt, p = L.pants, k = L.skin, h = L.hair;
   // the smooth body from the same joints
   const ct0 = Math.cos(turn), st0 = Math.sin(turn), J = _RJ;
@@ -159,15 +160,36 @@ function rig(buf, L, turn, lean, dip, legs, arms, batFist = null) {
   if (L.cap) { part(buf, F, 0, hy + .15, hz, .27, .08, .29, M.SOLID, .7, .15, .15, _lq, 0, SH.ELL); part(buf, F, 0, hy + .1, hz + .16, .22, .02, .14, M.SOLID, .62, .12, .12, _lq); }
   if (L.specs) for (const sx of [-.056, .056]) part(buf, F, sx, hy + .01, hz + .128, .075, .06, .012, M.SOLID, .1, .1, .12, _lq);
   const ct = Math.cos(turn), st = Math.sin(turn);
-  if (batFist) seg(buf, [batFist[0], batFist[1] - .1, batFist[2] - .12], [batFist[0], batFist[1] + .48, batFist[2] + .5], .07, [.62, .44, .25]);      // the bat is gripped in that fist
+  if (batFist) { const t = batTip || [batFist[0], batFist[1] + .48, batFist[2] + .5], d = batTip ? .14 : .1; seg(buf, batTip ? [batFist[0] - (t[0] - batFist[0]) * .12, batFist[1] - (t[1] - batFist[1]) * .12, batFist[2] - (t[2] - batFist[2]) * .12] : [batFist[0], batFist[1] - d, batFist[2] - .12], t, .07, [.62, .44, .25]); if (batTip) seg(buf, [batFist[0] + (t[0] - batFist[0]) * .62, batFist[1] + (t[1] - batFist[1]) * .62, batFist[2] + (t[2] - batFist[2]) * .62], t, .1, [.6, .42, .24]); }      // the bat is gripped in that fist
   if (!sk) for (const [side, e, f] of arms) { const sh = [side * .27 * ct, 1.42 - dip * .5, -side * .27 * st]; seg(buf, sh, e, .13, s); seg(buf, e, f, .12, k); ball(buf, f, .13, k); part(buf, F, f[0], f[1] - .02, f[2] + .05, .12, .08, .07, M.SOLID, k[0] * .94, k[1] * .92, k[2] * .92, null, 0, SH.ELL); }
+}
+// the bat swing: both hands on the handle, wound back over the right shoulder, whipped round the front to the left, followed through, then brought back.
+// w runs -1 (wound back) to 1.15 (follow-through); the hands travel an arc around the chest and the barrel trails them
+const _BH = [0, 0, 0], _BL = [0, 0, 0], _BT = [0, 0, 0];
+function drawSwing(buf, L, P, stanceL, stanceR) {
+  const u = clamp(fight.t / BAT_TIME, 0, 1), sm = m => m * m * (3 - 2 * m);
+  const w = u < .3 ? -sm(u / .3) : u < .52 ? -1 + 2 * Math.pow((u - .3) / .22, 1.6) : u < .72 ? 1 + .15 * sm((u - .52) / .2) : 1.15 * (1 - sm((u - .72) / .28));
+  const phi = w * 1.05, turn = w * .85, dip = .06 + .05 * Math.max(0, w), up = Math.max(0, -w);
+  const elev = .9 + (w < 0 ? -w * .3 : -w * 1.0), psi = phi * .9 - .35 + (w > 0 ? 0 : -w * .3);
+  const r = .4, hy = 1.34 + up * .16, ce = Math.cos(elev), len = .95;
+  _BH[0] = Math.sin(phi) * r; _BH[1] = hy; _BH[2] = Math.cos(phi) * r + .06;
+  _BT[0] = _BH[0] + Math.sin(psi) * ce * len; _BT[1] = hy + Math.sin(elev) * len; _BT[2] = _BH[2] + Math.cos(psi) * ce * len;
+  const ct = Math.cos(turn), st = Math.sin(turn), arms = [-1, 1].map(side => {
+    const sx = side * .27 * ct, sy = 1.42 - dip * .5, sz = -side * .27 * st;
+    const f = side === -1 ? _BH : [_BH[0] + (_BT[0] - _BH[0]) * .13, _BH[1] + (_BT[1] - _BH[1]) * .13, _BH[2] + (_BT[2] - _BH[2]) * .13];   // the left hand sits just above the right
+    return [side, [(sx + f[0]) / 2 + side * .09, (sy + f[1]) / 2 - .13, (sz + f[2]) / 2 - .04], f];
+  });
+  stanceL[0][1] = stanceR[0][1] = .9 - dip; stanceL[1][2] = .2; stanceR[1][2] = -.1;
+  rig(buf, L, turn, 0, dip, [stanceL, stanceR], arms, _BH, _BT);
 }
 const ride = (side, q, ct, st, own) => own ? q : [q[0] * ct + q[2] * st, q[1], q[2] * ct - q[0] * st];
 export function drawFighter(buf, sh, P, L) {
   if (!fight.move && !(fight.jack && fight.jack.t >= 0)) return false;
   qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
   const stanceL = [[.13, .9, 0], [.15, .5, .12], [.17, .07, .22]], stanceR = [[-.13, .9, 0], [-.15, .5, -.1], [-.17, .07, -.22]];
-  if (fight.move === 'punch') {
+  if (fight.move === 'punch' && fight.bat) {
+    drawSwing(buf, L, P, stanceL, stanceR);
+  } else if (fight.move === 'punch') {
     const p = PUNCHES[fight.n], u = clamp(fight.t / PUNCH_TIME, 0, 1);
     const g = { ...GUARD(p.side), turn: 0, dip: 0 }, keys = [[0, g], [.2, p.wind], [.42, p.hit], [.65, p.hit], [1, g]];
     let i = 1; while (i < keys.length - 1 && keys[i][0] < u) i++;
