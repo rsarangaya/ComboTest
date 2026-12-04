@@ -849,6 +849,15 @@ function setQuality(q) {
   S.quality = q;
   renderScale = [.6, .85, 1][q]; resScale = renderScale; resize(true);
 }
+// the road under or beside you, measured on the loaded world: its grade, how far off it you are and its height against the ground (shown with the stats, P)
+const roadHere = () => {
+  const g = S.world?.segs, h = S.vehicle || P; if (!g) return '';
+  let bd = 1e9, bo = -1;
+  for (let o = 0; o < g.length; o += 6) { const dx = g[o + 3] - g[o], dz = g[o + 5] - g[o + 2], t = clamp(((h.x - g[o]) * dx + (h.z - g[o + 2]) * dz) / (dx * dx + dz * dz || 1), 0, 1), d = Math.hypot(h.x - g[o] - dx * t, h.z - g[o + 2] - dz * t); if (d < bd) { bd = d; bo = o; } }
+  if (bo < 0 || bd > 60) return 'no highway within 60 m';
+  const L = Math.hypot(g[bo + 3] - g[bo], g[bo + 5] - g[bo + 2]) || 1;
+  return `highway ${(Math.abs(g[bo + 4] - g[bo + 1]) / L * 100).toFixed(1)}% · ${bd.toFixed(0)} m away · road y ${g[bo + 1].toFixed(1)} · you y ${h.y.toFixed(1)}`;
+};
 const roadGrade = () => { const g = S.world?.segs; if (!g) return ''; let m = 0; for (let o = 0; o < g.length; o += 6) m = Math.max(m, Math.abs(g[o + 4] - g[o + 1]) / (Math.hypot(g[o + 3] - g[o], g[o + 5] - g[o + 2]) || 1)); return ' · steepest highway ' + (m * 100).toFixed(1) + '%'; };   // measured on the world you are actually standing in
 const infoText = () => `${gfx.backend} · ${gfx.gpu}${gfx.fallbackReason ? ' (WebGPU unavailable)' : ''} · loaded in ${(loadMs / 1000).toFixed(2)} s${roadGrade()}`;
 
@@ -1051,7 +1060,8 @@ function frame(now) {
     hudT = .1;
     const ls = lifeStats();
     const stats = `${fps.toFixed(0)} fps · ${frameMs.toFixed(1)} ms (cpu ${cpuMs.toFixed(1)})\n${lastStats.calls} draw calls · ${(lastStats.tris / 1000).toFixed(0)}k tris\n` +
-      `${(staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count).toLocaleString()} boxes · ${(staticRoundBuf.count + dynRoundBuf.count).toLocaleString()} round · ${ls.civs} people · ${ls.cars} cars\n${gfx.backend} · ${canvas.width}×${canvas.height} · load ${(loadMs / 1000).toFixed(2)} s`;
+      `${(staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count).toLocaleString()} boxes · ${(staticRoundBuf.count + dynRoundBuf.count).toLocaleString()} round · ${ls.civs} people · ${ls.cars} cars\n${roadHere()}
+${gfx.backend} · ${canvas.width}×${canvas.height} · load ${(loadMs / 1000).toFixed(2)} s`;
     updateHud(stats); questHud(cam.yaw);
     S.perf = { fps, frameMs, cpuMs, calls: lastStats.calls, tris: lastStats.tris, boxes: staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count, round: staticRoundBuf.count + dynRoundBuf.count, scale: resScale, backend: gfx.backend, w: canvas.width, h: canvas.height, loadMs, civs: ls.civs, cars: ls.cars };
   }
