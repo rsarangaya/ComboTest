@@ -121,7 +121,15 @@ export function initBody(vox = .036) {
     else r = y < .085 || (y < .12 && z > .02) ? REG.SHOE : (y > .84 ? REG.PANTS : REG.LEG);
     reg[v] = r;
   }
-  MESH = { n, pos, nrm, b0, b1, w0, reg, idx: new Uint32Array(idx) };
+  // clothing: the clothed regions get a second layer a little way out from the skin, with open edges at hems, cuffs and the collar
+  const CLOTH = new Uint8Array(8); for (const r of [REG.SHIRT, REG.PANTS, REG.SHOE, REG.BELT, REG.FORE, REG.LEG, REG.SLEEVE]) CLOTH[r] = 1;
+  const shellMap = new Int32Array(n).fill(-1), edge = new Uint8Array(n), sidx = []; let m = 0;
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2];
+    if (CLOTH[reg[a]] && CLOTH[reg[b]] && CLOTH[reg[c]]) { for (const x of [a, b, c]) if (shellMap[x] < 0) shellMap[x] = m++; sidx.push(shellMap[a], shellMap[b], shellMap[c]); }
+    else for (const x of [a, b, c]) if (CLOTH[reg[x]]) edge[x] = 1;
+  }
+  MESH = { n, m, V: n + m, pos, nrm, b0, b1, w0, reg, idx: new Uint32Array(idx), shellMap, edge, shellIdx: new Uint32Array(sidx) };
   return MESH;
 }
 
@@ -132,15 +140,16 @@ export const bodyData = () => vtx;
 export const bodyPeople = () => people;
 export function bodyReset() { people = 0; }
 export function bodyReady() { return !!MESH; }
-export function bodyIndex() {                                 // the index buffer for MAX_PEOPLE copies of the mesh
-  const per = MESH.idx.length, out = new Uint32Array(per * MAX_PEOPLE);
-  for (let p = 0; p < MAX_PEOPLE; p++) for (let i = 0; i < per; i++) out[p * per + i] = MESH.idx[i] + p * MESH.n;
+export function bodyIndex() {                                 // the index buffer for MAX_PEOPLE copies of body and clothing
+  const nb = MESH.idx.length, ns = MESH.shellIdx.length, per = nb + ns, out = new Uint32Array(per * MAX_PEOPLE);
+  for (let p = 0; p < MAX_PEOPLE; p++) { const o = p * per, vb = p * MESH.V; for (let i = 0; i < nb; i++) out[o + i] = MESH.idx[i] + vb; for (let i = 0; i < ns; i++) out[o + nb + i] = MESH.shellIdx[i] + MESH.n + vb; }
   return out;
 }
-export const bodyIndexCount = () => MESH.idx.length * people;
-export const bodyVertexCapacity = () => MESH.n * MAX_PEOPLE;
+export const bodyIndexCount = () => (MESH.idx.length + MESH.shellIdx.length) * people;
+export const bodyVertexCapacity = () => MESH.V * MAX_PEOPLE;
+export const bodyVertexCount = () => MESH.V * people;
 
-const M = new Float32Array(10 * 12), tmp = [0, 0, 0], col = new Float32Array(8 * 3);
+const M = new Float32Array(10 * 12), tmp = [0, 0, 0], col = new Float32Array(8 * 3), ccol = new Float32Array(8 * 3), coff = new Float32Array(8), clothed = new Uint8Array(8);
 const arc = (ax, ay, az, bx, by, bz, o, k) => {          // rotation taking unit vector a to unit vector b, into o[k..k+8]
   const vx = ay * bz - az * by, vy = az * bx - ax * bz, vz = ax * by - ay * bx, c = ax * bx + ay * by + az * bz;
   if (c < -.9999) { o[k] = -1; o[k + 1] = 0; o[k + 2] = 0; o[k + 3] = 0; o[k + 4] = -1; o[k + 5] = 0; o[k + 6] = 0; o[k + 7] = 0; o[k + 8] = 1; return; }
@@ -176,7 +185,7 @@ const BPR = { sh: mirror(BP.sh), el: mirror(BP.el), hand: mirror(BP.hand), hip: 
 // F is the person's frame (position and rotation quaternion). L is their look. Returns false if the pool is full.
 export function addBody(J, F, L, h) {
   if (!MESH || people >= MAX_PEOPLE) return false;
-  if (!vtx) vtx = new Float32Array(MESH.n * MAX_PEOPLE * 9);
+  if (!vtx) vtx = new Float32Array(MESH.V * MAX_PEOPLE * 9);
   const g = i => [J[i * 3], J[i * 3 + 1], J[i * 3 + 2]];
   const P = g(0), N = g(1), sL = g(2), eL = g(3), hL = g(4), sR = g(5), eR = g(6), hR = g(7), hpL = g(8), kL = g(9), aL = g(10), hpR = g(11), kR = g(12), aR = g(13);
   const up = [N[0] - P[0], N[1] - P[1], N[2] - P[2]];
@@ -191,8 +200,14 @@ export function addBody(J, F, L, h) {
   const set = (r, c, m = 1) => { col[r * 3] = c[0] * m; col[r * 3 + 1] = c[1] * m; col[r * 3 + 2] = c[2] * m; };
   set(REG.SKIN, sk); set(REG.SHIRT, sh); set(REG.PANTS, pa); set(REG.SHOE, shoe); set(REG.BELT, belt); set(REG.FORE, slv ? sh : sk, slv ? .95 : 1);
   set(REG.LEG, dress ? sk : pa); set(REG.SLEEVE, sh, .95);
+  // the cloth layer: colour and how far it stands off the skin (a hoodie or jacket is looser, trousers and sleeves lie closer, shoes are chunky)
+  const loose = L.top === 3 ? .034 : L.top === 5 ? .028 : .02;
+  const setC = (r, c, o, on, mul = 1) => { ccol[r * 3] = c[0] * mul; ccol[r * 3 + 1] = c[1] * mul; ccol[r * 3 + 2] = c[2] * mul; coff[r] = on ? o : 0; clothed[r] = on ? 1 : 0; };
+  setC(REG.SHIRT, sh, loose, true); setC(REG.SLEEVE, sh, loose * .75, true, .96); setC(REG.FORE, slv ? sh : sk, slv ? loose * .6 : 0, slv, slv ? .96 : 1);
+  setC(REG.PANTS, pa, .014, true); setC(REG.LEG, dress ? sk : pa, dress ? 0 : .013, !dress); setC(REG.SHOE, shoe, .022, true); setC(REG.BELT, belt, L.belt ? .028 : .016, true);
+  setC(REG.SKIN, sk, 0, false);
   const q = F.q, qx = q[0], qy = q[1], qz = q[2], qw = q[3], fx = F.x, fy = F.y, fz = F.z;
-  const base = people * MESH.n * 9, { n, pos, nrm, b0, b1, w0, reg } = MESH;
+  const base = people * MESH.V * 9, { n, pos, nrm, b0, b1, w0, reg, shellMap, edge } = MESH;
   for (let v = 0; v < n; v++) {
     const px = pos[v * 3] * h, py = pos[v * 3 + 1] * h, pz = pos[v * 3 + 2] * h, nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
     const wa = w0[v], ka = b0[v] * 12;
@@ -216,6 +231,12 @@ export function addBody(J, F, L, h) {
     let RX = NX + qw * tx + (qy * tz - qz * ty), RY = NY + qw * ty + (qz * tx - qx * tz), RZ = NZ + qw * tz + (qx * ty - qy * tx);
     const rl = Math.hypot(RX, RY, RZ) || 1, o = base + v * 9, r = reg[v] * 3;
     vtx[o] = WX; vtx[o + 1] = WY; vtx[o + 2] = WZ; vtx[o + 3] = RX / rl; vtx[o + 4] = RY / rl; vtx[o + 5] = RZ / rl; vtx[o + 6] = col[r]; vtx[o + 7] = col[r + 1]; vtx[o + 8] = col[r + 2];
+    const sm = shellMap[v];
+    if (sm >= 0) {                                                                 // the same vertex again, pushed out along its normal, in the cloth colour
+      const rg = reg[v], o2 = base + (n + sm) * 9, off = coff[rg] * h, dk = edge[v] && clothed[rg] ? .8 : 1, cc = rg * 3;
+      vtx[o2] = WX + RX / rl * off; vtx[o2 + 1] = WY + RY / rl * off; vtx[o2 + 2] = WZ + RZ / rl * off; vtx[o2 + 3] = RX / rl; vtx[o2 + 4] = RY / rl; vtx[o2 + 5] = RZ / rl;
+      vtx[o2 + 6] = ccol[cc] * dk; vtx[o2 + 7] = ccol[cc + 1] * dk; vtx[o2 + 8] = ccol[cc + 2] * dk;     // hems, cuffs and the collar edge a shade darker
+    }
   }
   people++;
   return true;

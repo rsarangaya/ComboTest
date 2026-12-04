@@ -5,7 +5,7 @@ import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp
 import { damageOf, restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
 import { drawTraffic } from './traffic.js';
-import { initBody, bodyReset, bodyData, bodyPeople, bodyIndex, bodyIndexCount, bodyVertexCapacity, MESH } from './body.js';
+import { initBody, bodyReset, bodyData, bodyPeople, bodyIndex, bodyIndexCount, bodyVertexCapacity, bodyVertexCount } from './body.js';
 import { initLife, updateLife, drawLife, drawPerson, drawGetUp, POSE, stride, ejectDriver, alarm, lifeStats, throwRider, civsNear } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
 import { route, updateRoute, initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
@@ -921,7 +921,7 @@ function frame(now) {
     drawPlayer(dyn, shadows);
   }
   dynBuf.write(dyn.d, dyn.n); dynRoundBuf.write(dyn.r.d, dyn.r.n);
-  skinBuf.write(bodyData(), bodyPeople() * MESH.n, bodyIndexCount());
+  skinBuf.write(bodyData(), bodyVertexCount(), bodyIndexCount());
   shadowBuf.write(shadows.d, shadows.n);
   resize(false);
   fillUniforms(canvas.width / canvas.height, !outdoor);
