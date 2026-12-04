@@ -295,15 +295,16 @@ export function generate(progress = () => {}) {
       if (kind === 'plaza' || kind === 'park') {
         box(S, ox + 24, y + .05, oz + 24, kind === 'park' ? M.GRASS : M.TILE, 30, .2, 30, 0, kind === 'park' ? [.3, .5, .22] : [.72, .68, .6]);
         parks.push(lx0, lz0, lx1, lz1, y);
-        if (kind === 'plaza' && bx === 0 && bz === 0) {      // fountain at the very centre of the city
-          box(S, ox, y + .45, oz, M.SOLID, 12, .9, 12, 0, [.75, .72, .66], 0, 0, CYLY);
-          box(S, ox, y + .83, oz, M.FOUNTAIN, 10.6, .2, 10.6, 0, [.25, .55, .7], 0, 0, CYLY);   // water top 3 cm above the rim top: no z-fighting, still visible
-          box(S, ox, y + 2, oz, M.SOLID, 1.2, 4, 1.2, 0, [.8, .78, .72], 0, 0, CYLY);
-          box(S, ox, y + 4.1, oz, M.SOLID, 2.6, .4, 2.6, 0, [.75, .72, .66], 0, 0, CYLY);
-          trunks.push(ox, oz, 6.2);
+        const fountain = kind === 'plaza' && bx === 0 && bz === 0, fx = ox + 24, fz = oz + 24;
+        if (fountain) {                                       // the fountain stands in the middle of the plaza square, not on the road crossing beside it
+          box(S, fx, y + .45, fz, M.SOLID, 12, .9, 12, 0, [.75, .72, .66], 0, 0, CYLY);
+          box(S, fx, y + .83, fz, M.FOUNTAIN, 10.6, .2, 10.6, 0, [.25, .55, .7], 0, 0, CYLY);   // water top 3 cm above the rim top: no z-fighting, still visible
+          box(S, fx, y + 2, fz, M.SOLID, 1.2, 4, 1.2, 0, [.8, .78, .72], 0, 0, CYLY);
+          box(S, fx, y + 4.1, fz, M.SOLID, 2.6, .4, 2.6, 0, [.75, .72, .66], 0, 0, CYLY);
+          trunks.push(fx, fz, 6.2);
         }
         const nt = kind === 'park' ? 5 : 2;
-        for (let t = 0; t < nt; t++) tree(rr(lx0 + 3, lx1 - 3), y + .15, rr(lz0 + 3, lz1 - 3), 0, rr(.8, 1.2));
+        for (let t = 0; t < nt; t++) { const tx = rr(lx0 + 3, lx1 - 3), tz = rr(lz0 + 3, lz1 - 3); if (fountain && Math.hypot(tx - fx, tz - fz) < 9.5) continue; tree(tx, y + .15, tz, 0, rr(.8, 1.2)); }
         bench(ox + 24, y + .15, lz0 + 1, Math.PI); bench(ox + 24, y + .15, lz1 - 1, 0);
         bench(lx0 + 1, y + .15, oz + 24, -Math.PI / 2); bench(lx1 - 1, y + .15, oz + 24, Math.PI / 2);
         continue;

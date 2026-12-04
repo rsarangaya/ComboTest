@@ -34,7 +34,7 @@ export const readSlot = n => store.get('combo.save.' + n);
 export const writeSlot = (n, data) => store.set('combo.save.' + n, data);
 export function latestSlot() { let best = -1, t = 0; for (let n = 1; n <= SLOTS; n++) { const s = readSlot(n); if (s && s.when > t) { t = s.when; best = n; } } return best; }
 const ago = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(ms).toLocaleDateString(); };
-const hms = s => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}`;
+const hms = s => s < 3600 ? `${Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, '0')}` : `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}m`;      // m:ss under an hour, then 1h 05m
 
 // ───────────────────────── screens ─────────────────────────
 let root = null, hooks = null, screen = null, back = null, capture = null;

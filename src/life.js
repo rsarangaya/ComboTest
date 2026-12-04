@@ -19,7 +19,7 @@ const SKIN = [[.96, .8, .66], [.86, .66, .5], [.64, .45, .32], [.45, .3, .2], [.
 const GREY = [[.72, .72, .74], [.86, .86, .86], [.6, .6, .62]];
 const HAIR = [[.1, .07, .05], [.3, .2, .12], [.6, .45, .25], [.85, .75, .5], [.5, .5, .5], [.55, .2, .1]];
 const SHIRT = [[.85, .2, .2], [.2, .4, .8], [.95, .95, .92], [.2, .6, .35], [.95, .75, .2], [.5, .3, .6], [.15, .15, .18], [.9, .5, .6], [.3, .7, .8], [.7, .45, .3]];
-const PANTS = [[.15, .2, .35], [.2, .2, .22], [.5, .42, .3], [.3, .3, .32], [.1, .1, .12], [.6, .55, .45]];
+const PANTS = [[.15, .2, .35], [.2, .2, .22], [.34, .37, .22], [.3, .3, .32], [.1, .1, .12], [.24, .34, .54], [.14, .22, .16]];      // no skin-coloured trousers: navy, charcoal, olive, grey, black, denim, dark green
 const SHOE = [[.1, .1, .12], [.9, .9, .9], [.35, .22, .12], [.16, .2, .35], [.5, .1, .1]];
 export function randomLook(o = {}, adult = false) {
   o.skin = pick(SKIN); o.hair = pick(HAIR); o.shirt = pick(SHIRT); o.pants = pick(PANTS); o.long = Math.random() < .45; o.h = rr(.92, 1.08); o.shoe = pick(SHOE); o.slv = Math.random() < .55; o.hs = Math.random() < .12 ? 3 : Math.random() < .25 ? 2 : o.long ? 1 : 0; o.belt = Math.random() < .7; o.top = pick([0, 0, 1, 1, 2, 3, 4, 5]); o.pack = Math.random() < .16; o.specs = Math.random() < .14; o.cap = o.hs !== 1 && o.hs !== 2 && Math.random() < .1;
@@ -866,7 +866,7 @@ function driveAI(car, dt) {
   if (block < 1e9) target = Math.min(target, Math.max(0, (block - car.st.l / 2 - 2.5) * .9));
   if (stopDist < 1e9) target = Math.min(target, Math.sqrt(9 * stopDist));                // a comfortable braking curve that ends at the line
   if (car.st.body === 'bus' && !hw) target = busStop(car, ai, dt, target, fx, fz);
-  if (car.speed < .5 && target < .5 && !waitingLight) { ai.stuck += dt; if (ai.stuck > 5) { ai.ignore = 2; ai.stuck = 0; car.horn = .4; } } else ai.stuck = 0;
+  if (car.speed < .5 && target < .5 && !waitingLight) { ai.stuck += dt; if (ai.stuck > (ai.chase ? 1.2 : 5)) { ai.ignore = ai.chase ? 3 : 2; ai.stuck = 0; car.horn = .4; } } else ai.stuck = 0;
   const vf = car.vx * fx + car.vz * fz;
   ctl.throttle = clamp((target - vf) * .6, -1, 1);
   ctl.steer = clamp(err * 2.4 + bias, -1, 1);
@@ -1124,7 +1124,7 @@ export function updateLife(dt) {
   // traffic around the player
   const carCap = CAR_CAP[S.quality];
   let moving = 0, parked = 0;
-  emN = 0; for (const c of S.vehicles) if (c.kind === 'car' && !c.gone && c.speed > 7 && ((c.style === 'police' && c.ai && c.ai.chase) || c.style === 'ambulance')) emerg[emN++] = c;
+  emN = 0; for (const c of S.vehicles) if (c.kind === 'car' && !c.gone && ((c.style === 'police' && c.ai && c.ai.chase) || (c.style === 'ambulance' && c.speed > 7))) emerg[emN++] = c;     // a chasing police car counts even when it is held up
   for (let i = traffic.length - 1; i >= 0; i--) {
     const c = traffic[i];
     if (c.driver === 'player') { traffic.splice(i, 1); continue; }

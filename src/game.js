@@ -800,6 +800,13 @@ function applySave(s) {
   S.mode = groundAt(P.x, P.z, P.y + 1) < water(P.x, P.z) - 1.3 ? 'swim' : 'foot';
 }
 
+// load a save into the running game when nothing about the world needs rebuilding (no building damage either side); otherwise the page restarts clean
+function loadInPlace(s) {
+  if (S.mode === 'inside') leaveBuilding();
+  if (S.vehicle) exitVehicle();
+  clearWanted(); fight.move = null; fight.jack = null; P.hp = 100; P.downT = 0; P.chute = false; P.hurtT = 99; P.weapon = 'fists'; S.heldBefore = undefined;
+  applySave(s); cam.pitch = -.1;
+}
 // ───────────────────────── resolution ─────────────────────────
 let renderScale = 1, resScale = 1;
 function resize(force) {
@@ -1011,7 +1018,12 @@ const start = () => {
 const go = q => { location.href = location.pathname + q; };
 initMenu({
   newGame: () => (S.played ? go('?play') : start()),
-  load: n => { if (S.played) return go('?load=' + n); const s = readSlot(n); if (!s) return; applySave(s); start(); },
+  load: n => {
+    const s = readSlot(n); if (!s) return;
+    if (!S.played) { applySave(s); start(); return; }
+    if (!S.buildings.some(b => b.vox) && !(s.dmg && s.dmg.length)) { loadInPlace(s); hideMenu(); pause(false); lockPointer(); toast('Loaded slot ' + n, 2, 'good'); return; }
+    go('?load=' + n);
+  },
   resume: () => { pause(false); lockPointer(); },
   toTitle: () => go(''),
   quit: () => { if (S.played) return go(''); window.close(); title('Thanks for playing. You can close this tab now.'); },

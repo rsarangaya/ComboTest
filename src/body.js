@@ -129,7 +129,15 @@ export function initBody(vox = .036) {
     if (CLOTH[reg[a]] && CLOTH[reg[b]] && CLOTH[reg[c]]) { for (const x of [a, b, c]) if (shellMap[x] < 0) shellMap[x] = m++; sidx.push(shellMap[a], shellMap[b], shellMap[c]); }
     else for (const x of [a, b, c]) if (CLOTH[reg[x]]) edge[x] = 1;
   }
-  MESH = { n, m, V: n + m, pos, nrm, b0, b1, w0, reg, idx: new Uint32Array(idx), shellMap, edge, shellIdx: new Uint32Array(sidx) };
+  // fabric detail painted into the vertex colours: side seams down trousers, darker cuffs and a crease at the knee
+  const tone = new Float32Array(n).fill(1);
+  for (let v = 0; v < n; v++) {
+    const r = reg[v], y = pos[v * 3 + 1], ax = Math.abs(pos[v * 3]), nx = Math.abs(nrm[v * 3]);
+    if (r === REG.PANTS || r === REG.LEG) { if (nx > .8 && ax > .06) tone[v] *= .86; if (y < .17) tone[v] *= .8; else if (y > .43 && y < .56) tone[v] *= .93; }
+    else if (r === REG.SHIRT && y > .96 && y < 1.02) tone[v] *= .9;
+    else if (r === REG.SLEEVE && ax > .27) tone[v] *= .94;
+  }
+  MESH = { n, m, V: n + m, pos, nrm, b0, b1, w0, reg, idx: new Uint32Array(idx), shellMap, edge, tone, shellIdx: new Uint32Array(sidx) };
   return MESH;
 }
 
@@ -204,10 +212,10 @@ export function addBody(J, F, L, h) {
   const loose = L.top === 3 ? .034 : L.top === 5 ? .028 : .02;
   const setC = (r, c, o, on, mul = 1) => { ccol[r * 3] = c[0] * mul; ccol[r * 3 + 1] = c[1] * mul; ccol[r * 3 + 2] = c[2] * mul; coff[r] = on ? o : 0; clothed[r] = on ? 1 : 0; };
   setC(REG.SHIRT, sh, loose, true); setC(REG.SLEEVE, sh, loose * .75, true, .96); setC(REG.FORE, slv ? sh : sk, slv ? loose * .6 : 0, slv, slv ? .96 : 1);
-  setC(REG.PANTS, pa, .014, true); setC(REG.LEG, dress ? sk : pa, dress ? 0 : .013, !dress); setC(REG.SHOE, shoe, .022, true); setC(REG.BELT, belt, L.belt ? .028 : .016, true);
+  setC(REG.PANTS, pa, .02, true); setC(REG.LEG, dress ? sk : pa, dress ? 0 : .019, !dress); setC(REG.SHOE, shoe, .022, true); setC(REG.BELT, belt, L.belt ? .028 : .016, true);
   setC(REG.SKIN, sk, 0, false);
   const q = F.q, qx = q[0], qy = q[1], qz = q[2], qw = q[3], fx = F.x, fy = F.y, fz = F.z;
-  const base = people * MESH.V * 9, { n, pos, nrm, b0, b1, w0, reg, shellMap, edge } = MESH;
+  const base = people * MESH.V * 9, { n, pos, nrm, b0, b1, w0, reg, shellMap, edge, tone } = MESH;
   for (let v = 0; v < n; v++) {
     const px = pos[v * 3] * h, py = pos[v * 3 + 1] * h, pz = pos[v * 3 + 2] * h, nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
     const wa = w0[v], ka = b0[v] * 12;
@@ -233,7 +241,7 @@ export function addBody(J, F, L, h) {
     vtx[o] = WX; vtx[o + 1] = WY; vtx[o + 2] = WZ; vtx[o + 3] = RX / rl; vtx[o + 4] = RY / rl; vtx[o + 5] = RZ / rl; vtx[o + 6] = col[r]; vtx[o + 7] = col[r + 1]; vtx[o + 8] = col[r + 2];
     const sm = shellMap[v];
     if (sm >= 0) {                                                                 // the same vertex again, pushed out along its normal, in the cloth colour
-      const rg = reg[v], o2 = base + (n + sm) * 9, off = coff[rg] * h, dk = edge[v] && clothed[rg] ? .8 : 1, cc = rg * 3;
+      const rg = reg[v], o2 = base + (n + sm) * 9, off = coff[rg] * h, dk = (edge[v] && clothed[rg] ? .8 : 1) * (clothed[rg] ? tone[v] : 1), cc = rg * 3;
       vtx[o2] = WX + RX / rl * off; vtx[o2 + 1] = WY + RY / rl * off; vtx[o2 + 2] = WZ + RZ / rl * off; vtx[o2 + 3] = RX / rl; vtx[o2 + 4] = RY / rl; vtx[o2 + 5] = RZ / rl;
       vtx[o2 + 6] = ccol[cc] * dk; vtx[o2 + 7] = ccol[cc + 1] * dk; vtx[o2 + 8] = ccol[cc + 2] * dk;     // hems, cuffs and the collar edge a shade darker
     }
