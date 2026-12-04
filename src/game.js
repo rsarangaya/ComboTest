@@ -795,8 +795,9 @@ function drawMinimap() {
   c.fillStyle = '#ff7043'; c.strokeStyle = '#000'; c.beginPath(); c.moveTo(0, -8); c.lineTo(6, 6); c.lineTo(0, 3); c.lineTo(-6, 6); c.closePath(); c.fill(); c.stroke();
   c.restore();
   c.fillStyle = '#fff'; c.font = 'bold 12px system-ui'; c.textAlign = 'center';
-  const nx = Math.sin(cam.yaw + Math.PI) * 78, ny = -Math.cos(cam.yaw + Math.PI) * 78;
-  c.fillText('N', 90 - nx, 90 + ny + 4);
+  // north is world -z; the map is turned by (camera yaw + 180 degrees), so north sits at (-sin yaw, +cos yaw) on the rim: facing east puts it on the left (it was mirrored)
+  const nx = -Math.sin(cam.yaw) * 78, ny = Math.cos(cam.yaw) * 78;
+  c.strokeStyle = 'rgba(0,0,0,.8)'; c.lineWidth = 3; c.strokeText('N', 90 + nx, 90 + ny + 4); c.fillStyle = '#ff6a5a'; c.fillText('N', 90 + nx, 90 + ny + 4);
 }
 let _mids = null;
 const roadMids = () => _mids || (_mids = w.roadNames.map((name, r) => { const idx = []; w.segRoad.forEach((q, k) => { if (q === r) idx.push(k); }); const k = idx[idx.length >> 1]; return { name, x: w.segs[k * 6], z: w.segs[k * 6 + 2] }; }));
@@ -1079,7 +1080,7 @@ ${gfx.backend} · ${canvas.width}×${canvas.height} · load ${(loadMs / 1000).to
     updateHud(stats); questHud(cam.yaw);
     S.perf = { fps, frameMs, cpuMs, calls: lastStats.calls, tris: lastStats.tris, boxes: staticBuf.count + intactBuf.count + voxBuf.count + dynBuf.count, round: staticRoundBuf.count + dynRoundBuf.count, scale: resScale, backend: gfx.backend, w: canvas.width, h: canvas.height, loadMs, civs: ls.civs, cars: ls.cars };
   }
-  if (miniT <= 0) { miniT = 1 / 15; if (outdoor) drawMinimap(); if (mapOpen) drawBigMap(); }
+  if (miniT <= 0) { miniT = 1 / 50; if (outdoor) drawMinimap(); if (mapOpen) drawBigMap(); }
 }
 function updateEngine(dt) {
   const v = S.vehicle, t = AC.currentTime;
