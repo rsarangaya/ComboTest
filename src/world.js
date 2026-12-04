@@ -105,7 +105,7 @@ export function generate(progress = () => {}) {
   // ease the towns' plateaus towards each other until every link is under a drivable grade over its (slightly winding) length. Port Calder, the harbour, stays put.
   const LINKS = [[0, 7, 90], [7, 2, 90], [0, 3, 50], [0, 4, 100], [7, 6, 100], [6, 5, 70], [2, 8, 90], [1, 9, 50], [1, 11, 50], [11, 10, 50]];
   for (let it = 0; it < 60; it++) for (const [i, j] of LINKS) {
-    const a = CITIES[i], b = CITIES[j], ok = Math.max(150, Math.hypot(a.cx - b.cx, a.cz - b.cz) - (a.R + b.R) * BLOCK * .7) * .036, dy = b.y - a.y;
+    const a = CITIES[i], b = CITIES[j], EA = exitNode(a, b.cx, b.cz), EB = exitNode(b, a.cx, a.cz), ok = Math.max(60, Math.hypot(EA.x - EB.x, EA.z - EB.z)) * 1.05 * .036, dy = b.y - a.y;
     if (Math.abs(dy) <= ok) continue;
     const ex = Math.abs(dy) - ok, sg = Math.sign(dy);
     if (i === 0) b.y -= sg * ex; else if (j === 0) a.y += sg * ex; else { a.y += sg * ex / 2; b.y -= sg * ex / 2; }
@@ -144,6 +144,13 @@ export function generate(progress = () => {}) {
       }
     }
     pts.push([B.x, B.z]);
+    // the spline can double back into a hairpin where the exit direction points away from the other town: even the points out, then relax the bends
+    // (stronger away from the city ends, which keep leaving at right angles) until nothing is tighter than a real road could take
+    { const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
+      const tot = cum[cum.length - 1], m = Math.max(4, Math.round(tot / 12)), ev = [];
+      for (let q = 0, k = 1; q <= m; q++) { const d = tot * q / m; while (k < cum.length - 1 && cum[k] < d) k++; const u = (d - cum[k - 1]) / ((cum[k] - cum[k - 1]) || 1); ev.push([pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * u, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * u]); }
+      for (let it = 0; it < 1500; it++) for (let k = 1; k < m; k++) { const d = Math.min(tot * k / m, tot - tot * k / m), wt = smooth(30, 120, d) * .5; ev[k][0] += ((ev[k - 1][0] + ev[k + 1][0]) / 2 - ev[k][0]) * wt; ev[k][1] += ((ev[k - 1][1] + ev[k + 1][1]) / 2 - ev[k][1]) * wt; }
+      pts.length = 0; for (const e of ev) pts.push(e); }
     // height profile: smoothed terrain, never below the shore, max 7% grade, pinned to both cities
     const n = pts.length, y = new Float64Array(n), len = new Float64Array(n);
     for (let k = 0; k < n; k++) { y[k] = Math.max(4, rawAt(pts[k][0], pts[k][1])); if (k) len[k] = len[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); }

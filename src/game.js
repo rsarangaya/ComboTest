@@ -741,6 +741,17 @@ function drawMinimap() {
   c.scale(k, k);
   c.drawImage(mapImg, -(C.x + HALF) / 8, -(C.z + HALF) / 8);
   c.restore();
+  // the bitmap is 8 m a pixel: streets vanish in it and the blocks sit a few metres off. So the streets and building footprints around you are drawn again at full detail,
+  // and the quest dot, the route and the map agree down to the door
+  if (S.mode !== 'plane') {
+    const NO = S.world.roadNodes, ED = S.world.roadEdges, near = 300, far = (a, b) => Math.abs(NO[a * 3] - C.x) > near && Math.abs(NO[b * 3] - C.x) > near || Math.abs(NO[a * 3 + 2] - C.z) > near && Math.abs(NO[b * 3 + 2] - C.z) > near;
+    c.save(); c.translate(90, 90); c.rotate(cam.yaw + Math.PI);
+    c.strokeStyle = '#9a9ea6'; c.lineWidth = Math.max(2, 11 * scale); c.beginPath();
+    for (let e = 0; e < ED.length; e += 2) { const a = ED[e], b = ED[e + 1]; if (far(a, b)) continue; c.moveTo((NO[a * 3] - C.x) * scale, (NO[a * 3 + 2] - C.z) * scale); c.lineTo((NO[b * 3] - C.x) * scale, (NO[b * 3 + 2] - C.z) * scale); }
+    c.stroke(); c.fillStyle = '#565b63';
+    for (const b of S.buildings) { if (Math.abs(b.x - C.x) > near || Math.abs(b.z - C.z) > near) continue; c.fillRect((b.x - C.x) * scale, (b.z - C.z) * scale, b.nx * 3 * scale, b.nz * 3 * scale); }
+    c.restore();
+  }
   // vehicles of interest and the player arrow
   c.save(); c.translate(90, 90); c.rotate(cam.yaw + Math.PI);
   for (const v of S.vehicles) {
