@@ -746,9 +746,10 @@ const mapImg = document.createElement('canvas'); mapImg.width = mapImg.height = 
   c.fillStyle = '#8a6a44'; const Pl = w.platforms; for (let o = 0; o < Pl.length; o += 6) c.fillRect(m(Pl[o]), m(Pl[o + 2]), Math.max(1, (Pl[o + 3] - Pl[o]) / 8), Math.max(1, (Pl[o + 5] - Pl[o + 2]) / 8));
 }
 const mini = $('mini').getContext('2d'), big = $('bigmap');
-let mapOpen = false;
+let mapOpen = false, mmZoom = 1, bigZoom = 1, bigCx = 0, bigCz = 0;
+const MM_ZOOMS = [1, 2, .5, 3];
 function drawMinimap() {
-  const c = mini, C = S.vehicle || P, W = 180, scale = S.mode === 'plane' ? 600 / 4800 * .9 : 600 / 4800 * 3;   // map px per world m … zoom
+  const c = mini, C = S.vehicle || P, W = 180, scale = (S.mode === 'plane' ? 600 / 4800 * .9 : 600 / 4800 * 3) * mmZoom;   // map px per world m … zoom
   c.save(); c.clearRect(0, 0, W, W);
   c.beginPath(); c.arc(90, 90, 90, 0, 6.283); c.clip();
   c.fillStyle = '#152a44'; c.fillRect(0, 0, W, W);
@@ -760,7 +761,7 @@ function drawMinimap() {
   // the bitmap is 8 m a pixel: streets vanish in it and the blocks sit a few metres off. So the streets and building footprints around you are drawn again at full detail,
   // and the quest dot, the route and the map agree down to the door
   if (S.mode !== 'plane') {
-    const NO = S.world.roadNodes, ED = S.world.roadEdges, near = 300, far = (a, b) => Math.abs(NO[a * 3] - C.x) > near && Math.abs(NO[b * 3] - C.x) > near || Math.abs(NO[a * 3 + 2] - C.z) > near && Math.abs(NO[b * 3 + 2] - C.z) > near;
+    const NO = S.world.roadNodes, ED = S.world.roadEdges, near = Math.max(300, 105 / scale), far = (a, b) => Math.abs(NO[a * 3] - C.x) > near && Math.abs(NO[b * 3] - C.x) > near || Math.abs(NO[a * 3 + 2] - C.z) > near && Math.abs(NO[b * 3 + 2] - C.z) > near;
     c.save(); c.translate(90, 90); c.rotate(cam.yaw + Math.PI);
     c.strokeStyle = '#9a9ea6'; c.lineWidth = Math.max(2, 11 * scale); c.beginPath();
     for (let e = 0; e < ED.length; e += 2) { const a = ED[e], b = ED[e + 1]; if (far(a, b)) continue; c.moveTo((NO[a * 3] - C.x) * scale, (NO[a * 3 + 2] - C.z) * scale); c.lineTo((NO[b * 3] - C.x) * scale, (NO[b * 3 + 2] - C.z) * scale); }
@@ -798,23 +799,44 @@ function drawMinimap() {
   c.fillText('N', 90 - nx, 90 + ny + 4);
 }
 function drawBigMap() {
-  const c = big.getContext('2d'), W = 900, m = v => (v + HALF) / (HALF * 2) * W;
-  c.drawImage(mapImg, 0, 0, W, W);
+  // wheel or + / - zooms (at the cursor), drag pans, 0 recentres on you: up to 12x, where the streets and buildings are drawn at full detail
+  const c = big.getContext('2d'), W = 900, sc = W / (HALF * 2) * bigZoom, mx = x => (x - bigCx) * sc + W / 2, mz = z => (z - bigCz) * sc + W / 2;
+  c.fillStyle = '#152a44'; c.fillRect(0, 0, W, W);
+  c.imageSmoothingEnabled = bigZoom < 3; c.drawImage(mapImg, mx(-HALF), mz(-HALF), HALF * 2 * sc, HALF * 2 * sc);
+  if (bigZoom >= 2.5) {
+    const lo = bigCx - W / 2 / sc - 60, hi = bigCx + W / 2 / sc + 60, lz = bigCz - W / 2 / sc - 60, hz = bigCz + W / 2 / sc + 60, NO = w.roadNodes, ED = w.roadEdges;
+    c.strokeStyle = '#9a9ea6'; c.lineWidth = Math.max(2, 11 * sc); c.beginPath();
+    for (let e = 0; e < ED.length; e += 2) { const a = ED[e], b = ED[e + 1], ax = NO[a * 3], az = NO[a * 3 + 2], bx = NO[b * 3], bz = NO[b * 3 + 2]; if ((ax < lo && bx < lo) || (ax > hi && bx > hi) || (az < lz && bz < lz) || (az > hz && bz > hz)) continue; c.moveTo(mx(ax), mz(az)); c.lineTo(mx(bx), mz(bz)); }
+    c.stroke(); c.fillStyle = '#565b63';
+    for (const b of S.buildings) if (b.x > lo && b.x < hi && b.z > lz && b.z < hz) c.fillRect(mx(b.x), mz(b.z), b.nx * 3 * sc, b.nz * 3 * sc);
+  }
   c.font = 'bold 18px system-ui'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.7)'; c.fillStyle = '#fff';
-  for (const ct of w.cities) { c.strokeText(ct.name, m(ct.cx), m(ct.z0) - 8); c.fillText(ct.name, m(ct.cx), m(ct.z0) - 8); }
-  c.strokeText('Airport', m(w.airport.x), m(w.airport.z) - 14); c.fillText('Airport', m(w.airport.x), m(w.airport.z) - 14);
+  for (const ct of w.cities) { c.strokeText(ct.name, mx(ct.cx), mz(ct.z0) - 8); c.fillText(ct.name, mx(ct.cx), mz(ct.z0) - 8); }
+  c.strokeText('Airport', mx(w.airport.x), mz(w.airport.z) - 14); c.fillText('Airport', mx(w.airport.x), mz(w.airport.z) - 14);
   for (const v of S.vehicles) {
     if (v.gone || v.kind === 'car' || v.wrecked) continue;
     c.fillStyle = v.kind === 'plane' ? '#ffe27a' : v.type === 'ferry' ? '#7fd3ff' : '#e8f4ff';
-    c.beginPath(); c.arc(m(v.x), m(v.z), v.type === 'cargo' ? 6 : 4, 0, 6.283); c.fill();
+    c.beginPath(); c.arc(mx(v.x), mz(v.z), v.type === 'cargo' ? 6 : 4, 0, 6.283); c.fill();
   }
-  if (route) { c.beginPath(); for (let i = 0; i < route.length; i += 2) i ? c.lineTo(m(route[i]), m(route[i + 1])) : c.moveTo(m(route[i]), m(route[i + 1])); c.lineWidth = 4; c.strokeStyle = '#4fc3ff'; c.stroke(); }
-  const qt = questTarget(); if (qt) { c.fillStyle = qt.red ? '#ff4a3a' : '#ffcf3b'; c.strokeStyle = '#000'; c.lineWidth = 2; c.beginPath(); c.moveTo(m(qt.x), m(qt.z) - 12); c.lineTo(m(qt.x) + 8, m(qt.z)); c.lineTo(m(qt.x), m(qt.z) + 12); c.lineTo(m(qt.x) - 8, m(qt.z)); c.closePath(); c.fill(); c.stroke(); }
-  c.fillStyle = '#ff5722'; c.beginPath(); c.arc(m(S.vehicle ? S.vehicle.x : S.mode === 'inside' ? outside.x : P.x), m(S.vehicle ? S.vehicle.z : S.mode === 'inside' ? outside.z : P.z), 8, 0, 6.283); c.fill();
+  if (route) { c.beginPath(); for (let i = 0; i < route.length; i += 2) i ? c.lineTo(mx(route[i]), mz(route[i + 1])) : c.moveTo(mx(route[i]), mz(route[i + 1])); c.lineWidth = 4; c.strokeStyle = '#4fc3ff'; c.stroke(); }
+  const qt = questTarget(); if (qt) { c.fillStyle = qt.red ? '#ff4a3a' : '#ffcf3b'; c.strokeStyle = '#000'; c.lineWidth = 2; c.beginPath(); c.moveTo(mx(qt.x), mz(qt.z) - 12); c.lineTo(mx(qt.x) + 8, mz(qt.z)); c.lineTo(mx(qt.x), mz(qt.z) + 12); c.lineTo(mx(qt.x) - 8, mz(qt.z)); c.closePath(); c.fill(); c.stroke(); }
+  c.fillStyle = '#ff5722'; c.beginPath(); c.arc(mx(S.vehicle ? S.vehicle.x : S.mode === 'inside' ? outside.x : P.x), mz(S.vehicle ? S.vehicle.z : S.mode === 'inside' ? outside.z : P.z), 8, 0, 6.283); c.fill();
   c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
   c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(0, W - 30, W, 30); c.fillStyle = '#fff'; c.font = '14px system-ui';
-  c.fillText('You (orange) · planes (yellow) · ferry (blue) · boats (white) · M to close', W / 2, W - 10);
+  c.fillText('You (orange) · planes (yellow) · ferry (blue) · wheel or +/- zoom ' + bigZoom.toFixed(1) + 'x · drag to move · 0 recentre · M close', W / 2, W - 10);
 }
+const bigZoomTo = (z, px = 450, py = 450) => {      // zoom keeping the point under (px, py) in place
+  const W = 900, old = W / (HALF * 2) * bigZoom; bigZoom = clamp(z, 1, 12); const sc = W / (HALF * 2) * bigZoom;
+  const wx = bigCx + (px - W / 2) / old, wz = bigCz + (py - W / 2) / old; bigCx = wx - (px - W / 2) / sc; bigCz = wz - (py - W / 2) / sc;
+  if (bigZoom === 1) { bigCx = bigCz = 0; }
+  drawBigMap();
+};
+big.addEventListener('wheel', e => { e.preventDefault(); const r = big.getBoundingClientRect(); bigZoomTo(bigZoom * (e.deltaY < 0 ? 1.25 : .8), (e.clientX - r.left) / r.width * 900, (e.clientY - r.top) / r.height * 900); }, { passive: false });
+{ let drag = null;
+  big.addEventListener('mousedown', e => { drag = [e.clientX, e.clientY]; });
+  addEventListener('mouseup', () => { drag = null; });
+  addEventListener('mousemove', e => { if (!drag || !mapOpen || bigZoom <= 1) return; const r = big.getBoundingClientRect(), sc = 900 / (HALF * 2) * bigZoom, k = 900 / r.width / sc; bigCx -= (e.clientX - drag[0]) * k; bigCz -= (e.clientY - drag[1]) * k; drag = [e.clientX, e.clientY]; drawBigMap(); }); }
+addEventListener('keydown', e => { if (!mapOpen) return; if (e.key === '+' || e.key === '=') bigZoomTo(bigZoom * 1.4); else if (e.key === '-' || e.key === '_') bigZoomTo(bigZoom / 1.4); else if (e.key === '0') { const h = S.vehicle || (S.mode === 'inside' ? outside : P); bigCx = bigZoom > 1 ? h.x : 0; bigCz = bigZoom > 1 ? h.z : 0; drawBigMap(); } });
 
 // ───────────────────────── menus ─────────────────────────
 let running = false, paused = false;
@@ -895,7 +917,8 @@ function frame(now) {
 
   // global keys
   if (!running) pressed.clear();
-  if (tap('map')) { mapOpen = !mapOpen; show(big, mapOpen); }
+  if (tap('map')) { mapOpen = !mapOpen; show(big, mapOpen); if (mapOpen) { const h = S.vehicle || (S.mode === 'inside' ? outside : P); bigCx = bigZoom > 1 ? h.x : 0; bigCz = bigZoom > 1 ? h.z : 0; drawBigMap(); } }
+  if (tap('zoomMap')) { mmZoom = MM_ZOOMS[(MM_ZOOMS.indexOf(mmZoom) + 1) % MM_ZOOMS.length]; toast('Minimap ' + mmZoom + 'x', .8); }
   if (tap('perf')) showPerf = !showPerf;
   if (tap('journal')) toggleJournal();
   if (tap('dropJob')) dropJob();

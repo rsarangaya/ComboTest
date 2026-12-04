@@ -12,7 +12,7 @@ export const ACTIONS = [
   ['throttleUp', 'Plane: throttle up', ['ShiftLeft', 'ShiftRight']], ['throttleDown', 'Plane: throttle down', ['ControlLeft', 'KeyC']],
   ['rudderLeft', 'Plane: rudder left', ['KeyQ']], ['rudderRight', 'Plane: rudder right', ['KeyE']],
   ['view', 'Cockpit view', ['KeyV']], ['horn', 'Horn', ['KeyH']],
-  ['map', 'Map', ['KeyM']], ['journal', 'Journal', ['KeyJ']], ['dropJob', 'Drop job (in journal)', ['KeyX']],
+  ['map', 'Map', ['KeyM']], ['zoomMap', 'Minimap zoom (cycles)', ['KeyZ']], ['journal', 'Journal', ['KeyJ']], ['dropJob', 'Drop job (in journal)', ['KeyX']],
   ['skipHour', 'Skip an hour', ['KeyT']], ['perf', 'Performance stats', ['KeyP', 'F3']],
 ];
 const DEFAULTS = Object.fromEntries(ACTIONS.map(([id, , keys]) => [id, keys.slice()]));
