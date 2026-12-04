@@ -482,6 +482,24 @@ export function hurtCiv(v, dmg, dx, dz, down) {
 }
 function stepCiv(v, dt, px, pz) {
   v.t -= dt;
+  if (v.lod === 0 && (v.state === ST.WALK || v.state === ST.IDLE || v.state === ST.WAIT || v.state === ST.CHAT || v.state === ST.FLEE)) {
+    if (v.dodge > 0) {                                                 // jumping clear of a car
+      v.dodge -= dt; v.pose = POSE.RUN; v.ph += stride(5, dt); slide(v, v.dx * 5 * dt, v.dz * 5 * dt);
+      v.yaw += wrapA(Math.atan2(v.dx, v.dz) - v.yaw) * damp(14, dt); return;
+    }
+    if ((v.dchk = (v.dchk || 0) - dt) <= 0) {
+      v.dchk = .15;
+      for (const o of S.vehicles) {
+        if (o.kind !== 'car' || o.gone || o.speed < 4) continue;
+        const rx = v.x - o.x, rz = v.z - o.z; if (Math.abs(rx) > 18 || Math.abs(rz) > 18) continue;
+        const fx = Math.sin(o.yaw), fz = Math.cos(o.yaw), along = rx * fx + rz * fz, lat = -rx * fz + rz * fx;
+        if (along > 0 && along < o.speed * 1.4 + 2.5 && Math.abs(lat) < 2.4 && Math.abs(v.y - o.y) < 2) {
+          const sd = lat === 0 ? (Math.random() < .5 ? 1 : -1) : Math.sign(lat);                  // away from the car's line
+          v.dx = -fz * sd; v.dz = fx * sd; v.dodge = .7; if (v.state === ST.WAIT) { stops[v.stop].wait--; v.state = ST.WALK; v.t = 5; if (v.city) { snapToLattice(v); nextNode(v); } } break;
+        }
+      }
+    }
+  }
   if (v.watch > 0) {                                                  // watching a fight: face it, stand still, then carry on
     if (v.state === ST.WALK || v.state === ST.IDLE || v.state === ST.WAIT) { v.watch -= dt; v.yaw += wrapA(Math.atan2(v.wx - v.x, v.wz - v.z) - v.yaw) * damp(6, dt); v.pose = POSE.IDLE; v.ph += dt; return; }
     v.watch = 0;
@@ -818,6 +836,12 @@ function driveAI(car, dt) {
     if (wc < 1e9) block = Math.min(block, wc);
     if (wl < 1e9 && wr >= 1e9) bias = .7; else if (wr < 1e9 && wl >= 1e9) bias = -.7; else if (wl < 1e9 && wr < 1e9) block = Math.min(block, Math.min(wl, wr));
     if (wl < 1e9 || wr < 1e9) target = Math.min(target, 8);
+  }
+  for (const o of S.vehicles) {                                         // a siren behind: pull to the side and slow right down
+    if (o === car || o.gone || o.kind !== 'car' || o.speed < 7 || !((o.style === 'police' && o.ai && o.ai.chase) || o.style === 'ambulance')) continue;
+    const rx = car.x - o.x, rz = car.z - o.z; if (Math.abs(rx) > 50 || Math.abs(rz) > 50) continue;
+    const ofx = Math.sin(o.yaw), ofz = Math.cos(o.yaw), ahead = rx * ofx + rz * ofz;
+    if (ahead > 3 && ahead < 45 && Math.abs(-rx * ofz + rz * ofx) < 6 && fx * ofx + fz * ofz > .6) { target = Math.min(target, 3.5); bias += .45; break; }
   }
   let waitingLight = false, stopDist = 1e9;                                          // signals and stop signs: everyone obeys them (except pursuit and ambulances)
   if (!hw && !ai.chase && car.style !== 'ambulance') {
