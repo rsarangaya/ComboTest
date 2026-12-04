@@ -113,7 +113,7 @@ export function initBody(vox = .036) {
     const top = cand[0][0] % 4 === 2 || cand[0][0] === 2 || cand[0][0] === 6, fore = cand[0][0] === 3 || cand[0][0] === 7 || (cand[0][0] === 2 || cand[0][0] === 6) && cand[1][0] % 4 === 3;
     const bone = cand[0][0];
     let r;
-    if (y > 1.53) r = REG.SKIN;
+    if (y > 1.53 && ax < .09) r = REG.SKIN;                                           // only the neck is bare: the shoulder tops are covered
     else if (bone === 2 || bone === 6) r = REG.SLEEVE;
     else if (bone === 3 || bone === 7) r = y < .9 ? REG.SKIN : REG.FORE;
     else if (y > .96) r = REG.SHIRT;                                                  // by height, so the hem and the waist are crisp lines
