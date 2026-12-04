@@ -744,6 +744,7 @@ function laneAt(a, b, t, off, out) {
   return out;
 }
 const _lane = [0, 0, 0];
+let carSeq = 0;
 function spawnCar(px, pz, parked = false, force = null) {
   const nE = S.world.roadEdges.length / 2;
   for (let tries = 0; tries < 40; tries++) {
@@ -751,7 +752,7 @@ function spawnCar(px, pz, parked = false, force = null) {
     let a = S.world.roadEdges[e * 2], b = S.world.roadEdges[e * 2 + 1];
     if (Math.random() < .5) [a, b] = [b, a];
     const t = rr(.15, .85);
-    laneAt(a, b, t, parked ? 4.1 : 2.6, _lane);
+    laneAt(a, b, t, parked ? 4.9 : 2.3, _lane);
     const d = Math.hypot(_lane[0] - px, _lane[1] - pz);
     if (d < (force ? 100 : 70) || d > (force ? 190 : 360)) continue;
     if (traffic.some(c => Math.hypot(c.x - _lane[0], c.z - _lane[1]) < 12)) continue;
@@ -762,7 +763,7 @@ function spawnCar(px, pz, parked = false, force = null) {
     const big = style === 'bus' || style === 'double' || style === 'coach' || style === 'truck';
     if (big && traffic.some(c => Math.hypot(c.x - _lane[0], c.z - _lane[1]) < 25)) continue;
     const car = new Car(_lane[0], _lane[1], yaw, style, colorFor(style));
-    car.ai = { a, b, t, parked, stuck: 0, ignore: 0, rx: _lane[0], rz: _lane[1], speed: 0 };
+    car.ai = { a, b, t, parked, stuck: 0, ignore: 0, rx: _lane[0], rz: _lane[1], speed: 0, id: ++carSeq };
     car.driver = parked ? null : 'ai';
     car.look = randomLook({}, true);
     traffic.push(car); S.vehicles.push(car);
@@ -773,7 +774,7 @@ function spawnCar(px, pz, parked = false, force = null) {
 function advanceRabbit(car, dist) {
   const ai = car.ai;
   while (dist > 0) {
-    laneAt(ai.a, ai.b, ai.t, 2.6, _lane);
+    laneAt(ai.a, ai.b, ai.t, 2.3, _lane);
     const L = _lane[2], left = (1 - ai.t) * L;
     if (dist < left) { ai.t += dist / L; break; }
     dist -= left;
@@ -785,7 +786,7 @@ function advanceRabbit(car, dist) {
     if (!ai.chase && next === ai.a && opts.length > 1) next = opts[(opts.indexOf(next) + 1 + (Math.random() * (opts.length - 1) | 0)) % opts.length];
     ai.a = ai.b; ai.b = next; ai.t = 0;
   }
-  laneAt(ai.a, ai.b, ai.t, 2.6, _lane);
+  laneAt(ai.a, ai.b, ai.t, 2.3, _lane);
   ai.rx = _lane[0]; ai.rz = _lane[1];
 }
 const ctl = { throttle: 0, steer: 0, brake: false };
@@ -810,16 +811,16 @@ function driveAI(car, dt) {
   const cc0 = cityAt(car.x, car.z, 8), hw = !cc0;
   let target = (hw ? 24 : 12.5) * (ai.chase ? (hw ? 1.5 : 1.9) : ai.scared > 0 ? 1.6 : 1) * clamp(1.15 - Math.abs(err) * 1.2, .3, 1);
   // anything in the way? cars, the player, people on the road
-  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), reach = 6 + car.speed * 1.1;
+  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), reach = 7 + car.speed * 1.3;
   let block = 1e9;
   if (ai.ignore > 0) ai.ignore -= dt;
   else {
-    const check = (x, z, w) => {
+    const check = (x, z, w, hl = 0) => {                                  // hl: half the other car's length, so the gap is measured bumper to bumper
       const rx = x - car.x, rz = z - car.z, along = rx * fx + rz * fz;
-      if (along < 1 || along > reach + car.st.l / 2) return;
-      if (Math.abs(-rx * fz + rz * fx) < w) block = Math.min(block, along);
+      if (along < 1 || along > reach + car.st.l / 2 + hl) return;
+      if (Math.abs(-rx * fz + rz * fx) < w) block = Math.min(block, along - hl);
     };
-    for (const o of S.vehicles) if (o !== car && !o.gone && o.kind === 'car' && Math.abs(o.x - car.x) < 40 && Math.abs(o.z - car.z) < 40) check(o.x, o.z, 2.2 + o.st.w * .3);
+    for (const o of S.vehicles) if (o !== car && !o.gone && o.kind === 'car' && Math.abs(o.x - car.x) < 40 && Math.abs(o.z - car.z) < 40) check(o.x, o.z, car.st.w / 2 + o.st.w / 2 + .35, o.st.l / 2);      // blocked by what is actually in my width, not by a parked car beside the lane
     const P = S.player;
     if (P && S.mode === 'foot') check(P.x, P.z, 1.6);
   }
@@ -867,10 +868,14 @@ function driveAI(car, dt) {
     const cc = cc0;
     if (cc) { const tb = trafficBlock(car, cc, fx, fz, ai, dt); if (tb < 1e9) { waitingLight = true; stopDist = Math.max(0, tb - .3); } }
   }
-  if (block < 1e9) target = Math.min(target, Math.max(0, (block - car.st.l / 2 - 2.5) * .9));
+  if (block < 1e9) { const gap = Math.max(0, block - car.st.l / 2 - 3); target = Math.min(target, gap * .9, Math.sqrt(11 * gap)); }       // slow down along a braking curve that ends at the gap, so a fast car on the highway stops behind a slow one instead of in it
   if (stopDist < 1e9) target = Math.min(target, Math.sqrt(9 * stopDist));                // a comfortable braking curve that ends at the line
   if (car.st.body === 'bus' && !hw) target = busStop(car, ai, dt, target, fx, fz);
-  if (car.speed < .5 && target < .5 && !waitingLight) { ai.stuck += dt; if (ai.stuck > (ai.chase ? 1.2 : 5)) { ai.ignore = ai.chase ? 3 : 2; ai.stuck = 0; car.horn = .4; } } else ai.stuck = 0;
+  if (car.speed < .5 && target < .5 && !waitingLight) { ai.stuck += dt; if (ai.stuck > (ai.chase ? 2 : 14)) { ai.ignore = ai.chase ? 3 : 2.5; ai.stuck = 0; car.horn = .4; } } else ai.stuck = 0;
+  // a deadlock (two cars nose to nose, a car wedged by a shove) is broken, not waited out for ever: back off for a moment, and a car that has been jammed for a long while where nobody is looking is simply taken away
+  if (car.speed < .5 && target < .5 && !waitingLight && !ai.chase) ai.jam = (ai.jam || 0) + dt; else if (car.speed > 1.5) ai.jam = 0;
+  if (ai.jam > 30) { const pl = S.vehicle || S.player; if (Math.hypot(car.x - pl.x, car.z - pl.z) > 60) { car.gone = true; const ti = traffic.indexOf(car); if (ti >= 0) traffic.splice(ti, 1); return; } ai.back = 1.6; ai.jam = 18; }
+  if (ai.back > 0) { ai.back -= dt; ctl.throttle = -.8; ctl.steer = ai.id % 2 ? .6 : -.6; ctl.brake = false; car.step(dt, ctl); return; }
   const vf = car.vx * fx + car.vz * fz;
   ctl.throttle = clamp((target - vf) * .6, -1, 1);
   ctl.steer = clamp(err * 2.4 + bias, -1, 1);

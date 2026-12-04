@@ -29,18 +29,36 @@ export function trafficBlock(car, c, fx, fz, ai, dt) {
   if (front < STOP_LINE - .4) return 1e9;                                    // already over the line: carry on through
   const key = k + ',' + l;
   if (ai.clear && ai.clear !== key) ai.clear = null;
-  if (!isStop(k, l) && !hasSignal(k, l)) return 1e9;
+  if (!isStop(k, l) && !hasSignal(k, l)) return boxFree(car, cx, cz, fx, fz, ai, true) ? 1e9 : front - STOP_LINE;       // an open junction: give way to anything crossing it, lowest car number first when two arrive together
   if (isStop(k, l)) {
     if (ai.clear === key) return 1e9;
     if (front < STOP_LINE + 3 && car.speed < .6) {
       ai.stopT = (ai.stopT || 0) + dt;
-      if (ai.stopT > 1.0 && junctionFree(car, cx, cz)) { ai.clear = key; ai.stopT = 0; return 1e9; }
+      if (ai.stopT > 1.0 && junctionFree(car, cx, cz) && boxFree(car, cx, cz, fx, fz, ai, true)) { ai.clear = key; ai.stopT = 0; return 1e9; }
     } else if (front > STOP_LINE + 6) ai.stopT = 0;
     return front - STOP_LINE;
   }
   const sg = signal(k, l, Math.abs(fz) > Math.abs(fx), S.t);
   if (sg.s === 2 || (sg.s === 1 && front > 5 + car.speed * car.speed / 9)) return front - STOP_LINE;
-  return 1e9;
+  return boxFree(car, cx, cz, fx, fz, ai, false) ? 1e9 : front - STOP_LINE;                  // green: still wait for a car left in the middle (a turn across oncoming traffic)
+}
+// Is the middle of the junction clear of anything that crosses my path? Cars going my way do not count (they are in front or behind and the following rule handles them).
+// withPriority: also give way to a car that is arriving at the same time with a lower number, so two cars meeting at an open junction never both go.
+function boxFree(me, cx, cz, fx, fz, ai, withPriority) {
+  const mine = ai && ai.id !== undefined ? ai.id : 1e9;
+  for (const o of S.vehicles) {
+    if (o === me || o.kind !== 'car' || o.gone || o.wrecked || Math.abs(o.x - cx) > 16 || Math.abs(o.z - cz) > 16) continue;
+    const ofx = Math.sin(o.yaw), ofz = Math.cos(o.yaw);
+    if (fx * ofx + fz * ofz > .7) continue;                                   // same direction
+    const inBox = Math.abs(o.x - cx) < 11 && Math.abs(o.z - cz) < 11;                  // inside, or already past its stop line and too late to stop
+    if (o.ai && o.ai.parked) continue;
+    if (inBox && o.speed > .3) return false;
+    if (withPriority && o.speed > .5 && (!o.ai || o.ai.id < mine)) {
+      const toX = cx - o.x, toZ = cz - o.z;
+      if (toX * ofx + toZ * ofz > 0) return false;                            // it is heading into the junction and has the right of way
+    }
+  }
+  return true;
 }
 function junctionFree(me, cx, cz) {
   for (const o of S.vehicles) if (o !== me && o.kind === 'car' && !o.gone && o.speed > .6 && Math.abs(o.x - cx) < 9 && Math.abs(o.z - cz) < 9) return false;

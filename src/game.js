@@ -293,8 +293,9 @@ function enterBuilding(b) {
   toast(b.name, 1.6);
   if (S.sound) S.sound.door();
 }
-function leaveBuilding() {
+function leaveBuilding(airside) {
   const b = S.inside;
+  if (airside && b.door2) { outside.x = b.door2.x + b.door2.nx * 1.6; outside.z = b.door2.z + b.door2.nz * 1.6; outside.y = b.y0 + .1; outside.yaw = Math.atan2(b.door2.nx, b.door2.nz); }
   S.inside = null; S.mode = 'foot';
   if (S.heldBefore && S.heldBefore !== 'fists') P.weapon = S.heldBefore; else if (P.weapon === 'fists' && S.heldBefore === undefined) P.weapon = 'fists';
   P.x = outside.x; P.z = outside.z; P.y = outside.y; P.yaw = outside.yaw; P.vx = P.vy = P.vz = 0;
@@ -450,6 +451,30 @@ function separateTraffic() {
     const a = _near[i], b = _near[j];
     if (Math.abs(a.x - b.x) > 9 || Math.abs(a.z - b.z) > 9 || Math.abs(a.y - b.y) > 2.5) continue;
     bumpPair(a, b);
+  }
+}
+// boats and ships are solid to each other: each hull is a capsule along its length (a speedboat, a ferry and a 110 m freighter all use the same test)
+const _nb = [];
+function separateBoats() {
+  const cx = (S.vehicle || P).x, cz = (S.vehicle || P).z; _nb.length = 0;
+  for (const b of S.vehicles) if (b.kind === 'boat' && !b.gone && Math.abs(b.x - cx) < 500 && Math.abs(b.z - cz) < 500) _nb.push(b);
+  for (let i = 0; i < _nb.length; i++) for (let j = i + 1; j < _nb.length; j++) {
+    const a = _nb[i], b = _nb[j], ra = a.bt.w / 2 + .3, rb = b.bt.w / 2 + .3, la = a.bt.l * .4, lb = b.bt.l * .4;
+    if (Math.abs(a.x - b.x) > la + lb + 20 || Math.abs(a.z - b.z) > la + lb + 20) continue;
+    // closest points between the two centre lines
+    const ax = Math.sin(a.yaw), az = Math.cos(a.yaw), bx = Math.sin(b.yaw), bz = Math.cos(b.yaw);
+    const p0x = a.x - ax * la, p0z = a.z - az * la, q0x = b.x - bx * lb, q0z = b.z - bz * lb, d1x = ax * 2 * la, d1z = az * 2 * la, d2x = bx * 2 * lb, d2z = bz * 2 * lb;
+    const rx = p0x - q0x, rz = p0z - q0z, A = d1x * d1x + d1z * d1z, E = d2x * d2x + d2z * d2z, F = d2x * rx + d2z * rz, B = d1x * d2x + d1z * d2z, C = d1x * rx + d1z * rz, den = A * E - B * B;
+    let s = den > 1e-6 ? clamp((B * F - C * E) / den, 0, 1) : 0, t = (B * s + F) / (E || 1);
+    if (t < 0) { t = 0; s = clamp(-C / (A || 1), 0, 1); } else if (t > 1) { t = 1; s = clamp((B - C) / (A || 1), 0, 1); }
+    const px = p0x + d1x * s, pz = p0z + d1z * s, qx = q0x + d2x * t, qz = q0z + d2z * t;
+    let nx = qx - px, nz = qz - pz, d = Math.hypot(nx, nz); const need = ra + rb;
+    if (d >= need) continue;
+    if (d < 1e-3) { nx = b.x - a.x; nz = b.z - a.z; d = Math.hypot(nx, nz) || 1; }
+    nx /= d; nz /= d; const pen = need - d, ma = a.bt.l * a.bt.w, mb = b.bt.l * b.bt.w, wa = mb / (ma + mb), wb = ma / (ma + mb);
+    a.x -= nx * pen * wa; a.z -= nz * pen * wa; b.x += nx * pen * wb; b.z += nz * pen * wb;
+    const vn = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
+    if (vn < 0) { const j2 = -1.2 * vn; a.vx -= nx * j2 * wa; a.vz -= nz * j2 * wa; b.vx += nx * j2 * wb; b.vz += nz * j2 * wb; a.v *= .9; b.v *= .9; if (-vn > 6) { a.hurt(-vn * .8 * wa, 'collision'); b.hurt(-vn * .8 * wb, 'collision'); S.shake = Math.max(S.shake, -vn / 40); } }
   }
 }
 function bumpPair(me, o) {
@@ -702,6 +727,7 @@ function updateHud(stats) {
     if (P.deck && P.deck.type === 'ferry') pr = (pr ? pr + ' · ' : '') + 'Riding the ferry';
   } else if (S.mode === 'inside') {
     if (Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) pr = `<b>${keyOf('interact')}</b> Leave`;
+    else if (room.door2 && Math.hypot(P.x - room.door2.x, P.z - room.door2.z) < 2.2) pr = `<b>${keyOf('interact')}</b> Airside: out to the aircraft`;
     else if (questNpcNear()) pr = `<b>${keyOf('interact')}</b> Talk to ${questNpcNear().name}`;
     else if (nearShop()) pr = `<b>${keyOf('interact')}</b> ${STOCK[room.b.type] ? 'Buy something' : 'Browse weapons'}`;
   }
@@ -790,6 +816,10 @@ function drawMinimap() {
     let x = (qt.x - C.x) * scale, y = (qt.z - C.z) * scale; const l = Math.hypot(x, y); if (l > 80) { x *= 80 / l; y *= 80 / l; }
     const a = cam.yaw + Math.PI, rx = x * Math.cos(a) - y * Math.sin(a), ry = x * Math.sin(a) + y * Math.cos(a);
     c.fillStyle = qt.red ? '#ff4a3a' : '#ffcf3b'; c.strokeStyle = '#000'; c.beginPath(); c.arc(90 + rx, 90 + ry, 5, 0, 6.283); c.fill(); c.stroke();
+    for (const al of qt.alts || []) {                                         // the other ways to do the step
+      let ax = (al.x - C.x) * scale, ay = (al.z - C.z) * scale; const q = Math.hypot(ax, ay); if (q > 80) { ax *= 80 / q; ay *= 80 / q; }
+      c.fillStyle = '#6fd8ff'; c.beginPath(); c.arc(90 + ax * Math.cos(a) - ay * Math.sin(a), 90 + ax * Math.sin(a) + ay * Math.cos(a), 4, 0, 6.283); c.fill(); c.stroke();
+    }
   }
   c.save(); c.translate(90, 90); c.rotate(cam.yaw - (S.vehicle ? S.vehicle.yaw : P.yaw));
   c.fillStyle = '#ff7043'; c.strokeStyle = '#000'; c.beginPath(); c.moveTo(0, -8); c.lineTo(6, 6); c.lineTo(0, 3); c.lineTo(-6, 6); c.closePath(); c.fill(); c.stroke();
@@ -824,6 +854,7 @@ function drawBigMap() {
   }
   if (route) { c.beginPath(); for (let i = 0; i < route.length; i += 2) i ? c.lineTo(mx(route[i]), mz(route[i + 1])) : c.moveTo(mx(route[i]), mz(route[i + 1])); c.lineWidth = 4; c.strokeStyle = '#4fc3ff'; c.stroke(); }
   const qt = questTarget(); if (qt) { c.fillStyle = qt.red ? '#ff4a3a' : '#ffcf3b'; c.strokeStyle = '#000'; c.lineWidth = 2; c.beginPath(); c.moveTo(mx(qt.x), mz(qt.z) - 12); c.lineTo(mx(qt.x) + 8, mz(qt.z)); c.lineTo(mx(qt.x), mz(qt.z) + 12); c.lineTo(mx(qt.x) - 8, mz(qt.z)); c.closePath(); c.fill(); c.stroke(); }
+  for (const al of (qt && qt.alts) || []) { c.fillStyle = '#6fd8ff'; c.strokeStyle = '#000'; c.lineWidth = 2; c.beginPath(); c.arc(mx(al.x), mz(al.z), 7, 0, 6.283); c.fill(); c.stroke(); c.font = 'bold 13px system-ui'; c.fillStyle = '#bfefff'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 3; c.textAlign = 'center'; c.strokeText(al.label, mx(al.x), mz(al.z) - 12); c.fillText(al.label, mx(al.x), mz(al.z) - 12); }
   c.fillStyle = '#ff5722'; c.beginPath(); c.arc(mx(S.vehicle ? S.vehicle.x : S.mode === 'inside' ? outside.x : P.x), mz(S.vehicle ? S.vehicle.z : S.mode === 'inside' ? outside.z : P.z), 8, 0, 6.283); c.fill();
   c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
   c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(0, W - 30, W, 30); c.fillStyle = '#fff'; c.font = '14px system-ui';
@@ -966,6 +997,7 @@ function frame(now) {
     P.weapon = 'fists';
     if (locked() && !fight.jack) { if (mouseClicked) punch(); if (rightClicked || tap('kick')) kick(); }
     if (tap('interact') && Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) leaveBuilding();
+    else if (tap('interact') && room.door2 && Math.hypot(P.x - room.door2.x, P.z - room.door2.z) < 2.2) leaveBuilding(true);
     else if (tap('interact') && questNpcNear()) talkQuest(questNpcNear());
     else if (tap('interact') && nearShop()) openShop();
   } else if (v) {
@@ -1018,7 +1050,7 @@ function frame(now) {
   let civN = 0;
   dyn.reset(); shadows.n = 0; bodyReset();
   if (S.mode !== 'inside') {
-    civN = updateLife(dt); separateTraffic();
+    civN = updateLife(dt); separateTraffic(); separateBoats();
     for (const o of S.vehicles) {            // things nobody is driving still float, roll and burn
       if (o === S.vehicle || o.ai) continue;
       if (o.kind === 'boat') o.step(dt, IDLEC);

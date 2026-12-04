@@ -380,9 +380,12 @@ export class Boat extends Vehicle {
     const nx = this.x + this.vx * dt, nz = this.z + this.vz * dt;
     // land and piers stop a hull
     const L = bt.l / 2;
-    const bowX = nx + fx * L * Math.sign(this.v || 1), bowZ = nz + fz * L * Math.sign(this.v || 1);
-    const ground = groundAt(bowX, bowZ, 1);
-    const bump = ground > -bt.draft - .3 || hitPoint(bowX, .8, bowZ, .5);
+    const dir = Math.sign(this.v || 1), bowX = nx + fx * L * dir, bowZ = nz + fz * L * dir;
+    let bump = groundAt(bowX, bowZ, 1) > -bt.draft - .3 || hitPoint(bowX, .8, bowZ, .5);
+    if (!bump && this.type !== 'ferry') {            // the rest of the hull in the direction of travel too (the ferry docks alongside a pier on purpose): a long ship no longer swings its side through a pier or the shore
+      const rx = -fz, rz = fx, hw = bt.w / 2;
+      for (const k of [.66, .33, 0]) { for (const sd of [-1, 1]) { const px = nx + fx * L * k * dir + rx * hw * sd, pz = nz + fz * L * k * dir + rz * hw * sd; if (groundAt(px, pz, 1) > -bt.draft - .3 || hitPoint(px, .8, pz, .4)) { bump = true; break; } } if (bump) break; }
+    }
     if (bump) {
       const imp = Math.abs(this.v);
       if (imp > 8) { this.hurt(imp * 1.2, 'hull ' + imp.toFixed(0)); S.shake = Math.max(S.shake, imp / 30); splash(bowX, bowZ, 10, 4); }

@@ -43,6 +43,12 @@ export function buildInterior(b) {
   I.axis(0, 1.4, -hd + .05, M.SOLID, 2.8, 3, .04, .2, .2, .22);
   I.axis(0, 1.4, -hd + .08, M.EMIT, 2.3, 2.7, .02, .8, .9, 1);
   r.door = { x: 0, z: -hd + .6 };
+  r.door2 = null;
+  if (b.type === 'Terminal' && b.door2) {                                          // the airside door in the far wall, past the check-in desks, onto the apron
+    r.door2 = { x: 0, z: hd - .6 };
+    I.axis(0, 1.4, hd - .02, M.EMIT, 2.4, 2.8, .05, .5, 1, .6); I.axis(0, 1.4, hd - .05, M.SOLID, 2.8, 3, .04, .2, .2, .22); I.axis(0, 1.4, hd - .08, M.EMIT, 2.3, 2.7, .02, .55, 1, .65);
+    I.axis(0, 3.4, hd - .1, M.EMIT, 3.6, .5, .05, .5, 1, .6);
+  }
   // ceiling lights
   for (let x = -hw + 3; x < hw - 1; x += 5) for (let z = -hd + 3; z < hd - 1; z += 5) I.axis(x, H - .02, z, M.EMIT, 1.4, .05, .6, 1, .96, .85);
   const plant = (x, z) => { I.axis(x, .3, z, M.SOLID, .6, .6, .6, .55, .3, .2, 0, SH.CYLY); r.solids.push([x - .3, z - .3, x + .3, z + .3, .6]); I.axis(x, 1.1, z, M.LEAF, 1, 1.1, 1, .2, .5, .22, 0, SH.ELL); I.axis(x + .15, 1.6, z - .1, M.LEAF, .7, .7, .7, .25, .55, .25, 0, SH.ELL); };

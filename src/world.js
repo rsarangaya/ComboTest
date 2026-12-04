@@ -218,7 +218,8 @@ export function generate(progress = () => {}) {
     let h = H[o];
     for (const Z of zones) {
       const dx = Math.max(Z[0] - x, 0, x - Z[2]), dz = Math.max(Z[1] - z, 0, z - Z[3]), dd = Math.hypot(dx, dz);
-      if (dd < Z[5]) { const w = smooth(Z[5], 0, dd); h = h + (Z[4] - .45 - h) * w; }
+      const bl = h < Z[4] - 1 ? Math.min(Z[5], 70) : Z[5];                        // the long gentle shoulders are for cutting into hills; a seabed below the town is filled over 70 m only, so harbours and boats keep their depth
+      if (dd < bl) { const w = smooth(bl, 0, dd); h = h + (Z[4] - .45 - h) * w; }
     }
     // the road wins: the ground meets its edges, so leaving the tarmac never means a drop you cannot drive back up
     const [d, ry] = nearestRoad(x, z);
@@ -411,6 +412,7 @@ export function generate(progress = () => {}) {
     // the terminal's entrance faces the town (landside); hangars open onto the apron
     const term = addBuilding(ny, A.x - 30, ap.z1 + 2, y, 26, 4, 10, [.82, .84, .86], STYLE.OFFICE, 'Terminal');
     term.door = { x: term.x + 39, z: term.z + 30, nx: 0, nz: 1 };
+    term.door2 = { x: term.x + 39, z: term.z, nx: 0, nz: -1 };                         // the airside door at the back, onto the apron where the trainer waits
     for (let h = 0; h < 3; h++) { const hg = addBuilding(ny, ap.x0 + 20 + h * 54, ap.z1 + 2, y, 15, 5, 12, [.6, .62, .58], STYLE.PLAIN, 'Hangar'); hg.door = { x: hg.x + 22.5, z: hg.z, nx: 0, nz: -1 }; }
     addBuilding(ny, ap.x1, ap.z1 + 4, y, 3, 11, 3, [.85, .85, .82], STYLE.STRIPE, null, M.FACADE, false);       // tower
     box(S, ap.x1 + 4.5, y + 34.5, ap.z1 + 8.5, M.GLASS, 8, 3, 8, 0, [.2, .3, .35]);
@@ -525,7 +527,7 @@ export function generate(progress = () => {}) {
   const C0 = CITIES[0];
   const spawns = {
     player: [C0.cx + 6, C0.y + .1, C0.cz + 14, Math.PI],
-    planes: [[-470, AIRPORT.y, -1330, Math.PI, 'trainer'], [-415, AIRPORT.y, -1330, Math.PI, 'stunt'], [-360, AIRPORT.y, -1330, Math.PI, 'jet']],
+    planes: [[-771, AIRPORT.y, -1292, Math.PI, 'trainer'], [-470, AIRPORT.y, -1330, Math.PI, 'trainer'], [-415, AIRPORT.y, -1330, Math.PI, 'stunt'], [-360, AIRPORT.y, -1330, Math.PI, 'jet']],
     boats: [],
   };
   piers.forEach(([x, z, sd], k) => spawns.boats.push([x - sd * 30, z - 9.5, sd > 0 ? Math.PI / 2 : -Math.PI / 2, k % 3 === 1 ? 'fishing' : 'speed']));

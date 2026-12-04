@@ -22,14 +22,21 @@ function nearestBuilding(city, type, from = here()) {
   for (const b of S.buildings) if (b.door && b.type === type && (city < 0 || b.city === city)) { const d = (b.door.x - from.x) ** 2 + (b.door.z - from.z) ** 2; if (d < bd) { bd = d; best = b; } }
   return best;
 }
-function nearestVehicle(kind, parkedOnly) {
+function nearestVehicle(kind, parkedOnly, ok) {
   let best = null, bd = 1e18; const h = here();
   // something standing still is far easier to walk up to than a car in traffic
-  for (const v of S.vehicles) if (v.kind === kind && !v.wrecked && !v.gone && !v.sink && (!parkedOnly || v.onGround !== false) && v.ai?.kind !== 'circle') {
+  for (const v of S.vehicles) if (v.kind === kind && !v.wrecked && !v.gone && !v.sink && (!parkedOnly || v.onGround !== false) && v.ai?.kind !== 'circle' && (!ok || ok(v))) {
     const moving = kind === 'car' && v.driver === 'ai';
     const d = ((v.x - h.x) ** 2 + (v.z - h.z) ** 2) * (moving ? 9 : 1); if (d < bd) { bd = d; best = v; } }
-  return best ? { x: best.x, z: best.z, label: kind === 'plane' ? best.sp.name : 'Car' } : null;
+  return best ? { x: best.x, z: best.z, label: kind === 'plane' ? best.sp.name : kind === 'boat' ? 'Boat' : 'Car' } : null;
 }
+// a step with more than one way to do it: the nearest way is the compass target and the others show beside it (HUD line, beams, maps)
+const choose = list => { const h = here(), l = list.filter(Boolean).sort((a, b) => Math.hypot(a.x - h.x, a.z - h.z) - Math.hypot(b.x - h.x, b.z - h.z)); return l.length ? { ...l[0], alts: l.slice(1) } : null; };
+const smallBoat = () => nearestVehicle('boat', false, v => v.type === 'speed' || v.type === 'fishing' || v.type === 'sail');
+const ferryPier = () => { const p = (W().piers || []).filter(q => q[3] === 0)[1]; return p ? { x: p[0] - p[2] * 80, z: p[1], label: 'Ferry pier' } : null; };
+const planeT = () => { const p = nearestVehicle('plane', true); return p && { ...p, label: p.label + ' (plane)' }; };
+const afloatOrAirborne = () => S.mode === 'boat' || S.mode === 'plane';
+const rockNear = () => Math.hypot(here().x - W().lighthouse.x, here().z - W().lighthouse.z) < 160;
 const cityT = i => { const c = W().cities[i]; return { x: c.cx, z: c.cz, label: c.name }; };
 const solidShare = b => { if (!b.vox) return 1; let n = 0; for (let i = 0; i < b.vox.length; i++) if (b.vox[i] === 1) n++; return n / b.vox.length; };
 
@@ -49,7 +56,7 @@ const TALK = {
   nora: () => converse('nora', ['Nora: "You made it! Welcome to the islands."', 'Nora: "Your interview is at the Northfield airport terminal. My car is in the shop, but nobody here minds if you borrow one."'],
     [['Borrow a car? Really?', () => say(['Nora: "Everyone does it. Just keep it out of the harbour, and out of the way of the police."'])], ['Thanks, cousin.', () => {}]]),
   recruiter: () => converse('recruiter', ['Recruiter: "You must be the courier applicant. Take a seat. Well, stand. We are short on chairs."', 'Recruiter: "A courier pilot? The job is yours, if you can actually fly."'],
-    [['How do I start?', () => say(['Recruiter: "The trainers are parked on the apron. Throttle up, hold her straight, and at about 100 km/h ease back on the stick. Gently."'])], ['Understood.', () => {}]]),
+    [['How do I start?', () => say(['Recruiter: "Go out the airside door at the back of this room: a trainer is parked right outside. Throttle up, hold her straight, and at about 100 km/h ease back on the stick. Gently."'])], ['Understood.', () => {}]]),
   keeper: () => converse('keeper', ['Keeper: "Welcome to Lighthouse Rock. Few come out here. Mesa Ridge sends me parcels and gossip."', 'Keeper: "Mesa Ridge has a condemned tower nobody dares touch. The council pays well to have it gone."', 'Keeper: "Take my old flare launcher. It does rather more than flares now. Press ' + keyOf('launcher') + ' to carry it."'],
     [['Is it safe?', () => say(['Keeper: "Safer than the tower."'])], ['Thanks.', () => {}]]),
   clerk: () => converse('clerk', ['Clerk: "The tower is down? We watched it from the window. Cleanest demolition we have seen."', 'Clerk: "The islands are yours. People with a ! over their heads always have work. Press J for your jobs and standing."'],
@@ -93,18 +100,21 @@ const MAIN = [
   { title: 'The Interview', goal: 'Go to the airport terminal for your interview.', hint: 'The terminal is on the apron north of Northfield.',
     npc: { id: 'recruiter', name: 'Recruiter', building: TERMINAL },
     target: () => doorT(TERMINAL(), 'Airport terminal'), done: () => Q.talked === 'recruiter', reward: 150 },
-  { title: 'First Flight', goal: 'Take a plane up above 150 metres.', hint: 'Shift opens the throttle. Past about 100 km/h, hold S to lift the nose. Q/E steer on the ground.',
+  { title: 'First Flight', get goal() { return S.mode === 'inside' ? 'Out through the airside door at the back of the terminal: a trainer is waiting on the apron.' : 'Take a plane up above 150 metres.'; },
+    hint: 'Walk to the airside door at the back of the terminal (E): the trainer is parked right outside. F to climb in, Shift opens the throttle. Past about 100 km/h, hold S to lift the nose. Q/E steer on the ground.',
     target: () => (S.mode === 'plane' ? null : nearestVehicle('plane', true)), done: () => S.mode === 'plane' && S.vehicle.y - groundAt(S.vehicle.x, S.vehicle.z) > 150, reward: 200 },
   { title: 'Landing Practice', goal: 'Bring the plane back down and stop on the runway.', hint: 'The gauge shows a landing guide near the airport: line up with the runway, stay on the 3 degree slope, idle the throttle and flare, then hold Space to brake.',
     target: () => { const A = W().airport; return { x: A.x, z: A.z, label: 'Runway' }; },
     done: () => { if (S.mode !== 'plane') return false; const v = S.vehicle, A = W().airport; return v.onGround && v.speed < 4 && Math.abs(v.z - A.z) < A.wid / 2 + 4 && Math.abs(v.x - A.x) < A.len / 2 + 20; }, reward: 200,
     after: ['Recruiter (on the radio): "Clean touchdown. You will do for a courier pilot."', 'Recruiter: "Mesa Ridge has been asking for parcels. Fly, sail or drive over there, your choice."'] },
-  { title: 'Across the Water', goal: 'Get to Mesa Ridge, across the strait.', hint: 'Land on its streets, sail a boat from Port Calder\'s piers, or ride the ferry from the middle pier.',
-    target: () => cityT(1), done: () => inCity(1), reward: 200,
-    after: ['A text from Nora: "Mesa Ridge! Did you see the lighthouse on the rock to the south-east? The keeper knows everyone."'] },
-  { title: 'The Keeper', goal: 'Visit the lighthouse on Lighthouse Rock and talk to the keeper.', hint: 'It is on a small islet south-east of Mesa Ridge. Boats and planes both get there. The keeper is inside: press E to talk.',
+  { title: 'Across the Water', get goal() { return afloatOrAirborne() ? 'Head for Mesa Ridge, east across the strait.' : 'Mesa Ridge is across the strait: take the ferry or a boat from the Port Calder piers, or fly a plane.'; },
+    hint: 'Three ways over: a plane (any parked one), a boat from the Port Calder piers (F to board, W to go), or the ferry from the middle pier. The nearest way is the compass target; the others are listed beside it.',
+    target: () => (afloatOrAirborne() ? cityT(1) : choose([ferryPier(), smallBoat() && { ...smallBoat(), label: 'Boat' }, planeT()])), done: () => inCity(1), reward: 200,
+    after: ['A text from Nora: "Mesa Ridge! There is a lighthouse on a separate islet far to the south-east. You will need a boat or a plane to reach it. The keeper knows everyone."'] },
+  { title: 'The Keeper', get goal() { return rockNear() || afloatOrAirborne() ? 'Go to the lighthouse and talk to the keeper.' : 'Lighthouse Rock is a separate islet far south-east of Mesa Ridge: get a boat from the Mesa Ridge piers, or a plane.'; },
+    hint: 'No road reaches Lighthouse Rock. Take a boat from the Mesa Ridge piers (F, then W) or a plane and head south-east. The keeper is inside: press E at the door, then walk up and talk.',
     npc: { id: 'keeper', name: 'Keeper', building: LIGHTHOUSE },
-    target: () => doorT(LIGHTHOUSE(), 'Lighthouse'), done: () => Q.talked === 'keeper', reward: 250,
+    target: () => (rockNear() || afloatOrAirborne() ? doorT(LIGHTHOUSE(), 'Lighthouse') : choose([smallBoat() && { ...smallBoat(), label: 'Boat for the rock' }, planeT(), { x: W().lighthouse.x, z: W().lighthouse.z, label: 'Lighthouse Rock (across the water)' }])), done: () => Q.talked === 'keeper', reward: 250,
     give: () => { S.arms.launcher = true; } },
   { title: 'Condemned', get goal() { return towerDown() ? 'Report to the clerk at the council office in Mesa Ridge.' : 'Bring down the condemned tower in Mesa Ridge.'; },
     hint: 'Rockets (click) take floors out. Once enough is gone, the rest comes down. Then go and tell the clerk.',
@@ -320,6 +330,10 @@ export function drawQuests(buf, sh, cx, cz) {
     const gy = t.b ? t.b.y0 : groundAt(t.x, t.z), c = t.red ? [1, .2, .15] : Q.job ? [.3, .85, 1] : [1, .85, .3];
     buf.axis(t.x, gy + 160, t.z, M.GLOW, 2.2, 320, 2.2, c[0], c[1], c[2], .55, SH.CYLY);          // translucent, thickest down the middle
     buf.axis(t.x, gy + .15, t.z, M.GLOW, 4.2, .3, 4.2, c[0], c[1], c[2], .8, SH.CYLY);
+    for (const a of t.alts || []) {                                                                // the other ways to do the step: thinner, cooler beams
+      const ay = groundAt(a.x, a.z);
+      buf.axis(a.x, ay + 50, a.z, M.GLOW, 1.2, 100, 1.2, .45, .85, 1, .4, SH.CYLY); buf.axis(a.x, ay + .15, a.z, M.GLOW, 2.6, .3, 2.6, .45, .85, 1, .7, SH.CYLY);
+    }
   }
 }
 
@@ -385,9 +399,10 @@ export function questHud(camYaw) {
   if (t && h) {
     const d = Math.hypot(t.x - h.x, t.z - h.z), rel = wrapA(Math.atan2(t.x - h.x, t.z - h.z) - camYaw);
     ui.arr.style.transform = `rotate(${-rel}rad)`; ui.arr.style.visibility = 'visible';
-    const txt = (d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m') + ' · ' + t.label;
+    const dist = (x, z) => { const q = Math.hypot(x - h.x, z - h.z); return q > 1000 ? (q / 1000).toFixed(1) + ' km' : Math.round(q) + ' m'; };
+    const txt = dist(t.x, t.z) + ' · ' + t.label + (t.alts && t.alts.length ? '   or   ' + t.alts.map(a => a.label + ' ' + dist(a.x, a.z)).join('   or   ') : '');
     if (ui.d._v !== txt) { ui.d._v = txt; ui.d.textContent = txt; }
-  } else { ui.arr.style.visibility = 'hidden'; const txt = S.mode === 'inside' && line.talk ? 'Find them in this room' : S.mode === 'inside' && t ? `Leave the building (${keyOf('interact')} at the door)` : ''; if (ui.d._v !== txt) { ui.d._v = txt; ui.d.textContent = txt; } }
+  } else { ui.arr.style.visibility = 'hidden'; const txt = S.mode === 'inside' && line.talk ? 'Find them in this room' : S.mode === 'inside' && t ? (S.inside && S.inside.door2 && MAIN[Q.main]?.title === 'First Flight' ? `Airside door at the back of the room (${keyOf('interact')}), the trainer is outside` : `Leave the building (${keyOf('interact')} at the door)`) : ''; if (ui.d._v !== txt) { ui.d._v = txt; ui.d.textContent = txt; } }
   const tm = line.left ? `${Math.floor(line.left / 60)}:${String(Math.floor(line.left % 60)).padStart(2, '0')}` : '';
   if (ui.tm._v !== tm) { ui.tm._v = tm; ui.tm.textContent = tm; }
   const mt = '$' + Q.money;
