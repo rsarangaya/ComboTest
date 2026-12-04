@@ -82,8 +82,26 @@ S.floorPlayer = (fromX, fromZ) => {
 // officers at a stopped car haul the driver out and put them on the ground
 S.copPull = (fromX, fromZ) => { if (!S.vehicle) return false; exitVehicle(); return S.floorPlayer(fromX, fromZ); };
 const questNpcNear = () => S.mode === 'inside' ? room.people.find(p => p.quest && p.act !== 'down' && Math.hypot(P.x - p.x, P.z - p.z) < 2.4) : null;
-const nearShop = () => S.mode === 'inside' && room.shop && Math.abs(P.x - room.shop.x) < room.W * .3 && Math.abs(P.z - room.shop.z) < 1.6;
+const nearShop = () => S.mode === 'inside' && room.shop && Math.abs(P.x - room.shop.x) < (room.shop.w || room.W * .3) && Math.abs(P.z - room.shop.z) < 1.6;
+// what the small shops sell (cheap and temporary, except the gym pass); the Gun Shop below has its own list
+const DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+const STOCK = {
+  'Café': [['Coffee', 4, 'Hot and strong. You feel better.', () => { P.hp = Math.min(100, P.hp + 10); }]],
+  'Diner': [['Hot meal', 12, 'Eggs, toast and a lot of grease. You feel like new.', () => { P.hp = 100; }]],
+  'Gym': [['Gym pass', 60, 'You train hard. Your punches hit a little harder, for good.', () => { S.arms.fit = (S.arms.fit || 0) + 1; }, () => (S.arms.fit || 0) >= 3 && 'You are as fit as this gym can make you']],
+  'Bookstore': [['Town guide', 15, '', () => { const cs = S.world.cities, c = cs[Math.random() * cs.length | 0], dx = c.cx - P.x, dz = c.cz - P.z; toast(`${c.name}: ${Math.round(Math.hypot(dx, dz))} m ${DIRS[Math.round(Math.atan2(-dz, dx) / (Math.PI / 4)) & 7]} of here`, 5, 'good'); }]],
+};
+function openStock(list) {
+  const opts = list.map(([name, price, text, give, limit]) => [`${name} · $${price}`, () => {
+    const lim = limit && limit();
+    if (lim) toast(lim, 2, 'bad'); else if (Q.money < price) { toast('Not enough money', 1.5, 'bad'); if (S.sound) S.sound.nope(); } else { Q.money -= price; give(); if (text) toast(text, 3, 'good'); if (S.sound) S.sound.beep(); }
+    openStock(list);
+  }]);
+  opts.push(['Leave', () => {}]);
+  say([`Clerk: "What can I get you?" You have $${Q.money}.`], null, opts);
+}
 function openShop() {
+  if (STOCK[room.b.type]) return openStock(STOCK[room.b.type]);
   const opts = [], buy = (label, price, give) => opts.push([`${label} · $${price}`, () => {
     if (Q.money < price) { toast('Not enough money', 1.5, 'bad'); if (S.sound) S.sound.nope(); } else { Q.money -= price; give(); if (S.sound) S.sound.beep(); }
     openShop();
@@ -130,14 +148,19 @@ let mdx = 0, mdy = 0, mouseDown = false, mouseClicked = false, lastMouse = -10;
 const locked = () => document.pointerLockElement === canvas;
 function lockPointer() { try { const r = canvas.requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch {} }
 addEventListener('keydown', e => {
-  // while playing the browser gets none of the keys: no find, print, save, reload, zoom, tab-hopping or page scroll (F11 and F12 still work)
-  if (e.code !== 'F11' && e.code !== 'F12' && e.code !== 'Escape') e.preventDefault();
-  if (running && navigator.keyboard?.lock && !kbLocked) { kbLocked = true; navigator.keyboard.lock().catch(() => {}); }   // in fullscreen this also captures Ctrl+W, Ctrl+T, Alt+Tab-style combos
+  // while playing the browser gets none of the keys: no find, print, save, reload, zoom, tab-hopping or page scroll (F11 and F12 still work).
+  // In the pause menu (and any menu) the browser shortcuts work again.
+  const playing = running && !paused && !mapOpen;
+  if (playing && e.code !== 'F11' && e.code !== 'F12' && e.code !== 'Escape') e.preventDefault();
+  if (playing && navigator.keyboard?.lock && !kbLocked) { kbLocked = true; navigator.keyboard.lock().catch(() => {}); }   // in fullscreen this also captures Ctrl+W, Ctrl+T, Alt+Tab-style combos
+  if (!playing && kbLocked) { kbLocked = false; try { navigator.keyboard.unlock(); } catch {} }
   if (!keys.has(e.code)) pressed.add(e.code);
   if (running) initAudio();
   keys.add(e.code);
 });
 addEventListener('keyup', e => keys.delete(e.code));
+// a browser shortcut that can't be blocked (Ctrl+W outside fullscreen) asks first while playing; in the pause menu it just works
+addEventListener('beforeunload', e => { if (running && !paused && !mapOpen && !params.has('bench') && !navigator.webdriver) { e.preventDefault(); e.returnValue = ''; } });
 addEventListener('blur', () => keys.clear());
 addEventListener('mousemove', e => { if (locked()) { mdx += e.movementX; mdy += e.movementY; } });
 canvas.addEventListener('mousedown', e => { initAudio(); if (!locked()) { if (running) lockPointer(); return; } if (e.button === 0) { mouseDown = true; mouseClicked = true; } if (e.button === 2) rightClicked = true; });
@@ -664,7 +687,7 @@ function updateHud(stats) {
   } else if (S.mode === 'inside') {
     if (Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) pr = `<b>${keyOf('interact')}</b> Leave`;
     else if (questNpcNear()) pr = `<b>${keyOf('interact')}</b> Talk to ${questNpcNear().name}`;
-    else if (nearShop()) pr = `<b>${keyOf('interact')}</b> Browse weapons`;
+    else if (nearShop()) pr = `<b>${keyOf('interact')}</b> ${STOCK[room.b.type] ? 'Buy something' : 'Browse weapons'}`;
   }
   setText(hud.prompt, pr); show(hud.prompt, !!pr);
   // gauge
@@ -770,7 +793,7 @@ function drawBigMap() {
 let running = false, paused = false;
 function pause(on) {
   paused = on;
-  if (on) { pauseMenu(); if (document.pointerLockElement) document.exitPointerLock(); keys.clear(); }
+  if (on) { pauseMenu(); if (document.pointerLockElement) document.exitPointerLock(); keys.clear(); if (kbLocked) { kbLocked = false; try { navigator.keyboard.unlock(); } catch {} } }
   else hideMenu();
 }
 function setQuality(q) {
@@ -791,14 +814,15 @@ function snapshot() {
   S.buildings.forEach((b, i) => { if (b.vox) dmg.push([i, packVox(b.vox)]); });
   const m = questLine();
   return { v: 1, when: Date.now(), t: S.t, seed: env.seed, dayOff: env.dayOff, p: [x, y, z, yaw],
-    q: { main: Q.main, money: Q.money, rep: Q.rep.slice(), done: Q.done, v: 3 }, arms: { ...S.arms }, dmg,
+    q: { main: Q.main, money: Q.money, rep: Q.rep.slice(), done: Q.done, v: 3 }, wv: 2, arms: { ...S.arms }, dmg,
     meta: { place: placeName(), story: m.title, money: Q.money, play: S.t } };
 }
 function applySave(s) {
   S.t = s.t; env.seed = s.seed; env.dayOff = s.dayOff;
   [P.x, P.y, P.z, P.yaw] = s.p; P.vx = P.vy = P.vz = 0; cam.yaw = P.yaw;
-  Object.assign(S.arms, s.arms || {}); Q.main = s.q.v >= 3 ? s.q.main : (s.q.v >= 2 || s.q.main < 5 ? s.q.main : s.q.main + 1) + 2; Q.money = s.q.money; Q.rep = s.q.rep.slice(); Q.done = s.q.done; Q.job = null;
-  for (const [i, b64] of s.dmg) { const b = S.buildings[i]; if (b) restoreVox(b, unpackVox(b64, b.nx * b.ny * b.nz)); }
+  Object.assign(S.arms, s.arms || {}); Q.main = s.q.v >= 3 ? s.q.main : (s.q.v >= 2 || s.q.main < 5 ? s.q.main : s.q.main + 1) + 2; Q.money = s.q.money; Q.rep = Array.from({ length: 16 }, (_, i) => s.q.rep[i] || 0); Q.done = s.q.done; Q.job = null;
+  // building damage is saved by index: only trust it when the world has the same buildings (saves without wv predate the towns)
+  if (s.wv === 2) for (const [i, b64] of s.dmg) { const b = S.buildings[i]; if (b) restoreVox(b, unpackVox(b64, b.nx * b.ny * b.nz)); }
   S.mode = groundAt(P.x, P.z, P.y + 1) < water(P.x, P.z) - 1.3 ? 'swim' : 'foot';
 }
 

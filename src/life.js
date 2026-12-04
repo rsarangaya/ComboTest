@@ -361,9 +361,11 @@ function spawnCiv(v, c, px, pz) {
   if (bi >= 0) placeOnLattice(v, c, bi, bj);
   if (!v.city) placeOnLattice(v, c, Math.random() * n | 0, Math.random() * n | 0);
   randomLook(v); v.hp = undefined;                                   // a recycled person starts unhurt, with a fresh nerve
+  for (let t = 0; c.elder && t < 8 && v.age !== 2 && Math.random() < c.elder; t++) randomLook(v);      // an old town: more grey heads
+  if (c.coat) { v.slv = false; v.long = true; v.brolly = null; }     // the cold places: always long sleeves
   v.watch = 0; v.dodge = 0; v.cw = 0; v.lastD = undefined; v.stallT = 0; v.blk = 0; v.lunge = 0; v.tk = 0; v.gu = 0; v.stk = 0;
   v.state = ST.WALK; v.t = rr(5, 30); v.speed = rr(1.1, 1.6) * (v.spd || 1); v.ph = rr(0, 6); v.jog = v.age !== 2 && Math.random() < .08;
-  v.drunk = S.night > .5 && Math.random() < .12; if (v.drunk) { v.jog = false; v.speed = rr(.7, 1); v.dog = null; }
+  v.drunk = S.night > .5 && !c.coat && Math.random() < .12; if (v.drunk) { v.jog = false; v.speed = rr(.7, 1); v.dog = null; }
   if (v.jog) v.speed = rr(3, 3.8);
   v.dog = !v.jog && Math.random() < .08 ? { x: v.x, z: v.z, yaw: 0, ph: 0, col: pick([[.6, .4, .2], [.9, .85, .7], [.15, .12, .1], [.75, .6, .35]]) } : null;
   v.pi = undefined; v.bench = -1; v.partner = null; v.active = true; v.vx = v.vy = v.vz = 0; v.lod = 0;
@@ -379,7 +381,8 @@ function spawnCiv(v, c, px, pz) {
 // and pistols; the whole gang then stays hostile for a while wherever you meet them. ──
 export const GANGS = [{ name: 'Crimson Kings', c: [.72, .08, .1] }, { name: 'Vipers', c: [.1, .55, .22] }, { name: 'Blue Jackals', c: [.12, .28, .85] }];
 S.gangHate = [0, 0, 0];
-const turfOf = (c, i, j) => { const z = Math.abs((((i >> 3) * 31 + (j >> 3) * 17 + ((c.x0 / BLOCK) | 0) * 7) | 0)) % 6; return z < 3 ? z : -1; };
+// a town belongs to the gang its record names (Crimson Kings on the docks side, Vipers on Mesa, Blue Jackals by the airport); half its districts are their turf
+const turfOf = (c, i, j) => { if (!(c.gang >= 0)) return -1; const z = Math.abs((((i >> 3) * 31 + (j >> 3) * 17 + ((c.x0 / BLOCK) | 0) * 7) | 0)) % 6; return z < 3 ? c.gang : -1; };
 function gangLook(o, g) {
   const c = GANGS[g].c;
   o.shirt = [c[0], c[1], c[2]]; o.top = 3; o.pants = [.12, .12, .15]; o.age = 1; o.h = rr(.98, 1.05); o.stoop = 0; o.cane = false; o.bag = false; o.brolly = null; o.dress = false; o.slv = false; o.cap = false;
@@ -405,6 +408,7 @@ function provokeGang(v) {
   if (v.crew) for (const m of v.crew.list) if (m.active && m.gang === v.gang && m.state === ST.GANG) startGangFight(m);
 }
 function fleeFrom(v, x, z, t = rr(7, 12)) {
+  if (v.city && v.city.noFlee) return;                                 // the loud workplaces: a bang is just Tuesday
   if (v.state === ST.RAG || v.state === ST.DOWN || v.state === ST.FIGHT || v.state === ST.DRAG || v.state === ST.GANG || v.state === ST.GETUP || v.cop) return;
   if (v.state === ST.WAIT) stops[v.stop].wait--;
   if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; }
@@ -1068,7 +1072,7 @@ export function updateLife(dt) {
   // civilians: only in the city the player is in or near
   const city = cityAt(P.x, P.z, 160);
   const rush = Math.exp(-((env.hour - 8.5) ** 2) / 2) + Math.exp(-((env.hour - 17.5) ** 2) / 2);                // commuters swell the streets twice a day
-  const cap = Math.round(CIV_CAP[S.quality] * (S.night > .6 ? .4 : 1) * (S.wet > .5 ? .7 : 1) * (1 + .18 * Math.min(1, rush)));
+  const cap = Math.round(CIV_CAP[S.quality] * (S.night > .6 ? .4 : 1) * (S.wet > .5 ? .7 : 1) * (1 + .18 * Math.min(1, rush)) * (city ? city.pop : 1));
   let n = 0, nn = 0; pedN = 0;
   for (let g = 0; g < 3; g++) if (S.gangHate[g] > 0) S.gangHate[g] -= dt;
   for (let i = 0; i < civs.length; i++) {

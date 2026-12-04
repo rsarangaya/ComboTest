@@ -24,6 +24,7 @@ Smooth skinned bodies with a real clothing layer (hems, cuffs, seams, fabric-col
 
 ## Next
 
+K. **Finish the World Expansion workbook** (nine towns, turf, shops and save versioning are in). Next: events (market day, blasts, high water, night boats, shift horn), per-gang reputation, the job kinds ferry, salvage, tow, haul and smuggle, charters and the other shop stock, B03 to B05 and B08 to B15. Sites that failed the terrain check (Saltmarsh, Sheerwater, Hartfell, Tier B) need new land or a different spot.
 H. **More people with places:** side-job givers who live somewhere (a shop, an office) and keep hours, instead of standing on corners; recurring characters (Nora again later, the recruiter with new parcel jobs); a reason to go back. Reuse `questNpcFor` and the interior stand-up spot.
 I. **Playtest leftovers:** a hint for the tutorial Run step, smoke that does not look like net balls, the camera in tight spaces on a real device, boats and the ferry in real Chrome (the headless page crashes), the SMG, bat and launcher by hand, gang fights by hand.
 J. **Heads and faces:** build the head and neck into the smooth mesh with a nose and jaw; wrinkles and folds in the cloth; collars, pockets and zips.

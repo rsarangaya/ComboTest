@@ -56,6 +56,7 @@ export function buildInterior(b) {
   switch (b.type) {
     case 'Café': case 'Diner': {
       const diner = b.type === 'Diner';
+      r.shop = { x: 0, z: hd - 3.2, w: W * .28 };                                    // the counter sells coffee or a hot meal
       box(0, .55, hd - 2.2, M.WOOD, W * .6, 1.1, .9, diner ? [.8, .15, .2] : [.4, .26, .16]);
       I.axis(0, 1.12, hd - 2.2, M.SOLID, W * .6 + .1, .05, 1, .9, .88, .84);
       I.axis(-W * .15, 1.45, hd - 2.3, M.METAL, .8, .6, .5, .7, .7, .72);
@@ -75,6 +76,7 @@ export function buildInterior(b) {
     }
     case 'Shop': case 'Bookstore': {
       const book = b.type === 'Bookstore';
+      if (book) r.shop = { x: -hw + 3, z: -hd + 4.3, w: 2 };                         // the till by the door sells guide books; the other shops have no stock yet
       box(-hw + 3, .55, -hd + 3, M.SOLID, 3, 1.1, 1, [.3, .32, .36]);
       I.axis(-hw + 3, 1.2, -hd + 3, M.SCREEN, .4, .3, .05, .3, .9, .5);
       person(-hw + 3, -hd + 2, 0, 'stand');
@@ -163,6 +165,9 @@ export function buildInterior(b) {
       break;
     }
     case 'Gym': {
+      r.shop = { x: -hw + 3, z: -hd + 4.3, w: 2 };                                   // a pass at the front desk
+      box(-hw + 3, .55, -hd + 3, M.SOLID, 3, 1.1, 1, [.3, .32, .36]);
+      person(-hw + 3, -hd + 2, 0, 'stand');
       for (let x = -hw + 2; x < hw - 1; x += 2.2) {
         box(x, .25, hd - 2.5, M.SOLID, 1, .3, 2.2, [.2, .2, .22]);
         I.axis(x, 1.2, hd - 1.6, M.SCREEN, .6, .4, .1, .3, .8, .5);

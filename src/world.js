@@ -58,9 +58,20 @@ export function rawHeight(x, z) {
 
 // ───────────────────────── layout ─────────────────────────
 export const CITIES = [
-  { name: 'Port Calder', cx: 240, cz: 336, R: 5, y: 3, harbour: 'E', tall: 1, palette: [[.62,.64,.7],[.74,.66,.56],[.48,.57,.66],[.7,.5,.44],[.83,.8,.74],[.42,.46,.56]] },
-  { name: 'Mesa Ridge', cx: 1200, cz: 432, R: 3, y: 9, harbour: 'W', tall: .3, palette: [[.85,.72,.55],[.78,.56,.42],[.9,.85,.72],[.66,.6,.5],[.82,.68,.6]] },
-  { name: 'Northfield', cx: -720, cz: -1056, R: 3, y: 0, tall: .5, palette: [[.7,.7,.72],[.6,.66,.62],[.76,.7,.62],[.55,.6,.7],[.8,.76,.7]] },
+  { name: 'Port Calder', cx: 240, cz: 336, R: 5, y: 3, harbour: 'E', tall: 1, gang: 0, palette: [[.62,.64,.7],[.74,.66,.56],[.48,.57,.66],[.7,.5,.44],[.83,.8,.74],[.42,.46,.56]] },
+  { name: 'Mesa Ridge', cx: 1200, cz: 432, R: 3, y: 9, harbour: 'W', tall: .3, gang: 1, palette: [[.85,.72,.55],[.78,.56,.42],[.9,.85,.72],[.66,.6,.5],[.82,.68,.6]] },
+  { name: 'Northfield', cx: -720, cz: -1056, R: 3, y: 0, tall: .5, palette: [[.7,.7,.72],[.6,.66,.62],[.76,.7,.62],[.55,.6,.7],[.8,.76,.7]], gang: 2 },
+  // the towns of the World Expansion workbook (sites checked against the real terrain; the quirks are read by life.js, police.js and quests.js).
+  // pop: crowd density · noFlee: loud work, nobody bolts at gunfire · elder: share of old people · coat: always dressed for the cold · noWork: no job givers · gang: whose turf
+  { name: 'Brackwater', cx: 408, cz: -144, R: 2, y: 0, tall: .4, pop: .8, noFlee: true, gang: 0, palette: [[.46,.48,.52],[.58,.5,.42],[.4,.44,.5],[.62,.42,.36],[.7,.68,.64],[.36,.4,.46]] },
+  { name: 'Thistledown', cx: -312, cz: 1200, R: 2, y: 0, tall: .1, pop: .3, elder: .5, palette: [[.84,.8,.66],[.76,.74,.6],[.9,.88,.8],[.66,.7,.52],[.8,.72,.56],[.6,.62,.48]] },
+  { name: 'Dray Quarry', cx: -1368, cz: 528, R: 1, y: 0, tall: .1, pop: .5, noFlee: true, coat: true, palette: [[.58,.56,.5],[.66,.64,.58],[.48,.48,.44],[.72,.7,.62],[.5,.5,.46],[.4,.42,.4]] },
+  { name: 'Cindermoor', cx: -1320, cz: -240, R: 2, y: 0, tall: .2, pop: .25, elder: .7, coat: true, noWork: true, palette: [[.42,.4,.38],[.5,.46,.42],[.36,.36,.34],[.46,.42,.38],[.54,.5,.44],[.32,.32,.32]] },
+  { name: 'Oldcast', cx: -240, cz: -312, R: 2, y: 0, tall: .3, pop: 1.2, gang: 2, palette: [[.6,.58,.54],[.52,.54,.52],[.7,.66,.58],[.46,.5,.5],[.64,.56,.46],[.42,.44,.44]] },
+  { name: 'Gullwick', cx: -200, cz: -1000, R: 2, y: 0, tall: .25, pop: .7, gang: 2, palette: [[.56,.58,.56],[.64,.62,.56],[.48,.52,.52],[.7,.64,.5],[.5,.54,.5],[.4,.44,.46]] },
+  { name: 'Lowmoor', cx: 1248, cz: 0, R: 2, y: 0, tall: .2, pop: .6, gang: 1, palette: [[.8,.72,.58],[.74,.64,.5],[.86,.8,.68],[.68,.58,.46],[.78,.7,.56],[.6,.54,.44]] },
+  { name: 'Tolliver', cx: 1680, cz: 672, R: 2, y: 0, tall: .3, pop: .8, gang: 1, palette: [[.82,.74,.6],[.7,.6,.5],[.88,.82,.7],[.64,.66,.66],[.76,.66,.52],[.56,.6,.62]] },
+  { name: 'Stonecross', cx: 1536, cz: 192, R: 1, y: 0, tall: .1, pop: .5, gang: 1, palette: [[.76,.7,.58],[.68,.62,.5],[.84,.78,.66],[.6,.56,.46],[.72,.64,.52],[.54,.52,.44]] },
 ];
 // runway along x, north of Northfield
 export const AIRPORT = { x: -780, z: -1440, len: 1080, wid: 36, apron: { x0: -1040, x1: -540, z0: -1385, z1: -1265 } };
@@ -140,7 +151,8 @@ export function generate(progress = () => {}) {
     }
     highways.push({ pts: pts.map((p, k) => [p[0], y[k], p[1]]), a: CITIES.indexOf(a), b: CITIES.indexOf(b), A, B });
   }
-  road(CITIES[0], CITIES[2], 180);           // Mesa Ridge is across the water: boats, the ferry or a plane
+  // Port Calder to Northfield now runs through Oldcast; Mesa Ridge is across the water (boats, the ferry or a plane) and has its own roads
+  for (const [i, j, wob] of [[0, 7, 90], [7, 2, 90], [0, 3, 50], [0, 4, 100], [7, 6, 100], [6, 5, 70], [2, 8, 90], [1, 9, 50], [1, 11, 50], [11, 10, 50]]) road(CITIES[i], CITIES[j], wob);
   progress(.25, 'Surveying highways');
 
   // segment list + spatial bins for "how far is the nearest road"
@@ -274,7 +286,7 @@ export function generate(progress = () => {}) {
       const dist = Math.hypot(bx + .5, bz + .5) / c.R;
       const downtown = 1 - Math.min(1, dist);
       let kind = 'build';
-      if ((bx === 0 || bx === -1) && (bz === 0 || bz === -1)) kind = 'plaza';
+      if (c.R < 2 ? bx === 0 && bz === 0 : (bx === 0 || bx === -1) && (bz === 0 || bz === -1)) kind = 'plaza';       // a hamlet gets one square, not four
       else if ((c.harbour === 'W' && bx === -c.R) || (c.harbour === 'E' && bx === c.R - 1)) kind = 'port';
       else if (rnd() < .12) kind = 'park';
       c.blocks.push({ bx, bz, kind });
@@ -473,7 +485,7 @@ export function generate(progress = () => {}) {
       if (b.city !== ci || !b.enterable || b.ny > 12 || !b.type || b.type === 'Terminal' || b.type === 'Hangar' || b === best) continue;
       const d = Math.hypot(b.x - c.cx, b.z - c.cz); if (d < bd) { bd = d; gun = b; }
     }
-    if (gun) { gun.type = 'Gun Shop'; gun.name = c.name.split(' ').pop() + ' Gun Shop'; gun.sign = [1, .6, .15]; gun.color = [.45, .36, .3]; }
+    if (gun && ci < 3) { gun.type = 'Gun Shop'; gun.name = c.name.split(' ').pop() + ' Gun Shop'; gun.sign = [1, .6, .15]; gun.color = [.45, .36, .3]; }
     if (best) { best.type = 'Police Station'; best.name = c.name.split(' ').pop() + ' Police Station'; best.sign = [.25, .45, 1]; best.color = [.5, .56, .72]; best.police = true; }
   });
   // ── spawn points ──
@@ -488,7 +500,7 @@ export function generate(progress = () => {}) {
 
   return {
     heights: H, verts, index, bathy, statics: new Float32Array(S), staticsRound: new Float32Array(SR),
-    buildings, cities: CITIES.map(c => ({ name: c.name, cx: c.cx, cz: c.cz, R: c.R, y: c.y, x0: c.x0, x1: c.x1, z0: c.z0, z1: c.z1, harbour: c.harbour || '', blocks: c.blocks })),
+    buildings, cities: CITIES.map(c => ({ gang: c.gang ?? -1, pop: c.pop ?? 1, noFlee: !!c.noFlee, elder: c.elder || 0, coat: !!c.coat, noWork: !!c.noWork, isle: c.cx > 900 ? 1 : 0, name: c.name, cx: c.cx, cz: c.cz, R: c.R, y: c.y, x0: c.x0, x1: c.x1, z0: c.z0, z1: c.z1, harbour: c.harbour || '', blocks: c.blocks })),
     zones, segs: SEG, roadNodes: new Float32Array(nodes), roadEdges: new Uint32Array(edges),
     platforms: new Float32Array(plat), busStops: new Float32Array(stops), benches: new Float32Array(benches), trunks: new Float32Array(trunks), parks: new Float32Array(parks),
     spawns, piers, airport: AIRPORT, lighthouse: LIGHTHOUSE,

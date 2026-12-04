@@ -67,7 +67,7 @@ export function title(note = '') {
   const last = latestSlot();
   show(() => [
     h('h1', { class: 'logo' }, 'DefinitelyNot', h('span', {}, 'GTA')),
-    h('p', { class: 'sub' }, 'Two islands, three cities. Every door opens, every building falls.'),
+    h('p', { class: 'sub' }, 'Two islands, twelve towns. Every door opens, every building falls.'),
     ...(note ? [h('p', { class: 'note' }, note)] : []),
     h('div', { class: 'col' },
       ...(last > 0 ? [btn('Continue', () => hooks.load(last), 'big')] : []),

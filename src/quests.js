@@ -10,7 +10,7 @@ const FIRST = ['Nora', 'Sam', 'Priya', 'Luca', 'Hana', 'Omar', 'Elena', 'Ben', '
 const LAST = ['Walker', 'Reyes', 'Okafor', 'Novak', 'Ferris', 'Park', 'Moreau', 'Dalton', 'Singh', 'Brandt', 'Hughes', 'Lindqvist'];
 const nameOf = () => pick(FIRST) + ' ' + pick(LAST);
 
-export const Q = { money: 120, rep: [0, 0, 0], main: 0, job: null, done: 0, givers: [], dialog: null, journal: false, condemned: null, talked: null, tut: { x: 0, z: 0, moved: 0, ran: 0, jumped: 0, punched: 0, kicked: 0 } };
+export const Q = { money: 120, rep: new Array(16).fill(0), main: 0, job: null, done: 0, givers: [], dialog: null, journal: false, condemned: null, talked: null, tut: { x: 0, z: 0, moved: 0, ran: 0, jumped: 0, punched: 0, kicked: 0 } };
 const W = () => S.world;
 const cityIdx = c => W().cities.indexOf(c);
 const P = () => S.player;
@@ -129,7 +129,7 @@ const TPL = {
   },
   taxi: g => {
     const dests = [...W().cities.map((c, i) => ({ x: c.cx + rr(-60, 60), z: c.cz + rr(-60, 60), label: c.name, city: i })), { x: W().airport.x, z: W().airport.apron.z1 + 20, label: 'the airport', city: 2 }]
-      .filter(d => Math.hypot(d.x - g.x, d.z - g.z) > 250 && (d.city !== 1 || g.city === 1));
+      .filter(d => Math.hypot(d.x - g.x, d.z - g.z) > 250 && (W().cities[d.city].isle === W().cities[g.city].isle));
     const d = pick(dests); if (!d) return null;
     const dist = Math.hypot(d.x - g.x, d.z - g.z);
     return { kind: 'taxi', title: 'Lift to ' + d.label, d, pay: Math.round(50 + dist * .14), secs: Math.round(60 + dist / 11),
@@ -166,7 +166,8 @@ export function initQuests() {
   Q.condemned = best; if (best) { best.condemned = true; best.name = 'Condemned tower'; best.sign = [1, .15, .1]; }
   // three job-givers per city, standing at street corners
   W().cities.forEach((c, ci) => {
-    for (let k = 0; k < 3; k++) {
+    if (c.noWork) return;                                               // Cindermoor offers nothing
+    for (let k = 0; k < (c.R < 2 ? 2 : 3); k++) {
       const bx = (Math.random() * c.R * 2 | 0), bz = (Math.random() * c.R * 2 | 0);
       const x = c.x0 + bx * 48 + (Math.random() < .5 ? 7 : 41), z = c.z0 + bz * 48 + (Math.random() < .5 ? 7 : 41);
       const g = randomLook({ x, z, y: c.y + .1, yaw: rr(0, 6.28), city: ci, name: nameOf(), ph: rr(0, 6) }, true);
