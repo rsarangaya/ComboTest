@@ -732,34 +732,34 @@ const mapImg = document.createElement('canvas'); mapImg.width = mapImg.height = 
 const mini = $('mini').getContext('2d'), big = $('bigmap');
 let mapOpen = false;
 function drawMinimap() {
-  const c = mini, W = 180, scale = S.mode === 'plane' ? 600 / 4800 * .9 : 600 / 4800 * 3;   // map px per world m … zoom
+  const c = mini, C = S.vehicle || P, W = 180, scale = S.mode === 'plane' ? 600 / 4800 * .9 : 600 / 4800 * 3;   // map px per world m … zoom
   c.save(); c.clearRect(0, 0, W, W);
   c.beginPath(); c.arc(90, 90, 90, 0, 6.283); c.clip();
   c.fillStyle = '#152a44'; c.fillRect(0, 0, W, W);
   c.translate(90, 90); c.rotate(cam.yaw + Math.PI);
   const k = scale / (600 / 4800);
   c.scale(k, k);
-  c.drawImage(mapImg, -(P.x + HALF) / 8, -(P.z + HALF) / 8);
+  c.drawImage(mapImg, -(C.x + HALF) / 8, -(C.z + HALF) / 8);
   c.restore();
   // vehicles of interest and the player arrow
   c.save(); c.translate(90, 90); c.rotate(cam.yaw + Math.PI);
   for (const v of S.vehicles) {
     if (v.gone || v.kind === 'car' || v.wrecked) continue;
-    const x = (v.x - P.x) * scale, y = (v.z - P.z) * scale;
+    const x = (v.x - C.x) * scale, y = (v.z - C.z) * scale;
     if (x * x + y * y > 85 * 85) continue;
     c.fillStyle = v.kind === 'plane' ? '#ffe27a' : v.type === 'ferry' ? '#7fd3ff' : '#e8f4ff';
     c.fillRect(x - 2, y - 2, 4, 4);
   }
   c.restore();
   if (route) {               // GPS line along the roads
-    const a = cam.yaw + Math.PI, ca = Math.cos(a), sa = Math.sin(a), hx = S.vehicle ? S.vehicle.x : P.x, hz = S.vehicle ? S.vehicle.z : P.z;
+    const a = cam.yaw + Math.PI, ca = Math.cos(a), sa = Math.sin(a), hx = C.x, hz = C.z;
     c.save(); c.beginPath(); c.arc(90, 90, 88, 0, 6.283); c.clip(); c.beginPath();
     for (let i = 0; i < route.length; i += 2) { const x = (route[i] - hx) * scale, y = (route[i + 1] - hz) * scale; const rx = 90 + x * ca - y * sa, ry = 90 + x * sa + y * ca; i ? c.lineTo(rx, ry) : c.moveTo(rx, ry); }
     c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.5)'; c.stroke(); c.lineWidth = 2.2; c.strokeStyle = '#4fc3ff'; c.stroke(); c.restore();
   }
   const qt = questTarget();
   if (qt) {
-    let x = (qt.x - P.x) * scale, y = (qt.z - P.z) * scale; const l = Math.hypot(x, y); if (l > 80) { x *= 80 / l; y *= 80 / l; }
+    let x = (qt.x - C.x) * scale, y = (qt.z - C.z) * scale; const l = Math.hypot(x, y); if (l > 80) { x *= 80 / l; y *= 80 / l; }
     const a = cam.yaw + Math.PI, rx = x * Math.cos(a) - y * Math.sin(a), ry = x * Math.sin(a) + y * Math.cos(a);
     c.fillStyle = qt.red ? '#ff4a3a' : '#ffcf3b'; c.strokeStyle = '#000'; c.beginPath(); c.arc(90 + rx, 90 + ry, 5, 0, 6.283); c.fill(); c.stroke();
   }
