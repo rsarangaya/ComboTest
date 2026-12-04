@@ -26,8 +26,12 @@ module.exports = async (B) => {
   s = await hud(); log('at the lighthouse door, prompt:', JSON.stringify(s.prompt));
   await p.keyboard.press('KeyE'); await p.waitForTimeout(1200);
   s = await hud(); log('after E:', JSON.stringify({ mode: s.mode, quest: s.quest }));
-  await dialog('keeper'); s = await hud();
+  // the keeper is a real person in the room: walk up and talk
+  const kp = await ev(async () => { const C = window.__combo, { room } = await import('./src/interior.js'); const q = room.people.find(p => p.quest); if (!q) return null; C.P.x = q.x; C.P.z = q.z - 1.3; C.P.yaw = 0; C.cam.yaw = 0; return { name: q.name, quest: q.quest }; });
+  log('person to talk to:', JSON.stringify(kp), 'goal:', JSON.stringify((await hud()).goal)); await p.waitForTimeout(500); log('prompt near them:', JSON.stringify((await hud()).prompt)); await p.keyboard.press('KeyE'); await p.waitForTimeout(600);
+  await dialog('keeper'); await p.waitForTimeout(1200); s = await hud();
   log('keeper done:', JSON.stringify({ quest: s.quest, money: s.money, launcher: s.launcher }));
+  await ev(async () => { const C = window.__combo, { room } = await import('./src/interior.js'); C.P.x = room.door.x; C.P.z = room.door.z + .8; }); await p.waitForTimeout(400);
   await p.keyboard.press('KeyE'); await p.waitForTimeout(800);   // out through the door
   log('left the lighthouse, mode', (await hud()).mode);
 
@@ -50,7 +54,11 @@ module.exports = async (B) => {
       if (i % 4 === 0 || st.quest !== 'Condemned') log(`  rocket ${rockets}: tower damage ${st.dmg}, quest "${st.quest}"`);
       if (st.quest !== 'Condemned') done = true;
     }
-    await p.waitForTimeout(1500); await dialog('council'); s = await hud();
+    await p.waitForTimeout(1500); s = await hud(); log('tower down, quest now:', JSON.stringify({ quest: s.quest, goal: s.goal }));
+    // report to the clerk at the council office
+    const co = await ev(async () => { const qm = await import('./src/quests.js'), C = window.__combo, t = qm.questTarget(); if (!t || !t.b) return null; C.enterBuilding(t.b); await new Promise(r => setTimeout(r, 800)); const { room } = await import('./src/interior.js'); const q = room.people.find(p => p.quest); if (!q) return { building: t.b.name, person: null }; C.P.x = q.x; C.P.z = q.z - 1.3; C.P.yaw = 0; C.cam.yaw = 0; return { building: t.b.name, person: q.name }; });
+    log('council office:', JSON.stringify(co)); await p.waitForTimeout(500); await p.keyboard.press('KeyE'); await p.waitForTimeout(600); await dialog('council clerk'); await p.waitForTimeout(1200); s = await hud();
+    await ev(async () => { const C = window.__combo, { room } = await import('./src/interior.js'); C.P.x = room.door.x; C.P.z = room.door.z + .8; }); await p.waitForTimeout(400); await p.keyboard.press('KeyE'); await p.waitForTimeout(900);   // back out to the street
     log('tower result:', JSON.stringify({ rockets, quest: s.quest, money: s.money, damagedBuildings: await ev(() => window.__combo.S.buildings.filter(b => b.vox).length) }));
   }
 

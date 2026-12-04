@@ -8,7 +8,7 @@ import { drawTraffic } from './traffic.js';
 import { initBody, bodyReset, bodyData, bodyPeople, bodyIndex, bodyIndexCount, bodyVertexCapacity, bodyVertexCount } from './body.js';
 import { initLife, updateLife, drawLife, drawPerson, drawGetUp, POSE, stride, ejectDriver, alarm, lifeStats, throwRider, civsNear } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
-import { route, updateRoute, initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
+import { route, updateRoute, initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, talkQuest, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
 import { fight, busy, punch, kick, stepFight, startJack, stepJack, drawFighter } from './combat.js';
 import { initMenu, title, pauseMenu, hideMenu, menuOpen, bind, settings, keyOf, readSlot } from './menu.js';
 import { Q, say } from './quests.js';
@@ -81,6 +81,7 @@ S.floorPlayer = (fromX, fromZ) => {
 };
 // officers at a stopped car haul the driver out and put them on the ground
 S.copPull = (fromX, fromZ) => { if (!S.vehicle) return false; exitVehicle(); return S.floorPlayer(fromX, fromZ); };
+const questNpcNear = () => S.mode === 'inside' ? room.people.find(p => p.quest && p.act !== 'down' && Math.hypot(P.x - p.x, P.z - p.z) < 2.4) : null;
 const nearShop = () => S.mode === 'inside' && room.shop && Math.abs(P.x - room.shop.x) < room.W * .3 && Math.abs(P.z - room.shop.z) < 1.6;
 function openShop() {
   const opts = [], buy = (label, price, give) => opts.push([`${label} · $${price}`, () => {
@@ -662,6 +663,7 @@ function updateHud(stats) {
     if (P.deck && P.deck.type === 'ferry') pr = (pr ? pr + ' · ' : '') + 'Riding the ferry';
   } else if (S.mode === 'inside') {
     if (Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) pr = `<b>${keyOf('interact')}</b> Leave`;
+    else if (questNpcNear()) pr = `<b>${keyOf('interact')}</b> Talk to ${questNpcNear().name}`;
     else if (nearShop()) pr = `<b>${keyOf('interact')}</b> Browse weapons`;
   }
   setText(hud.prompt, pr); show(hud.prompt, !!pr);
@@ -860,6 +862,7 @@ function frame(now) {
     P.weapon = 'fists';
     if (locked() && !fight.jack) { if (mouseClicked) punch(); if (rightClicked || tap('kick')) kick(); }
     if (tap('interact') && Math.hypot(P.x - room.door.x, P.z - room.door.z) < 1.8) leaveBuilding();
+    else if (tap('interact') && questNpcNear()) talkQuest(questNpcNear());
     else if (tap('interact') && nearShop()) openShop();
   } else if (v) {
     if (v.wrecked && S.mode !== 'plane') { toast(v.kind === 'car' ? 'Car destroyed' : 'Boat destroyed', 2, 'bad'); exitVehicle(); }

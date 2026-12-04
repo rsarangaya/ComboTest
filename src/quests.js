@@ -10,7 +10,7 @@ const FIRST = ['Nora', 'Sam', 'Priya', 'Luca', 'Hana', 'Omar', 'Elena', 'Ben', '
 const LAST = ['Walker', 'Reyes', 'Okafor', 'Novak', 'Ferris', 'Park', 'Moreau', 'Dalton', 'Singh', 'Brandt', 'Hughes', 'Lindqvist'];
 const nameOf = () => pick(FIRST) + ' ' + pick(LAST);
 
-export const Q = { money: 120, rep: [0, 0, 0], main: 0, job: null, done: 0, givers: [], dialog: null, journal: false, condemned: null, tut: { x: 0, z: 0, moved: 0, ran: 0, jumped: 0, punched: 0, kicked: 0 } };
+export const Q = { money: 120, rep: [0, 0, 0], main: 0, job: null, done: 0, givers: [], dialog: null, journal: false, condemned: null, talked: null, tut: { x: 0, z: 0, moved: 0, ran: 0, jumped: 0, punched: 0, kicked: 0 } };
 const W = () => S.world;
 const cityIdx = c => W().cities.indexOf(c);
 const P = () => S.player;
@@ -34,6 +34,45 @@ const cityT = i => { const c = W().cities[i]; return { x: c.cx, z: c.cz, label: 
 const solidShare = b => { if (!b.vox) return 1; let n = 0; for (let i = 0; i < b.vox.length; i++) if (b.vox[i] === 1) n++; return n / b.vox.length; };
 
 // ───────────────────────── the story ─────────────────────────
+// Some steps are finished by talking to a named person who is really standing in a building: walk up to them and press E.
+const NORA_CAFE = () => S.buildings.find(b => b.type === 'Café' && b.city === 0 && b.door);
+const TERMINAL = () => S.buildings.find(b => b.type === 'Terminal' && b.door);
+const LIGHTHOUSE = () => S.buildings.find(b => b.type === 'Lighthouse' && b.door);
+const CLERK_OFFICE = () => {
+  const t = Q.condemned; let best = null, bd = 1e18;
+  for (const b of S.buildings) if (b.door && b.city === 1 && b !== t && (b.type === 'Office' || b.type === 'Bank')) { const d = t ? Math.hypot(b.x - t.x, b.z - t.z) : 0; if (d < bd) { bd = d; best = b; } }
+  return best || S.buildings.find(b => b.door && b.city === 1 && b !== t);
+};
+const towerDown = () => !!Q.condemned && solidShare(Q.condemned) < .55;
+const converse = (id, lines, opts) => say(lines, null, opts.map(([t, f]) => [t, () => { Q.talked = id; f(); }]));
+const TALK = {
+  nora: () => converse('nora', ['Nora: "You made it! Welcome to the islands."', 'Nora: "Your interview is at the Northfield airport terminal. My car is in the shop, but nobody here minds if you borrow one."'],
+    [['Borrow a car? Really?', () => say(['Nora: "Everyone does it. Just keep it out of the harbour, and out of the way of the police."'])], ['Thanks, cousin.', () => {}]]),
+  recruiter: () => converse('recruiter', ['Recruiter: "You must be the courier applicant. Take a seat. Well, stand. We are short on chairs."', 'Recruiter: "A courier pilot? The job is yours, if you can actually fly."'],
+    [['How do I start?', () => say(['Recruiter: "The trainers are parked on the apron. Throttle up, hold her straight, and at about 100 km/h ease back on the stick. Gently."'])], ['Understood.', () => {}]]),
+  keeper: () => converse('keeper', ['Keeper: "Welcome to Lighthouse Rock. Few come out here. Mesa Ridge sends me parcels and gossip."', 'Keeper: "Mesa Ridge has a condemned tower nobody dares touch. The council pays well to have it gone."', 'Keeper: "Take my old flare launcher. It does rather more than flares now. Press ' + keyOf('launcher') + ' to carry it."'],
+    [['Is it safe?', () => say(['Keeper: "Safer than the tower."'])], ['Thanks.', () => {}]]),
+  clerk: () => converse('clerk', ['Clerk: "The tower is down? We watched it from the window. Cleanest demolition we have seen."', 'Clerk: "The islands are yours. People with a ! over their heads always have work. Press J for your jobs and standing."'],
+    [['Any advice?', () => say(['Clerk: "Do honest work in a town and it trusts you. Wreck it and nobody will hire you."'])], ['Good to know.', () => {}]]),
+};
+const GREET = { nora: 'Good to see you again. Go on, get on with that interview.', recruiter: 'Plenty of parcels to fly. Come back when you are ready.', keeper: 'The sea is quiet today. Mind the rocks.', clerk: 'Thank you again for the tower.' };
+const NPC_LOOK = {
+  nora: { fem: true, age: 1, shirt: [.95, .55, .2], hair: [.15, .08, .05], hs: 2, dress: false, h: .97 },
+  recruiter: { fem: false, age: 1, shirt: [.2, .3, .5], pants: [.12, .12, .15], specs: true, belt: true },
+  keeper: { fem: false, age: 2, shirt: [.2, .3, .35], hair: [.82, .82, .84], beard: true, cap: true, stoop: .08, h: .95 },
+  clerk: { fem: true, age: 1, shirt: [.5, .12, .25], pants: [.15, .15, .2], specs: true },
+};
+const npcOn = m => !!(m && m.npc && m.npc.needs?.() !== false);
+// called when a building is built: the person this step wants to meet, if this is their building
+export function questNpcFor(b) {
+  const m = MAIN[Q.main]; if (!npcOn(m)) return null;
+  return m.npc.building() === b ? { id: m.npc.id, name: m.npc.name, look: NPC_LOOK[m.npc.id] } : null;
+}
+export const questMarker = p => { const m = MAIN[Q.main]; return npcOn(m) && p.quest === m.npc.id; };
+export function talkQuest(p) {
+  const m = MAIN[Q.main];
+  if (npcOn(m) && p.quest === m.npc.id) TALK[p.quest](); else say([p.name + ': "' + (GREET[p.quest] || 'Hello.') + '"']);
+}
 const T = () => Q.tut, tick = b => b ? '✓' : '○';
 const MAIN = [
   { title: 'First Steps', hint: 'Move with the forward/back/left/right keys, hold Shift to run, tap Space to jump. Look around with the mouse.',
@@ -44,16 +83,16 @@ const MAIN = [
     get goal() { const t = T(); return `Punch ${tick(t.punched)}  Kick ${tick(t.kicked)}`; },
     target: () => null, done: () => T().punched > 0 && T().kicked > 0, reward: 30,
     after: ['Nora (text): "Now come find me. I am at a café in Port Calder."'] },
-  { title: 'Coffee with Nora', goal: 'Your cousin Nora is waiting at a café in Port Calder.', hint: 'Walk to a door and press E. The arrow at the top points the way.',
-    target: () => doorT(nearestBuilding(0, 'Café'), 'Café, Port Calder'), done: () => S.inside?.type === 'Café' && S.inside.city === 0, reward: 50,
-    after: ['Nora: "You made it! Welcome to the islands."', 'Nora: "Your interview is at the Northfield airport terminal. My car is in the shop, but nobody here minds if you borrow one."'] },
+  { title: 'Coffee with Nora', goal: 'Your cousin Nora is waiting at a café in Port Calder.', hint: 'Walk to the café door and press E. Nora is inside: walk up to her and press E to talk.',
+    npc: { id: 'nora', name: 'Nora', building: NORA_CAFE },
+    target: () => doorT(NORA_CAFE(), 'Café, Port Calder'), done: () => Q.talked === 'nora', reward: 50 },
   { title: 'Borrow a Car', goal: 'Get behind the wheel of any car.', hint: 'Stand by a car and press F. You can take one out of traffic too.',
     target: () => nearestVehicle('car'), done: () => S.mode === 'car', reward: 0 },
   { title: 'Highway North', goal: 'Drive up the highway to Northfield.', hint: 'W and S drive, A and D steer, Space is the handbrake.',
     target: () => (S.mode === 'foot' && Math.hypot(here().x - W().cities[2].cx, here().z - W().cities[2].cz) > 500 ? { ...nearestVehicle('car'), label: 'Get a car' } : cityT(2)), done: () => inCity(2), reward: 100 },
   { title: 'The Interview', goal: 'Go to the airport terminal for your interview.', hint: 'The terminal is on the apron north of Northfield.',
-    target: () => doorT(nearestBuilding(-1, 'Terminal'), 'Airport terminal'), done: () => S.inside?.type === 'Terminal', reward: 150,
-    after: ['Recruiter: "A courier pilot? The job is yours, if you can actually fly."', 'Recruiter: "The planes are parked on the apron. Take one up."'] },
+    npc: { id: 'recruiter', name: 'Recruiter', building: TERMINAL },
+    target: () => doorT(TERMINAL(), 'Airport terminal'), done: () => Q.talked === 'recruiter', reward: 150 },
   { title: 'First Flight', goal: 'Take a plane up above 150 metres.', hint: 'Shift opens the throttle. Past about 100 km/h, hold S to lift the nose. Q/E steer on the ground.',
     target: () => (S.mode === 'plane' ? null : nearestVehicle('plane', true)), done: () => S.mode === 'plane' && S.vehicle.y - groundAt(S.vehicle.x, S.vehicle.z) > 150, reward: 200 },
   { title: 'Landing Practice', goal: 'Bring the plane back down and stop on the runway.', hint: 'The gauge shows a landing guide near the airport: line up with the runway, stay on the 3 degree slope, idle the throttle and flare, then hold Space to brake.',
@@ -63,14 +102,15 @@ const MAIN = [
   { title: 'Across the Water', goal: 'Get to Mesa Ridge, across the strait.', hint: 'Land on its streets, sail a boat from Port Calder\'s piers, or ride the ferry from the middle pier.',
     target: () => cityT(1), done: () => inCity(1), reward: 200,
     after: ['A text from Nora: "Mesa Ridge! Did you see the lighthouse on the rock to the south-east? The keeper knows everyone."'] },
-  { title: 'The Keeper', goal: 'Visit the lighthouse on Lighthouse Rock.', hint: 'It is on a small islet south-east of Mesa Ridge. Boats and planes both get there.',
-    target: () => doorT(S.buildings.find(b => b.type === 'Lighthouse'), 'Lighthouse'), done: () => S.inside?.type === 'Lighthouse', reward: 250,
-    give: () => { S.arms.launcher = true; },
-    after: ['Keeper: "Mesa Ridge has a condemned tower nobody dares touch. The council pays well to have it gone."', 'Keeper: "Take my old flare launcher. It does rather more than flares now. Press ' + keyOf('launcher') + ' to carry it."', 'Keeper: "The tower is marked with a red beacon. Mind the neighbours."'] },
-  { title: 'Condemned', goal: 'Bring down the condemned tower in Mesa Ridge.', hint: 'Rockets (click) take floors out. Once enough is gone, the rest comes down.',
-    target: () => Q.condemned && { x: Q.condemned.x + Q.condemned.nx * V / 2, z: Q.condemned.z + Q.condemned.nz * V / 2, label: 'Condemned tower', b: Q.condemned, red: true },
-    done: () => Q.condemned && solidShare(Q.condemned) < .55, reward: 500,
-    after: ['Council of Mesa Ridge: "Cleanest demolition we have seen. The islands are yours."', 'People with a ! over their heads always have work. Press J for your jobs and standing.'] },
+  { title: 'The Keeper', goal: 'Visit the lighthouse on Lighthouse Rock and talk to the keeper.', hint: 'It is on a small islet south-east of Mesa Ridge. Boats and planes both get there. The keeper is inside: press E to talk.',
+    npc: { id: 'keeper', name: 'Keeper', building: LIGHTHOUSE },
+    target: () => doorT(LIGHTHOUSE(), 'Lighthouse'), done: () => Q.talked === 'keeper', reward: 250,
+    give: () => { S.arms.launcher = true; } },
+  { title: 'Condemned', get goal() { return towerDown() ? 'Report to the clerk at the council office in Mesa Ridge.' : 'Bring down the condemned tower in Mesa Ridge.'; },
+    hint: 'Rockets (click) take floors out. Once enough is gone, the rest comes down. Then go and tell the clerk.',
+    npc: { id: 'clerk', name: 'Clerk', building: CLERK_OFFICE, needs: towerDown },
+    target: () => towerDown() ? doorT(CLERK_OFFICE(), 'Council office') : Q.condemned && { x: Q.condemned.x + Q.condemned.nx * V / 2, z: Q.condemned.z + Q.condemned.nz * V / 2, label: 'Condemned tower', b: Q.condemned, red: true },
+    done: () => towerDown() && Q.talked === 'clerk', reward: 500 },
   { title: 'Gun Shop', goal: 'Buy a weapon at a gun shop.', hint: 'Every town has a Gun Shop (open 8 am to 10 pm). Inside, stand at the counter and press E. Switch weapons with ' + keyOf('bat') + ' to ' + keyOf('smg') + '. Crimes only count when somebody sees them; police chase from one star up.',
     target: () => { let b = null, bd = 1e9; for (const x of S.buildings) if (x.type === 'Gun Shop') { const d = Math.hypot(x.x - here().x, x.z - here().z); if (d < bd) { bd = d; b = x; } } return doorT(b, 'Gun Shop'); },
     done: () => !!(S.arms.bat || S.arms.pistol || S.arms.shotgun || S.arms.smg), reward: 0,
@@ -100,8 +140,9 @@ const TPL = {
     const c = W().cities[g.city];
     const list = S.buildings.filter(b => b.city === g.city && !b.vox && b.mat === M.FACADE && b !== Q.condemned && b.ny >= 4 && b.nx <= 4);
     const b = pick(list); if (!b) return null;
-    return { kind: 'demo', title: 'Demolish ' + b.name, b, pay: 160 + b.ny * 12, repCost: -4,
-      ask: `"${b.name} is coming down for a new park. Crews quoted us months. You look... efficient."` };
+    const nm = b.name || 'the old ' + (b.type || 'tower block').toLowerCase();
+    return { kind: 'demo', title: 'Demolish ' + nm, b, pay: 160 + b.ny * 12, repCost: -4,
+      ask: `"${nm[0].toUpperCase() + nm.slice(1)} is coming down for a new park. Crews quoted us months. You look... efficient."` };
   },
   run: g => {
     const spots = [{ x: W().lighthouse.x, z: W().lighthouse.z, label: 'Lighthouse Rock' }, { x: W().airport.x, z: W().airport.z, label: 'the runway' }, ...W().cities.map(c => ({ x: c.cx, z: c.cz, label: c.name + ' fountain' }))]
@@ -118,6 +159,7 @@ function newOffer(g) {
 
 // ───────────────────────── setup ─────────────────────────
 export function initQuests() {
+  S.questNpcFor = questNpcFor; S.questMarker = questMarker;
   // the condemned tower: the tallest office or flats in Mesa Ridge
   let best = null; for (const b of S.buildings) if (b.city === 1 && b.mat === M.FACADE && b.door && b.nx <= 4 && (!best || b.ny > best.ny)) best = b;
   if (best && best.ny < 8) { best.ny = 10; best.top = best.y0 + best.ny * V; }       // make it worth the trip
@@ -146,7 +188,7 @@ export function stepQuests(dt) {
   const m = MAIN[Q.main];
   if (m && !Q.dialog && tick) {
     if (m.done()) {
-      Q.main++; pay(m.reward, m.title + ' complete'); m.give?.();
+      Q.main++; Q.talked = null; pay(m.reward, m.title + ' complete'); m.give?.();
       if (m.after) say(m.after, () => announce()); else announce();
     }
   }
@@ -201,7 +243,7 @@ export const questLine = () => {
   const j = Q.job;
   if (j) return { title: j.title, goal: j.kind === 'taxi' && !j.picked ? 'Get a car for your passenger.' : j.kind === 'courier' ? `Take the parcel into ${j.b.name}.` : j.kind === 'demo' ? 'Bring it down.' : j.kind === 'taxi' ? 'Drive to the drop-off and stop.' : 'Get there before the clock runs out.', left: j.secs ? j.left : 0 };
   const m = MAIN[Q.main];
-  if (m) return { title: m.title, goal: m.goal, left: 0 };
+  if (m) { const talk = npcOn(m) && S.inside && S.inside === m.npc.building(); return { title: m.title, goal: talk ? 'Talk to ' + m.npc.name + ' (' + keyOf('interact') + ')' : m.goal, left: 0, talk }; }
   return { title: 'Free roam', goal: 'People with a ! over their heads have work.', left: 0 };
 };
 
@@ -344,7 +386,7 @@ export function questHud(camYaw) {
     ui.arr.style.transform = `rotate(${-rel}rad)`; ui.arr.style.visibility = 'visible';
     const txt = (d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m') + ' · ' + t.label;
     if (ui.d._v !== txt) { ui.d._v = txt; ui.d.textContent = txt; }
-  } else { ui.arr.style.visibility = 'hidden'; const txt = S.mode === 'inside' && t ? `Leave the building (${keyOf('interact')} at the door)` : ''; if (ui.d._v !== txt) { ui.d._v = txt; ui.d.textContent = txt; } }
+  } else { ui.arr.style.visibility = 'hidden'; const txt = S.mode === 'inside' && line.talk ? 'Find them in this room' : S.mode === 'inside' && t ? `Leave the building (${keyOf('interact')} at the door)` : ''; if (ui.d._v !== txt) { ui.d._v = txt; ui.d.textContent = txt; } }
   const tm = line.left ? `${Math.floor(line.left / 60)}:${String(Math.floor(line.left % 60)).padStart(2, '0')}` : '';
   if (ui.tm._v !== tm) { ui.tm._v = tm; ui.tm.textContent = tm; }
   const mt = '$' + Q.money;

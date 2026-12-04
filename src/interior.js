@@ -205,6 +205,17 @@ export function buildInterior(b) {
   if (walkers.length) for (let k = 0; k < 2; k++) person(0, 0, 0, 'walk', { path: true });
   r.walkers = walkers.length ? walkers : [[0, 0]];
   for (const p of r.people) if (p.path) { const w = picks(r.walkers); p.x = w[0]; p.z = w[1]; p.tgt = picks(r.walkers); }
+  // the character this part of the story needs you to meet stands in the front of the room, facing the door
+  const qn = S.questNpcFor && S.questNpcFor(b);
+  if (qn) {
+    let spot = null;
+    for (const [sx, sz] of [[0, -hd + 5], [3, -hd + 5], [-3, -hd + 5], [0, -hd + 7], [4, -hd + 7], [-4, -hd + 7], [2, -hd + 9], [-2, -hd + 9], [0, 0]]) {
+      const free = !r.solids.some(s => s[4] > .3 && sx > s[0] - .9 && sx < s[2] + .9 && sz > s[1] - .9 && sz < s[3] + .9) && !r.people.some(q => Math.hypot(q.x - sx, q.z - sz) < 1.3);
+      if (free) { spot = [sx, sz]; break; }
+    }
+    spot = spot || [0, -hd + 5];
+    person(spot[0], spot[1], Math.PI, 'stand', { quest: qn.id, name: qn.name, ...qn.look });
+  }
   return r;
 }
 
@@ -273,6 +284,10 @@ export function drawRoom(buf, sh, cx, cz) {
   for (const p of room.people) {
     const d = Math.hypot(p.x - cx, p.z - cz);
     drawPerson(buf, sh, p.x, p.act === 'down' ? .25 : (p.y || 0), p.z, p.yaw, p.pose ?? POSE.IDLE, p.ph, p, Math.min(d, 40), p.act === 'down' ? p.q : null);
+    if (p.quest && S.questMarker && S.questMarker(p)) {                       // a yellow mark over the person you need to talk to
+      const bob = Math.sin(p.ph * 3) * .1;
+      buf.axis(p.x, 2.62 + bob, p.z, M.EMIT, .16, .5, .16, 1, .82, .15, 0, SH.CAPY); buf.axis(p.x, 2.2 + bob, p.z, M.EMIT, .16, .16, .16, 1, .82, .15, 0, SH.ELL);
+    }
     if (p.bag) buf.axis(p.x + Math.cos(p.yaw) * .5, .35, p.z - Math.sin(p.yaw) * .5, M.SOLID, .35, .55, .2, .2, .25, .35, .06);
   }
   if (room.plane) room.plane.draw(buf, sh, 10);

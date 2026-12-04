@@ -18,10 +18,17 @@ Tutorials as quests; colour grade and road wear; character clothes, hands and an
 
 Arrest by tackle or stopped-car pull-out, cops at civilian height, braver civilians, weapons held in the hand, gangs first pass. See STATUS.md.
 
+## Done 2026-12-03 to 2026-12-04
+
+Smooth skinned bodies with a real clothing layer (hems, cuffs, seams, fabric-coloured trousers); keyed get-up and ragdoll; NPC behaviour (bystanders watch fights, only the person you hit fights back, people dodge cars and wait at kerbs, cars brake for people and walls and give way to sirens); traffic signals and stop signs; arrest by tackle; police fixes (NaN officers, blocked officers, stuck cars); a real-Chrome playtest and its fixes (solid interior people, weapon restored after a building, camera, save and load in place, played time); the fountain out of the road crossing; story steps finished by talking to named people in their buildings. See STATUS.md.
+
 ## Next
 
+H. **More people with places:** side-job givers who live somewhere (a shop, an office) and keep hours, instead of standing on corners; recurring characters (Nora again later, the recruiter with new parcel jobs); a reason to go back. Reuse `questNpcFor` and the interior stand-up spot.
+I. **Playtest leftovers:** a hint for the tutorial Run step, smoke that does not look like net balls, the camera in tight spaces on a real device, boats and the ferry in real Chrome (the headless page crashes), the SMG, bat and launcher by hand, gang fights by hand.
+J. **Heads and faces:** build the head and neck into the smooth mesh with a nose and jaw; wrinkles and folds in the cloth; collars, pockets and zips.
 F. **Gangs, rest of it:** gang-versus-gang turf fights, gang quests, visible weapons while idle, reputation per gang that can be repaired, drive-bys, police reacting to gang fights.
-G. **Person models:** better bodies, faces and clothing variety, and a distinct police uniform (cap, badge, vest), without making anyone taller.
+G. **Person models:** DONE for bodies, clothing and the police uniform (see J for faces and folds).
 
 A. **Run `?bench` on a real GPU** (local session with the Chrome extension, or the user pastes the report) and act on the numbers: GPU time, round-shape cost, resolution scale.
 B. **Sound first** (item 10, promoted): engine note tied to speed, tyre squeal, sirens, gunshots, footsteps by surface, city and rain ambience, all generated in code.
