@@ -181,7 +181,7 @@ export function generate(progress = () => {}) {
       for (let k = 1; k < n - 1; k++) { const g = (len[k] - len[k - 1]) * GR; y[k] = clamp(y[k], y[k - 1] - g, y[k - 1] + g); }
       for (let k = n - 2; k > 0; k--) { const g = (len[k + 1] - len[k]) * GR; y[k] = clamp(y[k], y[k + 1] - g, y[k + 1] + g); }
     }
-    highways.push({ pts: pts.map((p, k) => [p[0], y[k], p[1]]), a: CITIES.indexOf(a), b: CITIES.indexOf(b), A, B });
+    highways.push({ pts: pts.map((p, k) => [p[0], y[k], p[1]]), a: CITIES.indexOf(a), b: CITIES.indexOf(b), A, B, name: 'H' + (highways.length + 1) + ' ' + a.name + ' – ' + b.name + ' Highway' });
   }
   // Port Calder to Northfield now runs through Oldcast; Mesa Ridge is across the water (boats, the ferry or a plane) and has its own roads
   for (const [i, j, wob] of LINKS) road(CITIES[i], CITIES[j], wob);
@@ -189,7 +189,8 @@ export function generate(progress = () => {}) {
 
   // segment list + spatial bins for "how far is the nearest road"
   const segs = [];                 // x0,y0,z0,x1,y1,z1
-  for (const h of highways) for (let k = 0; k + 1 < h.pts.length; k++) segs.push(...h.pts[k], ...h.pts[k + 1]);
+  const segRoad = [];              // which highway each segment belongs to, so the game can name the road you are on
+  highways.forEach((h, hi) => { for (let k = 0; k + 1 < h.pts.length; k++) { segs.push(...h.pts[k], ...h.pts[k + 1]); segRoad.push(hi); } });
   const SEG = new Float32Array(segs), NS = SEG.length / 6, BIN = 64, NB = Math.ceil(HALF * 2 / BIN);
   const bins = Array.from({ length: NB * NB }, () => []);
   for (let s = 0; s < NS; s++) {
@@ -533,7 +534,7 @@ export function generate(progress = () => {}) {
   return {
     heights: H, verts, index, bathy, statics: new Float32Array(S), staticsRound: new Float32Array(SR),
     buildings, cities: CITIES.map(c => ({ gang: c.gang ?? -1, pop: c.pop ?? 1, noFlee: !!c.noFlee, elder: c.elder || 0, coat: !!c.coat, noWork: !!c.noWork, isle: c.cx > 900 ? 1 : 0, name: c.name, cx: c.cx, cz: c.cz, R: c.R, y: c.y, x0: c.x0, x1: c.x1, z0: c.z0, z1: c.z1, harbour: c.harbour || '', blocks: c.blocks })),
-    zones, segs: SEG, roadNodes: new Float32Array(nodes), roadEdges: new Uint32Array(edges),
+    zones, segs: SEG, segRoad: Uint8Array.from(segRoad), roadNames: highways.map(h => h.name), roadNodes: new Float32Array(nodes), roadEdges: new Uint32Array(edges),
     platforms: new Float32Array(plat), busStops: new Float32Array(stops), benches: new Float32Array(benches), trunks: new Float32Array(trunks), parks: new Float32Array(parks),
     spawns, piers, airport: AIRPORT, lighthouse: LIGHTHOUSE,
   };

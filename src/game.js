@@ -685,7 +685,7 @@ function landingAid(v) {
 }
 function updateHud(stats) {
   const v = S.vehicle;
-  setText(hud.where, placeName() + ` <span class="clk">${clockText(env.hour)} · ${LABEL[env.kind]}</span><small>` + HINTS[S.mode]() + '</small>');
+  { const rn = roadName(); setText(hud.where, placeName() + ` <span class="clk">${clockText(env.hour)} · ${LABEL[env.kind]}</span>` + (rn ? `<span class="rd">${rn}</span>` : '') + '<small>' + HINTS[S.mode]() + '</small>'); }
   // what can I do here?
   let pr = '';
   promptFor = null;
@@ -798,6 +798,8 @@ function drawMinimap() {
   const nx = Math.sin(cam.yaw + Math.PI) * 78, ny = -Math.cos(cam.yaw + Math.PI) * 78;
   c.fillText('N', 90 - nx, 90 + ny + 4);
 }
+let _mids = null;
+const roadMids = () => _mids || (_mids = w.roadNames.map((name, r) => { const idx = []; w.segRoad.forEach((q, k) => { if (q === r) idx.push(k); }); const k = idx[idx.length >> 1]; return { name, x: w.segs[k * 6], z: w.segs[k * 6 + 2] }; }));
 function drawBigMap() {
   // wheel or + / - zooms (at the cursor), drag pans, 0 recentres on you: up to 12x, where the streets and buildings are drawn at full detail
   const c = big.getContext('2d'), W = 900, sc = W / (HALF * 2) * bigZoom, mx = x => (x - bigCx) * sc + W / 2, mz = z => (z - bigCz) * sc + W / 2;
@@ -812,6 +814,7 @@ function drawBigMap() {
   }
   c.font = 'bold 18px system-ui'; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = 'rgba(0,0,0,.7)'; c.fillStyle = '#fff';
   for (const ct of w.cities) { c.strokeText(ct.name, mx(ct.cx), mz(ct.z0) - 8); c.fillText(ct.name, mx(ct.cx), mz(ct.z0) - 8); }
+  if (bigZoom >= 1.4) { c.font = 'bold 12px system-ui'; c.fillStyle = '#ffe9a8'; for (const r of roadMids()) { const x = mx(r.x), z = mz(r.z); if (x < 0 || x > W || z < 0 || z > W) continue; const t = bigZoom >= 3 ? r.name : r.name.split(' ')[0]; c.strokeText(t, x, z - 8); c.fillText(t, x, z - 8); } c.font = 'bold 18px system-ui'; c.fillStyle = '#fff'; }
   c.strokeText('Airport', mx(w.airport.x), mz(w.airport.z) - 14); c.fillText('Airport', mx(w.airport.x), mz(w.airport.z) - 14);
   for (const v of S.vehicles) {
     if (v.gone || v.kind === 'car' || v.wrecked) continue;
@@ -850,13 +853,24 @@ function setQuality(q) {
   renderScale = [.6, .85, 1][q]; resScale = renderScale; resize(true);
 }
 // the road under or beside you, measured on the loaded world: its grade, how far off it you are and its height against the ground (shown with the stats, P)
+// the name of the road you are on: a highway ("H3 Port Calder – Thistledown Highway") or a town street ("Port Calder · Ave 4 & St 6"), else ''
+function roadName() {
+  const w = S.world, h = S.vehicle || (S.mode === 'inside' ? outside : P); if (!w || S.mode === 'plane') return '';
+  const g = w.segs; let bd = 1e9, bo = -1;
+  for (let o = 0; o < g.length; o += 6) { const dx = g[o + 3] - g[o], dz = g[o + 5] - g[o + 2], t = clamp(((h.x - g[o]) * dx + (h.z - g[o + 2]) * dz) / (dx * dx + dz * dz || 1), 0, 1), d = Math.hypot(h.x - g[o] - dx * t, h.z - g[o + 2] - dz * t); if (d < bd) { bd = d; bo = o; } }
+  const inTown = w.cities.find(c => h.x > c.x0 - 14 && h.x < c.x1 + 14 && h.z > c.z0 - 14 && h.z < c.z1 + 14);
+  if (!inTown || (bd < 8 && bo >= 0 && (h.x < inTown.x0 - 6 || h.x > inTown.x1 + 6 || h.z < inTown.z0 - 6 || h.z > inTown.z1 + 6))) return bd < 12 && bo >= 0 ? w.roadNames[w.segRoad[bo / 6]] : '';
+  const c = inTown, i = Math.round((h.x - c.cx) / 48), j = Math.round((h.z - c.cz) / 48), dx = Math.abs(h.x - (c.cx + i * 48)), dz = Math.abs(h.z - (c.cz + j * 48));
+  const ave = 'Ave ' + (i + c.R + 1), st = 'St ' + (j + c.R + 1);
+  return c.name + ' · ' + (dx < 8 && dz < 8 ? ave + ' & ' + st : dx < 8 ? ave : dz < 8 ? st : 'block');
+}
 const roadHere = () => {
   const g = S.world?.segs, h = S.vehicle || P; if (!g) return '';
   let bd = 1e9, bo = -1;
   for (let o = 0; o < g.length; o += 6) { const dx = g[o + 3] - g[o], dz = g[o + 5] - g[o + 2], t = clamp(((h.x - g[o]) * dx + (h.z - g[o + 2]) * dz) / (dx * dx + dz * dz || 1), 0, 1), d = Math.hypot(h.x - g[o] - dx * t, h.z - g[o + 2] - dz * t); if (d < bd) { bd = d; bo = o; } }
   if (bo < 0 || bd > 60) return 'no highway within 60 m';
   const L = Math.hypot(g[bo + 3] - g[bo], g[bo + 5] - g[bo + 2]) || 1;
-  return `highway ${(Math.abs(g[bo + 4] - g[bo + 1]) / L * 100).toFixed(1)}% · ${bd.toFixed(0)} m away · road y ${g[bo + 1].toFixed(1)} · you y ${h.y.toFixed(1)}`;
+  return `${S.world.roadNames[S.world.segRoad[bo / 6]]} ${(Math.abs(g[bo + 4] - g[bo + 1]) / L * 100).toFixed(1)}% · ${bd.toFixed(0)} m away · road y ${g[bo + 1].toFixed(1)} · you y ${h.y.toFixed(1)}`;
 };
 const roadGrade = () => { const g = S.world?.segs; if (!g) return ''; let m = 0; for (let o = 0; o < g.length; o += 6) m = Math.max(m, Math.abs(g[o + 4] - g[o + 1]) / (Math.hypot(g[o + 3] - g[o], g[o + 5] - g[o + 2]) || 1)); return ' · steepest highway ' + (m * 100).toFixed(1) + '%'; };   // measured on the world you are actually standing in
 const infoText = () => `${gfx.backend} · ${gfx.gpu}${gfx.fallbackReason ? ' (WebGPU unavailable)' : ''} · loaded in ${(loadMs / 1000).toFixed(2)} s${roadGrade()}`;
