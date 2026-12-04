@@ -811,16 +811,16 @@ function driveAI(car, dt) {
   const cc0 = cityAt(car.x, car.z, 8), hw = !cc0;
   let target = (hw ? 24 : 12.5) * (ai.chase ? (hw ? 1.5 : 1.9) : ai.scared > 0 ? 1.6 : 1) * clamp(1.15 - Math.abs(err) * 1.2, .3, 1);
   // anything in the way? cars, the player, people on the road
-  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), reach = 7 + car.speed * 1.3;
+  const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), reach = 9 + car.speed * 2;
   let block = 1e9;
+  const check = (x, z, w, hl = 0) => {                                  // hl: half the other car's length, so the gap is measured bumper to bumper
+    const rx = x - car.x, rz = z - car.z, along = rx * fx + rz * fz;
+    if (along < 1 || along > reach + car.st.l / 2 + hl) return;
+    if (Math.abs(-rx * fz + rz * fx) < w) block = Math.min(block, along - hl);
+  };
+  for (const o of S.vehicles) if (o !== car && !o.gone && o.kind === 'car' && Math.abs(o.x - car.x) < 60 && Math.abs(o.z - car.z) < 60) check(o.x, o.z, car.st.w / 2 + o.st.w / 2 + .35, o.st.l / 2);     // other cars always count, even for a driver who has run out of patience
   if (ai.ignore > 0) ai.ignore -= dt;
   else {
-    const check = (x, z, w, hl = 0) => {                                  // hl: half the other car's length, so the gap is measured bumper to bumper
-      const rx = x - car.x, rz = z - car.z, along = rx * fx + rz * fz;
-      if (along < 1 || along > reach + car.st.l / 2 + hl) return;
-      if (Math.abs(-rx * fz + rz * fx) < w) block = Math.min(block, along - hl);
-    };
-    for (const o of S.vehicles) if (o !== car && !o.gone && o.kind === 'car' && Math.abs(o.x - car.x) < 40 && Math.abs(o.z - car.z) < 40) check(o.x, o.z, car.st.w / 2 + o.st.w / 2 + .35, o.st.l / 2);      // blocked by what is actually in my width, not by a parked car beside the lane
     const P = S.player;
     if (P && S.mode === 'foot') check(P.x, P.z, 1.6);
   }
