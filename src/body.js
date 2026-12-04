@@ -177,7 +177,7 @@ function trunkBone(bone, p0, P, up, sidex, sidey, sidez, h) {
   const bx = p0[0] * h, by = p0[1] * h, bz = p0[2] * h;
   M[k + 9] = P[0] - (M[k] * bx + M[k + 1] * by + M[k + 2] * bz); M[k + 10] = P[1] - (M[k + 3] * bx + M[k + 4] * by + M[k + 5] * bz); M[k + 11] = P[2] - (M[k + 6] * bx + M[k + 7] * by + M[k + 8] * bz);
 }
-const SH_ = [0, 0, 0], HIP_ = [0, 0, 0];
+const JP = Array.from({ length: 14 }, () => [0, 0, 0]), _up = [0, 0, 0];
 const mirror = p => [-p[0], p[1], p[2]];
 const BPR = { sh: mirror(BP.sh), el: mirror(BP.el), hand: mirror(BP.hand), hip: mirror(BP.hip), knee: mirror(BP.knee), ank: mirror(BP.ank) };
 
@@ -186,9 +186,9 @@ const BPR = { sh: mirror(BP.sh), el: mirror(BP.el), hand: mirror(BP.hand), hip: 
 export function addBody(J, F, L, h) {
   if (!MESH || people >= MAX_PEOPLE) return false;
   if (!vtx) vtx = new Float32Array(MESH.V * MAX_PEOPLE * 9);
-  const g = i => [J[i * 3], J[i * 3 + 1], J[i * 3 + 2]];
-  const P = g(0), N = g(1), sL = g(2), eL = g(3), hL = g(4), sR = g(5), eR = g(6), hR = g(7), hpL = g(8), kL = g(9), aL = g(10), hpR = g(11), kR = g(12), aR = g(13);
-  const up = [N[0] - P[0], N[1] - P[1], N[2] - P[2]];
+  for (let i = 0; i < 14; i++) { const p = JP[i]; p[0] = J[i * 3]; p[1] = J[i * 3 + 1]; p[2] = J[i * 3 + 2]; }      // reused arrays: nothing is allocated per person
+  const P = JP[0], N = JP[1], sL = JP[2], eL = JP[3], hL = JP[4], sR = JP[5], eR = JP[6], hR = JP[7], hpL = JP[8], kL = JP[9], aL = JP[10], hpR = JP[11], kR = JP[12], aR = JP[13];
+  const up = _up; up[0] = N[0] - P[0]; up[1] = N[1] - P[1]; up[2] = N[2] - P[2];
   trunkBone(1, BP.pelvis, P, up, sL[0] - sR[0], sL[1] - sR[1], sL[2] - sR[2], h);
   trunkBone(0, BP.pelvis, P, up, hpL[0] - hpR[0], hpL[1] - hpR[1], hpL[2] - hpR[2], h);
   limbBone(2, BP.sh, BP.el, sL, eL, h); limbBone(3, BP.el, BP.hand, eL, hL, h);
@@ -212,7 +212,7 @@ export function addBody(J, F, L, h) {
     const px = pos[v * 3] * h, py = pos[v * 3 + 1] * h, pz = pos[v * 3 + 2] * h, nx = nrm[v * 3], ny = nrm[v * 3 + 1], nz = nrm[v * 3 + 2];
     const wa = w0[v], ka = b0[v] * 12;
     let X, Y, Z, NX, NY, NZ;
-    if (wa > .985) {                                                              // most vertices follow one bone: skip the blend
+    if (wa > .9) {                                                              // most vertices follow one bone: skip the blend
       X = M[ka] * px + M[ka + 1] * py + M[ka + 2] * pz + M[ka + 9]; Y = M[ka + 3] * px + M[ka + 4] * py + M[ka + 5] * pz + M[ka + 10]; Z = M[ka + 6] * px + M[ka + 7] * py + M[ka + 8] * pz + M[ka + 11];
       NX = M[ka] * nx + M[ka + 1] * ny + M[ka + 2] * nz; NY = M[ka + 3] * nx + M[ka + 4] * ny + M[ka + 5] * nz; NZ = M[ka + 6] * nx + M[ka + 7] * ny + M[ka + 8] * nz;
     } else {
@@ -229,7 +229,7 @@ export function addBody(J, F, L, h) {
     const WX = X + qw * tx + (qy * tz - qz * ty) + fx, WY = Y + qw * ty + (qz * tx - qx * tz) + fy, WZ = Z + qw * tz + (qx * ty - qy * tx) + fz;
     tx = 2 * (qy * NZ - qz * NY); ty = 2 * (qz * NX - qx * NZ); tz = 2 * (qx * NY - qy * NX);
     let RX = NX + qw * tx + (qy * tz - qz * ty), RY = NY + qw * ty + (qz * tx - qx * tz), RZ = NZ + qw * tz + (qx * ty - qy * tx);
-    const rl = Math.hypot(RX, RY, RZ) || 1, o = base + v * 9, r = reg[v] * 3;
+    const rl = Math.sqrt(RX * RX + RY * RY + RZ * RZ) || 1, o = base + v * 9, r = reg[v] * 3;
     vtx[o] = WX; vtx[o + 1] = WY; vtx[o + 2] = WZ; vtx[o + 3] = RX / rl; vtx[o + 4] = RY / rl; vtx[o + 5] = RZ / rl; vtx[o + 6] = col[r]; vtx[o + 7] = col[r + 1]; vtx[o + 8] = col[r + 2];
     const sm = shellMap[v];
     if (sm >= 0) {                                                                 // the same vertex again, pushed out along its normal, in the cloth colour

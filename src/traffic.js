@@ -55,6 +55,7 @@ export function walkOK(k, l, crossingX) {
 
 // ── drawing ──
 const ON = [[1, .12, .08], [1, .78, .1], [.15, 1, .3]], OFF = [[.17, .05, .04], [.16, .13, .04], [.05, .13, .07]];      // lamps top to bottom: red, yellow, green
+const CORNER_X = [1, 1, -1, -1], CORNER_Z = [1, -1, 1, -1];
 export function drawTraffic(buf, cx, cz) {
   const cities = S.world && S.world.cities; if (!cities) return;
   for (const c of cities) {
@@ -67,7 +68,8 @@ export function drawTraffic(buf, cx, cz) {
       const jx = c.x0 + k * BLOCK, jz = c.z0 + l * BLOCK, y = c.y, stop = isStop(k, l);
       const near = Math.hypot(jx - cx, jz - cz) < 70;
       const sz = stop ? null : signal(k, l, true, S.t), sx = stop ? null : signal(k, l, false, S.t);
-      for (const [px, pz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      for (let q = 0; q < 4; q++) {
+        const px = CORNER_X[q], pz = CORNER_Z[q];
         const x = jx + px * 8.7, z = jz + pz * 8.7;
         buf.axis(x, y + 2.1, z, M.SOLID, .16, 4.2, .16, .22, .23, .25);                                      // pole
         if (stop) {                                                                                         // a red sign facing each approach

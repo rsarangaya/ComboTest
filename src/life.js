@@ -53,6 +53,17 @@ function leg(buf, x, h, a, bend, p, sh) {
 }
 const bendOf = pose => pose === POSE.RUN || pose === POSE.FLEE ? 1.6 : pose === POSE.PHONE ? 1.9 : pose === POSE.TALK ? .8 : pose === POSE.COWER ? 1.3 : pose === POSE.SIT || pose === POSE.TYPE ? 1 : pose === POSE.WAVE ? .6 : pose === POSE.WALK ? .35 : pose === POSE.HANG ? 0 : .2;
 const _hd = [0, 0, 0], _J = new Float32Array(42);
+// joint positions for the skinned body, written into J (shoulder, elbow, hand / hip, knee, ankle) from the same angles the primitive limbs use
+function armJoints(J, o, sd, a, e2, h, sxs, cT, sT) {
+  const x0 = sd * sxs * cT, z0 = -sd * sxs * sT, ey = 1.47 * h - .3 * h * Math.cos(a), ez = z0 - .3 * h * Math.sin(a), b = a - e2;
+  J[o] = x0; J[o + 1] = 1.47 * h; J[o + 2] = z0; J[o + 3] = x0; J[o + 4] = ey; J[o + 5] = ez; J[o + 6] = x0; J[o + 7] = ey - .38 * h * Math.cos(b); J[o + 8] = ez - .38 * h * Math.sin(b);
+}
+function legJoints(J, o, sd, a, bd, h, sit) {
+  const x = sd * .1 * h; J[o] = x; J[o + 1] = .9 * h; J[o + 2] = 0;
+  if (sit) { J[o + 3] = x; J[o + 4] = .9 * h; J[o + 5] = .44 * h; J[o + 6] = x; J[o + 7] = .44 * h; J[o + 8] = .46 * h; return; }
+  const ky = .9 * h - .44 * h * Math.cos(a), kz = -.44 * h * Math.sin(a), b = a + bd;
+  J[o + 3] = x; J[o + 4] = ky; J[o + 5] = kz; J[o + 6] = x; J[o + 7] = ky - .46 * h * Math.cos(b); J[o + 8] = kz - .46 * h * Math.sin(b);
+}
 // where the hand ends up (same maths as arm()), so held things are in it, not beside it
 function handPos(sx, h, a, eb, tw, o) {
   const x0 = sx * Math.cos(tw), z0 = -sx * Math.sin(tw), ey = 1.47 * h - .3 * h * Math.cos(a), ez = z0 - .3 * h * Math.sin(a), b = a - eb;
@@ -154,15 +165,8 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
     const rn = pose === POSE.RUN || pose === POSE.FLEE ? .3 : 0, still = pose === POSE.COWER || pose === POSE.PUNCH || pose === POSE.RAG || pose === POSE.JUMP;
     const bAs = still ? kbS : kbS * Math.max(0, -Math.cos(ph)) + rn, bBs = still ? kbS : kbS * Math.max(0, Math.cos(ph)) + rn;
     J[0] = 0; J[1] = .9 * h; J[2] = 0; J[3] = 0; J[4] = 1.5 * h; J[5] = 0;
-    for (const [o, sd, a, e2] of [[6, 1, armA, eA], [15, -1, armB, eB]]) {
-      const x0 = sd * sxs * cT, z0 = -sd * sxs * sT, ey = 1.47 * h - .3 * h * Math.cos(a), ez = z0 - .3 * h * Math.sin(a), b = a - e2;
-      J[o] = x0; J[o + 1] = 1.47 * h; J[o + 2] = z0; J[o + 3] = x0; J[o + 4] = ey; J[o + 5] = ez; J[o + 6] = x0; J[o + 7] = ey - .38 * h * Math.cos(b); J[o + 8] = ez - .38 * h * Math.sin(b);
-    }
-    for (const [o, sd, a, bd] of [[24, 1, legA, bAs], [33, -1, legB, bBs]]) {
-      const x = sd * .1 * h; J[o] = x; J[o + 1] = .9 * h; J[o + 2] = 0;
-      if (sit) { J[o + 3] = x; J[o + 4] = .9 * h; J[o + 5] = .44 * h; J[o + 6] = x; J[o + 7] = .44 * h; J[o + 8] = .46 * h; }
-      else { const ky = .9 * h - .44 * h * Math.cos(a), kz = -.44 * h * Math.sin(a), b = a + bd; J[o + 3] = x; J[o + 4] = ky; J[o + 5] = kz; J[o + 6] = x; J[o + 7] = ky - .46 * h * Math.cos(b); J[o + 8] = kz - .46 * h * Math.sin(b); }
-    }
+    armJoints(J, 6, 1, armA, eA, h, sxs, cT, sT); armJoints(J, 15, -1, armB, eB, h, sxs, cT, sT);
+    legJoints(J, 24, 1, legA, bAs, h, sit); legJoints(J, 33, -1, legB, bBs, h, sit);
     skinned = addBody(J, F, L, h);
   }
   if (skinned) {}
@@ -357,6 +361,7 @@ function spawnCiv(v, c, px, pz) {
   if (bi >= 0) placeOnLattice(v, c, bi, bj);
   if (!v.city) placeOnLattice(v, c, Math.random() * n | 0, Math.random() * n | 0);
   randomLook(v); v.hp = undefined;                                   // a recycled person starts unhurt, with a fresh nerve
+  v.watch = 0; v.dodge = 0; v.cw = 0; v.lastD = undefined; v.stallT = 0; v.blk = 0; v.lunge = 0; v.tk = 0; v.gu = 0; v.stk = 0;
   v.state = ST.WALK; v.t = rr(5, 30); v.speed = rr(1.1, 1.6) * (v.spd || 1); v.ph = rr(0, 6); v.jog = v.age !== 2 && Math.random() < .08;
   v.drunk = S.night > .5 && Math.random() < .12; if (v.drunk) { v.jog = false; v.speed = rr(.7, 1); v.dog = null; }
   if (v.jog) v.speed = rr(3, 3.8);
@@ -700,7 +705,7 @@ function stepCiv(v, dt, px, pz) {
 // ═══════════════════════════════ traffic ═══════════════════════════════
 let NODES, adj;
 const traffic = [];
-const near = [];
+const near = [], pedList = [], emerg = []; let pedN = 0, emN = 0;                 // people in view and emergency vehicles, gathered once a frame for the drivers
 const CAR_CAP = [16, 30, 46];
 const COLORS = [[.75, .08, .08], [.1, .2, .5], [.9, .9, .9], [.12, .12, .14], [.55, .58, .6], [.15, .4, .25], [.85, .55, .1], [.35, .15, .4], [.6, .75, .85]];
 // what drives where: buses and taxis in town, trucks and coaches on the highway, a bit of everything everywhere
@@ -790,7 +795,7 @@ function driveAI(car, dt) {
   if (!direct) for (let k = 0; k < 4 && Math.hypot(ai.rx - car.x, ai.rz - car.z) < look; k++) advanceRabbit(car, 3);
   const want = Math.atan2(ai.rx - car.x, ai.rz - car.z);
   const err = wrapA(car.yaw - want);
-  const hw = !cityAt(car.x, car.z, 8);
+  const cc0 = cityAt(car.x, car.z, 8), hw = !cc0;
   let target = (hw ? 24 : 12.5) * (ai.chase ? (hw ? 1.5 : 1.9) : ai.scared > 0 ? 1.6 : 1) * clamp(1.15 - Math.abs(err) * 1.2, .3, 1);
   // anything in the way? cars, the player, people on the road
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), reach = 6 + car.speed * 1.1;
@@ -807,7 +812,8 @@ function driveAI(car, dt) {
     if (P && S.mode === 'foot') check(P.x, P.z, 1.6);
   }
   // people: look where each one will be when the car gets there (a person stepping off the kerb counts), and always give way to them
-  for (const v of civs) {
+  for (let ci = 0; ci < pedN; ci++) {
+    const v = pedList[ci];
     if (ai.ignore > 0 || !v.active || v.lod > 1 || v.state === ST.SIT) continue;                   // (after 5 s stuck a car pushes on slowly rather than wait for ever)
     const rx = v.x - car.x, rz = v.z - car.z; if (Math.abs(rx) > 38 || Math.abs(rz) > 38) continue;
     const along = rx * fx + rz * fz; if (along < 1 || along > reach + 14) continue;
@@ -822,7 +828,8 @@ function driveAI(car, dt) {
   }
   // and along the way it is about to turn (corners cut across the pavement where people stand)
   { const gx = ai.rx - car.x, gz = ai.rz - car.z, gl = Math.hypot(gx, gz) || 1, ux = gx / gl, uz = gz / gl;
-    if (ai.ignore <= 0 && Math.abs(ux * fz - uz * fx) > .2) for (const v of civs) {
+    if (ai.ignore <= 0 && Math.abs(ux * fz - uz * fx) > .2) for (let ci = 0; ci < pedN; ci++) {
+      const v = pedList[ci];
       if (!v.active || v.lod > 1 || v.state === ST.SIT) continue;
       const rx = v.x - car.x, rz = v.z - car.z; if (Math.abs(rx) > 24 || Math.abs(rz) > 24) continue;
       const along = rx * ux + rz * uz; if (along < 1 || along > Math.min(reach, gl + 4)) continue;
@@ -837,15 +844,15 @@ function driveAI(car, dt) {
     if (wl < 1e9 && wr >= 1e9) bias = .7; else if (wr < 1e9 && wl >= 1e9) bias = -.7; else if (wl < 1e9 && wr < 1e9) block = Math.min(block, Math.min(wl, wr));
     if (wl < 1e9 || wr < 1e9) target = Math.min(target, 8);
   }
-  for (const o of S.vehicles) {                                         // a siren behind: pull to the side and slow right down
-    if (o === car || o.gone || o.kind !== 'car' || o.speed < 7 || !((o.style === 'police' && o.ai && o.ai.chase) || o.style === 'ambulance')) continue;
+  for (let ei = 0; ei < emN; ei++) {                                    // a siren behind: pull to the side and slow right down
+    const o = emerg[ei]; if (o === car) continue;
     const rx = car.x - o.x, rz = car.z - o.z; if (Math.abs(rx) > 50 || Math.abs(rz) > 50) continue;
     const ofx = Math.sin(o.yaw), ofz = Math.cos(o.yaw), ahead = rx * ofx + rz * ofz;
     if (ahead > 3 && ahead < 45 && Math.abs(-rx * ofz + rz * ofx) < 6 && fx * ofx + fz * ofz > .6) { target = Math.min(target, 3.5); bias += .45; break; }
   }
   let waitingLight = false, stopDist = 1e9;                                          // signals and stop signs: everyone obeys them (except pursuit and ambulances)
   if (!hw && !ai.chase && car.style !== 'ambulance') {
-    const cc = cityAt(car.x, car.z, 8);
+    const cc = cc0;
     if (cc) { const tb = trafficBlock(car, cc, fx, fz, ai, dt); if (tb < 1e9) { waitingLight = true; stopDist = Math.max(0, tb - .3); } }
   }
   if (block < 1e9) target = Math.min(target, Math.max(0, (block - car.st.l / 2 - 2.5) * .9));
@@ -886,6 +893,7 @@ function busStop(car, ai, dt, target, fx, fz) {
 }
 function spawnAt(v, x, z) {
   randomLook(v); v.x = x; v.z = z; v.y = v.city.y + .1; v.yaw = rr(0, 6.28);
+  v.watch = 0; v.dodge = 0; v.cw = 0; v.lastD = undefined; v.stallT = 0; v.blk = 0; v.lunge = 0; v.tk = 0; v.gu = 0; v.stk = 0;
   v.active = true; v.hp = undefined; v.sw = 0; v.dog = null; v.bench = -1; v.partner = null; v.lod = 0; v.ph = 0; v.speed = rr(1.1, 1.6) * (v.spd || 1); v.jog = false; v.state = ST.WALK; v.t = rr(10, 30); v.pi = undefined;
   snapToLattice(v); nextNode(v);
 }
@@ -1053,7 +1061,7 @@ export function updateLife(dt) {
   const city = cityAt(P.x, P.z, 160);
   const rush = Math.exp(-((env.hour - 8.5) ** 2) / 2) + Math.exp(-((env.hour - 17.5) ** 2) / 2);                // commuters swell the streets twice a day
   const cap = Math.round(CIV_CAP[S.quality] * (S.night > .6 ? .4 : 1) * (S.wet > .5 ? .7 : 1) * (1 + .18 * Math.min(1, rush)));
-  let n = 0, nn = 0;
+  let n = 0, nn = 0; pedN = 0;
   for (let g = 0; g < 3; g++) if (S.gangHate[g] > 0) S.gangHate[g] -= dt;
   for (let i = 0; i < civs.length; i++) {
     const v = civs[i];
@@ -1064,6 +1072,7 @@ export function updateLife(dt) {
     const d = Math.hypot(v.x - px, v.z - pz);
     if (d > 260 || i >= cap || (v.city !== city && d > 120)) { v.active = false; if (v.bench >= 0) { benches[v.bench].used--; v.bench = -1; } if (v.state === ST.WAIT) stops[v.stop].wait--; v.state = ST.WALK; continue; }
     v.lod = d < 85 ? 0 : d < 170 ? 1 : 2;
+    if (v.lod < 2 && v.state !== ST.SIT) pedList[pedN++] = v;
     // far ones think less often
     if (v.lod === 0 || v.state === ST.RAG || (frame + i) % (v.lod === 1 ? 2 : 4) === 0) stepCiv(v, v.lod === 0 || v.state === ST.RAG ? dt : dt * (v.lod === 1 ? 2 : 4), px, pz);
     if (v.lod === 0 && v.state !== ST.RAG && v.state !== ST.DOWN && v.state !== ST.SIT && v.state !== ST.DRAG) {
@@ -1107,6 +1116,7 @@ export function updateLife(dt) {
   // traffic around the player
   const carCap = CAR_CAP[S.quality];
   let moving = 0, parked = 0;
+  emN = 0; for (const c of S.vehicles) if (c.kind === 'car' && !c.gone && c.speed > 7 && ((c.style === 'police' && c.ai && c.ai.chase) || c.style === 'ambulance')) emerg[emN++] = c;
   for (let i = traffic.length - 1; i >= 0; i--) {
     const c = traffic[i];
     if (c.driver === 'player') { traffic.splice(i, 1); continue; }
