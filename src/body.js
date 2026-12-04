@@ -31,13 +31,14 @@ function parts(x, y, z, o) {
   a = smin(a, cap(ax, y, z, B.el[0], B.el[1], B.el[2], B.wr[0], B.wr[1], B.wr[2], .05, .037), .03);         // forearm
   a = smin(a, ell(ax, y, z, B.hand[0], B.hand[1], B.hand[2], .034, .08, .05), .02);                        // hand
   a = smin(a, cap(ax, y, z, B.hand[0] - .03, B.hand[1] + .02, B.hand[2] + .035, B.hand[0] - .035, B.hand[1] - .03, B.hand[2] + .06, .014, .011), .02);   // thumb
-  let l = cap(ax, y, z, B.hip[0], B.hip[1], B.hip[2], B.knee[0], B.knee[1], B.knee[2], .108, .072);          // thigh
+  let l = cap(ax, y, z, B.hip[0], B.hip[1], B.hip[2], B.knee[0], B.knee[1], B.knee[2], .098, .068);          // thigh
   l = smin(l, cap(ax, y, z, B.knee[0], B.knee[1], B.knee[2], B.ank[0], B.ank[1], B.ank[2], .07, .042), .04);  // calf
   l = smin(l, ell(ax, y, z, B.knee[0], B.knee[1] + .03, B.knee[2] + .035, .052, .06, .045), .03);           // knee cap
   l = smin(l, cap(ax, y, z, B.ank[0], .062, -.02, B.ank[0], .042, .155, .052, .04), .03);                     // foot, shoe
+  l = Math.max(l, .014 - ax);                                                                                   // a real gap between the thighs, so no web forms in the crotch when the legs swing
   o[0] = d; o[1] = a; o[2] = l;
 }
-function body(x, y, z) { parts(x, y, z, _P); return smin(smin(_P[0], _P[1], .03), _P[2], .06); }
+function body(x, y, z) { parts(x, y, z, _P); return smin(smin(_P[0], _P[1], .03), _P[2], .035); }
 
 // ── surface nets: one vertex in every cell the surface passes through, joined into quads across sign changes ──
 function build(vox) {
