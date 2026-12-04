@@ -835,11 +835,16 @@ const bigZoomTo = (z, px = 450, py = 450) => {      // zoom keeping the point un
   if (bigZoom === 1) { bigCx = bigCz = 0; }
   drawBigMap();
 };
-big.addEventListener('wheel', e => { e.preventDefault(); const r = big.getBoundingClientRect(); bigZoomTo(bigZoom * (e.deltaY < 0 ? 1.25 : .8), (e.clientX - r.left) / r.width * 900, (e.clientY - r.top) / r.height * 900); }, { passive: false });
-{ let drag = null;
-  big.addEventListener('mousedown', e => { drag = [e.clientX, e.clientY]; });
-  addEventListener('mouseup', () => { drag = null; });
-  addEventListener('mousemove', e => { if (!drag || !mapOpen || bigZoom <= 1) return; const r = big.getBoundingClientRect(), sc = 900 / (HALF * 2) * bigZoom, k = 900 / r.width / sc; bigCx -= (e.clientX - drag[0]) * k; bigCz -= (e.clientY - drag[1]) * k; drag = [e.clientX, e.clientY]; drawBigMap(); }); }
+// listened for on the window, not the map canvas: while the pointer is locked to the game canvas the wheel and mouse movement are sent there, not to the map
+addEventListener('wheel', e => {
+  if (!mapOpen) return; e.preventDefault();
+  const r = big.getBoundingClientRect(), inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  bigZoomTo(bigZoom * (e.deltaY < 0 ? 1.25 : .8), inside && !locked() ? (e.clientX - r.left) / r.width * 900 : 450, inside && !locked() ? (e.clientY - r.top) / r.height * 900 : 450);
+}, { passive: false, capture: true });
+{ let down = false;
+  addEventListener('mousedown', e => { if (mapOpen) down = true; }, true);
+  addEventListener('mouseup', () => { down = false; }, true);
+  addEventListener('mousemove', e => { if (!down || !mapOpen || bigZoom <= 1) return; const r = big.getBoundingClientRect(), sc = 900 / (HALF * 2) * bigZoom, k = 900 / r.width / sc; bigCx -= e.movementX * k; bigCz -= e.movementY * k; drawBigMap(); }, true); }
 addEventListener('keydown', e => { if (!mapOpen) return; if (e.key === '+' || e.key === '=') bigZoomTo(bigZoom * 1.4); else if (e.key === '-' || e.key === '_') bigZoomTo(bigZoom / 1.4); else if (e.key === '0') { const h = S.vehicle || (S.mode === 'inside' ? outside : P); bigCx = bigZoom > 1 ? h.x : 0; bigCz = bigZoom > 1 ? h.z : 0; drawBigMap(); } });
 
 // ───────────────────────── menus ─────────────────────────
