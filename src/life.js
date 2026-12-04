@@ -466,16 +466,16 @@ export function hurtCiv(v, dmg, dx, dz, down) {
   if (v.state === ST.DOWN || v.state === ST.GETUP) {                  // lying or getting up: you can still be hit, and a rising person goes down again
     if (v.cop) return;
     if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = true; v.hits = 0; }
-    v.hp -= dmg * .6; if (S.crime) S.crime(5, v);
+    v.hp -= dmg * .6; if (S.crime) S.crime(3, v);
     if (v.state === ST.GETUP) knock(v, dx * 4 + rr(-1, 1), 2.5, dz * 4 + rr(-1, 1)); else v.t = Math.max(v.t, 1.5);
     if (v.hp <= 0) v.hp = 14;
     return;
   }
   if (v.hp === undefined) { v.hp = rr(30, 46); v.brave = true; v.hits = 0; }
-  if (v.cop) { v.tk = 0; if (!(v.lunge > 0)) v.lunge = .4; if (S.crime) S.crime(6, v); return; }          // an officer you hit comes straight for you
+  if (v.cop) { v.tk = 0; if (!(v.lunge > 0)) v.lunge = .4; if (S.crime) S.crime(4, v); return; }          // an officer you hit comes straight for you
   if (v.gang >= 0) provokeGang(v);
   v.hp -= dmg;
-  if (S.crime) S.crime(v.hp <= 0 || down ? 9 : 5, v.hp <= 0 || down ? v : null);
+  if (S.crime) S.crime(v.hp <= 0 || down ? 6 : 3, v.hp <= 0 || down ? v : null);
   if (v.hp <= 0 || down) { knock(v, dx * (down ? 9 : 6) + rr(-1, 1), down ? 4 : 3, dz * (down ? 9 : 6) + rr(-1, 1)); if (v.hp <= 0) v.hp = 14; return; }
   v.x += dx * .3; v.z += dz * .3;                                    // a stagger, not a launch
   if (v.state === ST.FIGHT) return;
@@ -1122,7 +1122,7 @@ export function updateLife(dt) {
     for (const v of civs) {
       if (!v.active || v.state === ST.RAG || v.state === ST.DOWN || Math.abs(v.x - c.x) > 7 || Math.abs(v.z - c.z) > 7 || v.y > c.y + 2) continue;
       const rx = v.x - c.x, rz = v.z - c.z;
-      if (Math.abs(rx * fx + rz * fz) < hl && Math.abs(-rx * fz + rz * fx) < hw) { knock(v, c.vx * .9 + rr(-2, 2), 4 + c.speed * .25, c.vz * .9 + rr(-2, 2)); if (c.driver === 'player' && S.crime) S.crime(18, v); }
+      if (Math.abs(rx * fx + rz * fz) < hl && Math.abs(-rx * fz + rz * fx) < hw) { knock(v, c.vx * .9 + rr(-2, 2), 4 + c.speed * .25, c.vz * .9 + rr(-2, 2)); if (c.driver === 'player' && S.crime) S.crime(12, v); }
     }
   }
   // traffic around the player
@@ -1300,7 +1300,7 @@ export function pullDriver(car, lx, lz) {
   const d = ejectDriver(car); car.driver = null;
   if (!d) return;
   if (d.bench >= 0) d.bench = -1;
-  if (S.crime) S.crime(car.st.siren ? 45 : 22);
+  if (S.crime) S.crime(car.st.siren ? 30 : 14);
   d.state = ST.DRAG; d.t = .5; d.drag = { car, lx, lz, dur: .5, side: lx * Math.cos(car.yaw) - lz * Math.sin(car.yaw) > 0 ? 1 : -1 }; d.pose = POSE.RIDE;
 }
 // people who can see a point: awake civilians with a clear line, and drivers

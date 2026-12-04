@@ -5,8 +5,8 @@ import { hooks } from './city.js';
 import { spawnPatrol, spawnOfficer, stepPatrolCars, witnessCount } from './life.js';
 import { room } from './interior.js';
 
-const STARS = [0, 10, 35, 70, 110, 160];           // heat needed for each wanted level
-const MAX_HEAT = 200;
+const STARS = [0, 30, 80, 150, 230, 330];           // heat needed for each wanted level
+const MAX_HEAT = 420;
 let witnessed = -99, heat = 0, level = 0, unseen = 0, dispatchT = 0, hold = 0, seenVeh = null, el = null, label = null, lastShown = -1;
 
 export function initPolice() {
@@ -23,7 +23,7 @@ export function initPolice() {
     if (!level && heat <= 0) witnessed = S.t;
     heat = Math.min(MAX_HEAT, heat + amt); unseen = 0; seenVeh = S.vehicle;
   };
-  hooks.explosion.push((x, y, z, power, from) => { if (from === null || from === S.vehicle) S.crime(14); });
+  hooks.explosion.push((x, y, z, power, from) => { if (from === null || from === S.vehicle) S.crime(10); });
   S.setHeat = h => { heat = h; };                  // for tests and cheats
 }
 
@@ -57,26 +57,26 @@ export function stepPolice(dt) {
   const slow = (S.vehicle ? S.vehicle.speed : Math.hypot(P.vx || 0, P.vz || 0)) < 4;
   for (const c of cars) {
     const d = Math.hypot(c.x - px, c.z - pz);
-    if (!c.ai.chase && d < 160 && !inside) { c.ai.chase = true; c.ai.hold = false; c.ai.tx = px; c.ai.tz = pz; }
+    if (!c.ai.chase && d < 110 && !inside) { c.ai.chase = true; c.ai.hold = false; c.ai.tx = px; c.ai.tz = pz; }
     if (!c.ai.chase) continue;
     chasers++;
     if (d < 130 && !inside && S.mode !== 'plane') seen = true;
     if (d < closest) closest = d;
     // a car that has caught up stops and its officers get out
-    if (d < 30 && slow && !c.ai.copOut && Math.abs(c.y - tv.y) < 5) {
-      c.ai.copOut = true; c.ai.hold = true; spawnOfficer(c); if (level > 2) spawnOfficer({ x: c.x - 2, z: c.z, y: c.y, yaw: c.yaw + 3 });
+    if (d < 22 && slow && !c.ai.copOut && Math.abs(c.y - tv.y) < 5) {
+      c.ai.copOut = true; c.ai.hold = true; spawnOfficer(c); if (level > 3) spawnOfficer({ x: c.x - 2, z: c.z, y: c.y, yaw: c.yaw + 3 });
     }
     if (c.ai.copOut && d > 55) { c.ai.copOut = false; c.ai.hold = false; }           // they gave up the stop: drive again
     if (d < 9 && slow) nearSlow = c;
   }
   // more cars the higher the level, out of sight
   dispatchT -= dt;
-  if (dispatchT <= 0 && !inside && S.mode !== 'plane' && chasers < level + 1) { spawnPatrol(px, pz); dispatchT = 4; }
+  if (dispatchT <= 0 && !inside && S.mode !== 'plane' && chasers < level) { spawnPatrol(px, pz); dispatchT = 10; }
   // lose them: not being seen for a while, faster in a different vehicle or behind a door
   if (inside) unseen = Math.max(unseen, 10);
   else if (seen) { unseen = 0; seenVeh = S.vehicle; }
   else unseen += dt;
-  if (unseen > 10) {
+  if (unseen > 6) {
     const swapped = seenVeh !== S.vehicle;
     heat -= dt * (inside ? 8 : swapped ? 7 : 3);
     if (heat < 0) heat = 0;

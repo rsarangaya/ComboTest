@@ -114,7 +114,9 @@ export function generate(progress = () => {}) {
   for (const c of CITIES) c.y = Math.max(3, round3(c.y));
   AIRPORT.y = CITIES[2].y;
   // flat zones: [x0, z0, x1, z1, surfaceY, blend]
-  const zones = CITIES.map(c => [c.x0 - 6, c.z0 - 6, c.x1 + 6, c.z1 + 6, c.y, Math.min(300, Math.max(70, Math.abs(c.y - c.y0) * 8))]);   // a town moved a long way gets a long, gentle cut or fill, not a canyon wall
+  // how far the land rises above the town just outside it: the plateau meets it over about 5 m of run per metre of rise, not the old fixed 70 m (a 50 degree wall beside Port Calder)
+  const rise = c => { let r = 0; for (let t = 0; t <= 24; t++) { const u = t / 24; for (const [x, z] of [[c.x0 - 40 + u * (c.x1 - c.x0 + 80), c.z0 - 40], [c.x0 - 40 + u * (c.x1 - c.x0 + 80), c.z1 + 40], [c.x0 - 40, c.z0 - 40 + u * (c.z1 - c.z0 + 80)], [c.x1 + 40, c.z0 - 40 + u * (c.z1 - c.z0 + 80)]]) r = Math.max(r, rawAt(x, z) - c.y); } return r; };
+  const zones = CITIES.map(c => [c.x0 - 6, c.z0 - 6, c.x1 + 6, c.z1 + 6, c.y, Math.min(360, Math.max(70, Math.abs(c.y - c.y0) * 8, rise(c) * 5))]);   // a town moved a long way gets a long, gentle cut or fill, not a canyon wall
   zones.push([AIRPORT.x - AIRPORT.len / 2 - 40, AIRPORT.z - 60, AIRPORT.x + AIRPORT.len / 2 + 40, AIRPORT.apron.z1 + 42, AIRPORT.y - .4, 90, 1]);     // the land sits a little under the runway and apron slabs, so they never z-fight with it   // includes the terminal and hangars
 
   // ── highways: Catmull-Rom through the city exits and a wobble in the middle ──

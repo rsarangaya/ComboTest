@@ -45,6 +45,6 @@ export function shoot(P, cam, id, dt) {
   S.shake = Math.max(S.shake, g.pellets > 1 ? .28 : .1);
   alarm(P.x, P.z, 70);
   if (S.sound) S.sound.shot?.(id);
-  if (S.crime && S.t - lastCrime > 1.5) { S.crime(6); lastCrime = S.t; }
+  if (S.crime && S.t - lastCrime > 1.5) { S.crime(4); lastCrime = S.t; }
   return true;
 }

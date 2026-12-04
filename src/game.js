@@ -436,9 +436,25 @@ function bumpVehicles() {
 const MASS = { bus: 4, truck: 3, moto: .3 };
 function bumpTraffic(me) {
   if (me.kind !== 'car') return;
-  const mm = MASS[me.st.body] || 1;
   for (const o of S.vehicles) {
     if (o === me || o.gone || o.kind !== 'car' || Math.abs(o.x - me.x) > 16 || Math.abs(o.z - me.z) > 16) continue;
+    bumpPair(me, o);
+  }
+}
+// every car in traffic is solid to every other one near you, not only yours: two cars meeting at a junction push apart instead of driving through each other
+const _near = [];
+function separateTraffic() {
+  const cx = (S.vehicle || P).x, cz = (S.vehicle || P).z; _near.length = 0;
+  for (const c of S.vehicles) if (c.kind === 'car' && !c.gone && c !== S.vehicle && Math.abs(c.x - cx) < 110 && Math.abs(c.z - cz) < 110) _near.push(c);
+  for (let i = 0; i < _near.length; i++) for (let j = i + 1; j < _near.length; j++) {
+    const a = _near[i], b = _near[j];
+    if (Math.abs(a.x - b.x) > 9 || Math.abs(a.z - b.z) > 9 || Math.abs(a.y - b.y) > 2.5) continue;
+    bumpPair(a, b);
+  }
+}
+function bumpPair(me, o) {
+  const mm = MASS[me.st.body] || 1;
+  {
     const fx = Math.sin(o.yaw), fz = Math.cos(o.yaw), h = o.st.l * .36;
     for (let k = -1; k <= 1; k++) {
       const qx = o.x + fx * h * k, qz = o.z + fz * h * k;
@@ -950,7 +966,7 @@ function frame(now) {
   let civN = 0;
   dyn.reset(); shadows.n = 0; bodyReset();
   if (S.mode !== 'inside') {
-    civN = updateLife(dt);
+    civN = updateLife(dt); separateTraffic();
     for (const o of S.vehicles) {            // things nobody is driving still float, roll and burn
       if (o === S.vehicle || o.ai) continue;
       if (o.kind === 'boat') o.step(dt, IDLEC);
