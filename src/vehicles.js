@@ -5,8 +5,8 @@ import { pushTrunks, cityAt, onRoad, S, SH, Frame, part, qYPR, qMul, qAxis, qNor
 import { drawPerson, POSE } from './life.js';
 import { hit, hitPoint, carve, explode, smoke, fire, splash, particle, supportBelow } from './city.js';
 import { Flight } from './flight.js';
-import { surfacePoint } from './planet.js';
-import { Vector3 } from './fmath.js';
+import { surfacePoint, nearestAlt, bodyAt, MOON } from './planet.js';
+import { Vector3, Quaternion, Matrix4 } from './fmath.js';
 import { planetWorld } from './planetworld.js';
 
 const F = new Frame();
@@ -472,6 +472,9 @@ export const PLANES = {
     pitch: 2.2, rollR: 4.6, yawR: .9, gear: 1.25, span: 7.5, len: 6.5, color: [.95, .78, .1], trim: [.1, .1, .12], r: 5, rot: 24 },
   jet: { name: 'Vector jet', mass: 4200, S: 20, T: 30000, P: 0, jet: true, spec: 'jet', CLa: 3.9, CL0: .12, stall: .4, CD0: .021, K: .075,
     pitch: 1.6, rollR: 3.8, yawR: .5, gear: 1.6, span: 9, len: 14, color: [.55, .6, .65], trim: [.25, .3, .35], r: 8, rot: 62 },
+  // a starship in the spirit of No Man's Sky: no fuel, no stall, hover and land anywhere, a pulse engine for the long way between worlds (see Starship)
+  ship: { name: 'Aster starship', mass: 5000, S: 16, T: 0, P: 0, jet: true, starship: true, spec: 'cessna', CLa: 0, CL0: 0, stall: 1, CD0: 0, K: 0,
+    pitch: 1.1, rollR: 1.8, yawR: .9, gear: 1.7, span: 11, len: 11, color: [.84, .86, .9], trim: [.15, .5, .85], r: 7, rot: 0 },
 };
 const NOCTL = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
 const QY180 = new (class { constructor() { this.x = 0; this.y = 1; this.z = 0; this.w = 0; } })();
@@ -479,6 +482,7 @@ const QY180 = new (class { constructor() { this.x = 0; this.y = 1; this.z = 0; t
 const _fq = { x: 0, y: 0, z: 0, w: 1 };
 export class Plane extends Vehicle {
   constructor(x, y, z, yaw, type = 'trainer') {
+    if (new.target === Plane && PLANES[type].starship) return new Starship(x, y, z, yaw, type);        // `new Plane(.., 'ship')` gives the starship
     super('plane', x, y, z, yaw);
     this.type = type; this.sp = PLANES[type]; this.radius = this.sp.r; this.color = this.sp.color;
     this.fl = new Flight(planetWorld); this.fl.setSpec(this.sp.spec);
@@ -565,4 +569,120 @@ export class Plane extends Vehicle {
       }
     }
   }
+}
+
+// ═══════════════════════════════ the starship ═══════════════════════════════
+// Arcade flight, after No Man's Sky: nothing to fuel, nothing to stall. Throttle sets how fast the nose drags the ship along; the ship holds itself up (it
+// hovers), lifts off the pad when you push the throttle, and settles back down when you cut it near the ground. The pulse engine (Space) makes the speed of
+// space travel: 20 times faster than cruise in the vacuum, so the moon is under a minute away. Close to any ground it slows you down for you.
+const _sf = { up: new Vector3(), east: new Vector3(), north: new Vector3(), alt: 0 }, _sp3 = new Vector3(), _qa = new Quaternion(), _m4 = new Matrix4(), _bx = new Vector3(), _by = new Vector3(), _bz = new Vector3();
+const _f3 = [0, 0, 0], _u3 = [0, 0, 0], _l3 = [0, 0, 0], _w3 = [0, 0, 0];
+export class Starship extends Plane {
+  constructor(x, y, z, yaw, type = 'ship') {
+    super(x, y, z, yaw, type);
+    this.y = groundAt(x, z) + this.sp.gear; this.vx = this.vy = this.vz = 0; this.pulse = false; this.pulseT = 0; this.assist = 1; this.speedLimit = 0; this.agl = 0; this.alt = 0;
+    qYPR(this.q, yaw, 0, 0); this.onGround = true;
+  }
+  // ctl: pitch (+ nose up), roll (+ right), yaw (+ right), throttle 0..1 target, brake = the pulse engine (Space)
+  step(dt, ctl) {
+    if (this.wrecked) { this.effects(dt); return; }
+    const sp = this.sp, c = ctl || NOCTL, q = this.q, F = _sf;
+    planetWorld.frameAt(_sp3.set(this.x, this.y, this.z), F);
+    const U = F.up, alt = F.alt, ground = planetWorld.groundRs(this.x, this.y, this.z), agl = alt - ground, moon = bodyAt(this.x, this.y, this.z), nAlt = nearestAlt(this.x, this.y, this.z);
+    this.alt = nAlt; this.agl = agl;
+    this.throttle += clamp((c.throttle || 0) - this.throttle, -dt * 1.4, dt * 1.4);
+    // attitude: rates are commanded and eased; a bank also turns the ship; with the assist on the ship rolls itself level to the horizon in the air
+    qRot(q, 0, 0, 1, _f3); qRot(q, 0, 1, 0, _u3); qRot(q, 1, 0, 0, _l3);
+    const k = damp(5, dt), inAir = !this.onGround, speed0 = Math.hypot(this.vx, this.vy, this.vz);
+    let rollCmd = c.roll || 0; const yawIn = c.yaw || 0, pitIn = c.pitch || 0;
+    let tr = rollCmd * sp.rollR;
+    if (this.assist && inAir && Math.abs(rollCmd) < .05 && nAlt < 60000) tr = -clamp(Math.atan2(_l3[0] * U.x + _l3[1] * U.y + _l3[2] * U.z, _u3[0] * U.x + _u3[1] * U.y + _u3[2] * U.z), -1.2, 1.2) * 1.6;
+    const ty = (yawIn + rollCmd * .55) * sp.yawR, tp = pitIn * sp.pitch * (this.onGround ? .35 : 1);
+    this.om[0] += (tp - this.om[0]) * k; this.om[1] += (ty - this.om[1]) * k; this.om[2] += (tr - this.om[2]) * k;
+    qAxis(_q, 1, 0, 0, -this.om[0] * dt); qMul(q, q, _q); qAxis(_q, 0, 1, 0, -this.om[1] * dt); qMul(q, q, _q); qAxis(_q, 0, 0, 1, this.om[2] * dt); qMul(q, q, _q); qNorm(q);
+    qRot(q, 0, 0, 1, _f3); qRot(q, 0, 1, 0, _u3);
+    // speed: cruise is modest in the air and quick in space; the pulse engine multiplies it in the vacuum and a little in the air; near any ground the limit comes down with the height
+    const atmo = moon ? 0 : 1 - smoothstep(25000, 70000, alt), cruise = lerp(1500, 240, atmo);
+    this.pulse = !!c.brake && this.throttle > .05; this.pulseT += ((this.pulse ? 1 : 0) - this.pulseT) * damp(2, dt);
+    const boost = this.pulse ? lerp(20, 2.2, atmo) : 1;
+    const lim = Math.max(170, nAlt * .9);
+    let want = Math.min(this.throttle * cruise * boost, lim);
+    this.speedLimit = lim;
+    let vtx = _f3[0] * want, vty = _f3[1] * want, vtz = _f3[2] * want;
+    // up and down: landing assist when the throttle is closed near the ground, a launch thruster when you open it on the pad
+    const landing = this.throttle < .03 && agl < 40 && speed0 < 25;
+    if (landing) { const sink = Math.min(7, agl * .6 + .8); vtx = -U.x * sink; vty = -U.y * sink; vtz = -U.z * sink; }
+    else if (this.onGround && this.throttle > .03) { const lift = Math.min(14, 4 + this.throttle * 24); vtx += U.x * lift; vty += U.y * lift; vtz += U.z * lift; }
+    const kv = damp(want < speed0 - 5 ? 3 : 1.7, dt);
+    this.vx += (vtx - this.vx) * kv; this.vy += (vty - this.vy) * kv; this.vz += (vtz - this.vz) * kv;
+    this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
+    // the ground: stand on it, scrape along it, crash if it is hit hard; buildings on the island are solid
+    planetWorld.frameAt(_sp3.set(this.x, this.y, this.z), F);
+    const g2 = planetWorld.groundRs(this.x, this.y, this.z), h = F.alt - g2;
+    if (h < sp.gear) {
+      const vn = this.vx * U.x + this.vy * U.y + this.vz * U.z;
+      if (vn < -60) return this.crash('Hit the ground at ' + (-vn | 0) + ' m/s');
+      const push = sp.gear - h; this.x += F.up.x * push; this.y += F.up.y * push; this.z += F.up.z * push;
+      if (vn < 0) { this.vx -= F.up.x * vn; this.vy -= F.up.y * vn; this.vz -= F.up.z * vn; }
+      this.onGround = h < sp.gear + .6 && (this.throttle < .5 || speed0 < 30);
+      const f = Math.exp(-(this.throttle < .1 ? 3 : .6) * dt); this.vx *= f; this.vz *= f; this.vy *= f;
+    } else this.onGround = false;
+    if (this.onGround || h < sp.gear + 1) this._levelToGround(dt, planetWorld);
+    if ((this.speed > 4 || !this.onGround) && hitBuildings(this)) {
+      if (speed0 > 40) return this.crash('Flew into a building');
+      this.x -= this.vx * dt * 2; this.z -= this.vz * dt * 2; this.vx *= -.2; this.vy *= -.2; this.vz *= -.2;
+    }
+    this.airspeed = Math.hypot(this.vx, this.vy, this.vz); this.stall = false; this.canWarp = false;
+    qRot(this.q, 0, 0, 1, _v); this.pitch = Math.asin(clamp(_v[1], -1, 1)); this.yaw = Math.atan2(_v[0], _v[2]);
+    qRot(this.q, 1, 0, 0, _l); qRot(this.q, 0, 1, 0, _u); this.roll = Math.atan2(_l[1], _u[1]);
+    this.prop += dt * 30;
+    this.effects(dt);
+  }
+  // on the ground the ship settles flat on it: the heading kept, the up vector turned to the ground's normal
+  _levelToGround(dt, W) {
+    const n = _sf.up, f = qRot(this.q, 0, 0, 1, _f3);
+    let fx = f[0] - n.x * (f[0] * n.x + f[1] * n.y + f[2] * n.z), fy = f[1] - n.y * (f[0] * n.x + f[1] * n.y + f[2] * n.z), fz = f[2] - n.z * (f[0] * n.x + f[1] * n.y + f[2] * n.z);
+    const fl = Math.hypot(fx, fy, fz); if (fl < 1e-3) return; fx /= fl; fy /= fl; fz /= fl;
+    _bz.set(fx, fy, fz); _by.set(n.x, n.y, n.z); _bx.crossVectors(_by, _bz).normalize();          // left = up x forward
+    _qa.setFromRotationMatrix(_m4.makeBasis(_bx, _by, _bz));
+    const q = this.q, k = damp(onGroundRate(this), dt), t = [_qa.x, _qa.y, _qa.z, _qa.w];
+    const dot = q[0] * t[0] + q[1] * t[1] + q[2] * t[2] + q[3] * t[3], s = dot < 0 ? -1 : 1;
+    for (let i = 0; i < 4; i++) q[i] += (t[i] * s - q[i]) * k;
+    qNorm(q); this.om[0] *= .8; this.om[2] *= .8;
+  }
+  draw(buf, sh, dist) {
+    const P = this.sp, c = this.wrecked ? [.12, .11, .1] : P.color, t = this.wrecked ? c : P.trim, th = this.wrecked ? 0 : this.throttle, pu = this.pulseT || 0;
+    F.set(this.x, this.y, this.z, this.q);
+    const g = groundAt(this.x, this.z, this.y);
+    if (this.y - g < 60 && g > -20) sh.add(this.x, g, this.z, this.yaw, P.span * .4, P.len * .4, .5 * (1 - (this.y - g) / 60));
+    // a slim hull, a bubble canopy, swept wings with a blue stripe, twin tail fins and two engine pods at the back
+    part(buf, F, 0, 0, .2, 1.7, 1.15, 7.8, M.SOLID, c[0], c[1], c[2], null, 0, SH.CAPZ);
+    part(buf, F, 0, -.05, 4.6, 1.05, .8, 2.6, M.SOLID, c[0], c[1], c[2], null, 0, SH.ELL);
+    part(buf, F, 0, .62, 1.5, 1.15, .75, 3.0, M.GLASS, .15, .28, .4, null, 0, SH.ELL);
+    for (const s of [-1, 1]) {
+      qYPR(_wq, s * .5, 0, s * .06); part(buf, F, s * 3.5, -.1, -1.2, 6.2, .16, 3.0, M.SOLID, c[0], c[1], c[2], _wq);
+      qYPR(_wq, s * .5, 0, s * .06); part(buf, F, s * 3.5, -.02, -1.2, 5.2, .06, .7, M.EMIT, t[0], t[1], t[2], _wq);
+      part(buf, F, s * 1.3, .85, -3.5, .13, 1.7, 2.0, M.SOLID, t[0], t[1], t[2]);
+      part(buf, F, s * 1.35, -.1, -3.4, 1.0, .95, 3.6, M.METAL, .22, .23, .26, null, 0, SH.CAPZ);
+      const gl = (.25 + th * 1.2 + pu * 2) ;
+      part(buf, F, s * 1.35, -.1, -5.3, .75, .75, .5, M.EMIT, .3 + th * .5, .6 + th * .3, 1, null, 0, SH.CYLZ);
+      if (th > .05 || pu > .05) part(buf, F, s * 1.35, -.1, -5.5 - gl * 1.6, .6 + th * .4, .6 + th * .4, gl * 3.2, M.EMIT, .5 + pu * .5, .75 + pu * .2, 1, null, 0, SH.ELL);
+    }
+    if (pu > .1 && !this.wrecked) part(buf, F, 0, 0, -9 - pu * 22, 1.6, 1.6, 20 + pu * 40, M.EMIT, .55, .8, 1, null, 0, SH.ELL);            // the pulse-engine trail
+    if (dist < 400 && (this.onGround || this.agl < 60)) {                                                                                     // landing legs
+      for (const s of [-1, 1]) { part(buf, F, s * 1.2, -.9, .5, .12, 1.3, .12, M.METAL, .3, .3, .32, null, 0, SH.CYLY); part(buf, F, s * 1.2, -1.55, .5, .5, .1, .8, M.SOLID, .1, .1, .12); }
+      part(buf, F, 0, -.85, 3.2, .12, 1.2, .12, M.METAL, .3, .3, .32, null, 0, SH.CYLY); part(buf, F, 0, -1.45, 3.2, .4, .1, .6, M.SOLID, .1, .1, .12);
+    }
+  }
+}
+const _wq = [0, 0, 0, 1];
+const onGroundRate = s => (s.throttle < .05 ? 6 : 2.5);
+const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+function hitBuildings(s) {                                           // the nose and wingtips against the island's buildings
+  if (Math.hypot(s.x, s.z) > 3200 || bodyAt(s.x, s.y, s.z)) return false;
+  qRot(s.q, 0, 0, 1, _f3); qRot(s.q, 1, 0, 0, _l3);
+  const P = s.sp;
+  return hitPoint(s.x + _f3[0] * P.len * .5, s.y + _f3[1] * P.len * .5, s.z + _f3[2] * P.len * .5, .5) ||
+    hitPoint(s.x + _l3[0] * P.span * .45, s.y + _l3[1] * P.span * .45, s.z + _l3[2] * P.span * .45, .4) || hitPoint(s.x - _l3[0] * P.span * .45, s.y - _l3[1] * P.span * .45, s.z - _l3[2] * P.span * .45, .4);
 }

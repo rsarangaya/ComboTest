@@ -3,7 +3,7 @@
 // Heights are altitudes above local sea level, so the flight model never needs to know it is flying round a planet.
 import { S, groundAt, onRoad, cityAt } from './common.js';
 import { hitPoint } from './city.js';
-import { PLANET, CENTRE, lift, dirOf, frameDir, groundAlt, pointAlt, groundNormal, gravityAt, ISLAND_HALF } from './planet.js';
+import { PLANET, CENTRE, MOON, lift, dirOf, frameDir, groundAlt, pointAlt, groundNormal, gravityAt, bodyAt, ISLAND_HALF } from './planet.js';
 
 const R = PLANET.R, _d = [0, 0, 0];
 const paved = (x, z) => {
@@ -19,28 +19,36 @@ const onIsland = (px, py, pz) => {
   const x = _d[0] * R / _d[1], z = _d[2] * R / _d[1];
   return Math.abs(x) < ISLAND_HALF && Math.abs(z) < ISLAND_HALF ? [x, z] : null;
 };
+const _m = [0, 0, 0];
+const moonDir = (px, py, pz) => { const vx = px - MOON.pos[0], vy = py - MOON.pos[1], vz = pz - MOON.pos[2], r = Math.hypot(vx, vy, vz); _m[0] = vx / r; _m[1] = vy / r; _m[2] = vz / r; return r; };
 export const planetWorld = {
   sea: 0, G: { kind: 0 },
   frameAt(pos, F) {
+    this.sea = bodyAt(pos.x, pos.y, pos.z) ? -1e9 : 0;                                // the moon has no sea to ditch in
+    if (this.sea < 0) {                                            // near the moon: its centre, its up, its surface (smooth ground, no sea)
+      const r = moonDir(pos.x, pos.y, pos.z); F.up.set(_m[0], _m[1], _m[2]); const E = frameDir(_m[0], _m[1], _m[2]); F.east.set(E.ex, E.ey, E.ez); F.north.set(E.nx, E.ny, E.nz); F.alt = r - MOON.R; return;
+    }
     const r = dirOf(pos.x, pos.y, pos.z, _d); F.up.set(_d[0], _d[1], _d[2]);
     const E = frameDir(_d[0], _d[1], _d[2]); F.east.set(E.ex, E.ey, E.ez); F.north.set(E.nx, E.ny, E.nz);
     F.alt = r - R - lift(Math.acos(Math.max(-1, Math.min(1, _d[1]))));
   },
   gravityAt,
-  pointAlt,
+  pointAlt(px, py, pz) { return bodyAt(px, py, pz) ? moonDir(px, py, pz) - MOON.R : pointAlt(px, py, pz); },
   groundR(px, py, pz) {
+    if (bodyAt(px, py, pz)) { this.G.kind = 2; return 0; }
     const p = onIsland(px, py, pz);
     if (p) { this.G.kind = paved(p[0], p[1]) ? 1 : 0; return groundAt(p[0], p[1], pointAlt(px, py, pz)); }
     this.G.kind = 2; return groundAlt(px, py, pz);
   },
-  groundRs(px, py, pz) { const p = onIsland(px, py, pz); return Math.max(p ? groundAt(p[0], p[1], pointAlt(px, py, pz)) : groundAlt(px, py, pz), 0); },
+  groundRs(px, py, pz) { if (bodyAt(px, py, pz)) return 0; const p = onIsland(px, py, pz); return Math.max(p ? groundAt(p[0], p[1], pointAlt(px, py, pz)) : groundAlt(px, py, pz), 0); },
   groundNormal(px, py, pz, out) {
+    if (bodyAt(px, py, pz)) { moonDir(px, py, pz); out[0] = _m[0]; out[1] = _m[1]; out[2] = _m[2]; return out; }
     const p = onIsland(px, py, pz);
     if (p && paved(p[0], p[1])) { out[0] = 0; out[1] = 1; out[2] = 0; return out; }
     return groundNormal(px, py, pz, out);
   },
   collide(f) {                                                         // buildings only exist on the island
-    if (!onIsland(f.pos.x, f.pos.y, f.pos.z)) return null;
+    if (bodyAt(f.pos.x, f.pos.y, f.pos.z) || !onIsland(f.pos.x, f.pos.y, f.pos.z)) return null;
     if (f.onGround && f.groundSpeed < 10) return null;
     const P = f.spec, q = f.quat;
     for (let i = 0; i < P.hard.length - (f.onGround ? 1 : 0); i++) {

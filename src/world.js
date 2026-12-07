@@ -527,7 +527,7 @@ export function generate(progress = () => {}) {
   const C0 = CITIES[0];
   const spawns = {
     player: [C0.cx + 6, C0.y + .1, C0.cz + 14, Math.PI],
-    planes: [[-771, AIRPORT.y, -1292, Math.PI, 'trainer'], [-470, AIRPORT.y, -1330, Math.PI, 'trainer'], [-415, AIRPORT.y, -1330, Math.PI, 'stunt'], [-360, AIRPORT.y, -1330, Math.PI, 'jet']],
+    planes: [[-900, AIRPORT.y, -1330, Math.PI, 'ship'], [-771, AIRPORT.y, -1292, Math.PI, 'trainer'], [-470, AIRPORT.y, -1330, Math.PI, 'trainer'], [-415, AIRPORT.y, -1330, Math.PI, 'stunt'], [-360, AIRPORT.y, -1330, Math.PI, 'jet']],
     boats: [],
   };
   piers.forEach(([x, z, sd], k) => spawns.boats.push([x - sd * 30, z - 9.5, sd > 0 ? Math.PI / 2 : -Math.PI / 2, k % 3 === 1 ? 'fishing' : 'speed']));

@@ -7,6 +7,7 @@ export const PLANET = { R: 150000, g0: 9.81, name: 'Skyhaven' };
 PLANET.mu = PLANET.g0 * PLANET.R * PLANET.R;
 export const CENTRE = [0, -PLANET.R, 0];
 export const MOON = { name: 'Luna', R: 35000, dist: 900000, g0: 1.6, dir: [.55, .35, -.75] };
+MOON.mu = MOON.g0 * MOON.R * MOON.R; MOON.soi = MOON.R + 90000;
 { const l = Math.hypot(...MOON.dir); MOON.dir = MOON.dir.map(v => v / l); MOON.pos = [CENTRE[0] + MOON.dir[0] * MOON.dist, CENTRE[1] + MOON.dir[1] * MOON.dist, CENTRE[2] + MOON.dir[2] * MOON.dist]; }
 const R = PLANET.R, CX = CENTRE[0], CY = CENTRE[1], CZ = CENTRE[2];
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -107,7 +108,29 @@ export function groundNormal(px, py, pz, out) {
 }
 const GV = { g: PLANET.g0, x: 0, y: -1, z: 0 };
 /** Gravity: radial toward the centre, falling with the square of the distance above the surface. */
-export function gravityAt(x, y, z) { const vx = x - CX, vy = y - CY, vz = z - CZ, r = Math.hypot(vx, vy, vz); GV.g = r > R ? PLANET.mu / (r * r) : PLANET.g0; GV.x = -vx / r; GV.y = -vy / r; GV.z = -vz / r; return GV; }
+export function gravityAt(x, y, z) {
+  const vx = x - CX, vy = y - CY, vz = z - CZ, r = Math.hypot(vx, vy, vz), gp = r > R ? PLANET.mu / (r * r) : PLANET.g0;
+  let gx = -vx / r * gp, gy = -vy / r * gp, gz = -vz / r * gp;
+  const mx = x - MOON.pos[0], my = y - MOON.pos[1], mz = z - MOON.pos[2], rm = Math.hypot(mx, my, mz);
+  if (rm < 6e5) { const gm = rm > MOON.R ? MOON.mu / (rm * rm) : MOON.g0; gx -= mx / rm * gm; gy -= my / rm * gm; gz -= mz / rm * gm; }          // the moon pulls too, once you are anywhere near it
+  const g = Math.hypot(gx, gy, gz) || 1e-9; GV.g = g; GV.x = gx / g; GV.y = gy / g; GV.z = gz / g; return GV;
+}
+/** Which body is the local one: 0 the planet, 1 the moon (inside its sphere of influence). */
+export function bodyAt(x, y, z) { return Math.hypot(x - MOON.pos[0], y - MOON.pos[1], z - MOON.pos[2]) < MOON.soi ? 1 : 0; }
+/** The centre of the local body (planet, or the moon inside its sphere of influence). */
+export const centreFor = (x, y, z) => (bodyAt(x, y, z) ? MOON.pos : CENTRE);
+/** Orbit round the local body: apoapsis and periapsis heights above its surface, eccentricity, period; escape when the orbit is open. */
+export function orbitOf(px, py, pz, vx, vy, vz) {
+  const moon = bodyAt(px, py, pz), c = moon ? MOON.pos : CENTRE, mu = moon ? MOON.mu : PLANET.mu, Rb = moon ? MOON.R : R;
+  const rx = px - c[0], ry = py - c[1], rz = pz - c[2], r = Math.hypot(rx, ry, rz), v2 = vx * vx + vy * vy + vz * vz;
+  const hx = ry * vz - rz * vy, hy = rz * vx - rx * vz, hz = rx * vy - ry * vx, h2 = hx * hx + hy * hy + hz * hz, eps = v2 / 2 - mu / r;
+  const e = Math.sqrt(Math.max(0, 1 + 2 * eps * h2 / (mu * mu)));
+  if (eps >= 0) return { moon, escape: true, e, pe: h2 / (mu * (1 + e)) - Rb };
+  const a = -mu / (2 * eps);
+  return { moon, escape: false, e, ap: a * (1 + e) - Rb, pe: a * (1 - e) - Rb, period: 2 * Math.PI * Math.sqrt(a * a * a / mu) };
+}
+/** Height above the nearest body's surface (for depth ranges and the camera). */
+export function nearestAlt(x, y, z) { const a = Math.hypot(x - CX, y - CY, z - CZ) - R, b = Math.hypot(x - MOON.pos[0], y - MOON.pos[1], z - MOON.pos[2]) - MOON.R; return Math.min(a, b); }
 /** A point at plane coordinates (x, z) and height h above sea level: on the island this is just (x, h, z). */
 export function surfacePoint(x, z, h = 0, out = [0, 0, 0]) {
   const dx = x, dy = R, dz = z, l = Math.hypot(dx, dy, dz), a = Math.atan2(Math.hypot(x, z), R), r = R + lift(a) + h;

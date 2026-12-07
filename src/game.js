@@ -2,7 +2,7 @@
 import { createGfx, UBO_FLOATS } from './gfx.js';
 import { HALF, N, GRID, M } from './world.js';
 import { PlanetView, PLANET_VERT_CAP, PLANET_INDEX_CAP } from './planetview.js';
-import { PLANET, CENTRE, pointAlt, surfacePoint } from './planet.js';
+import { PLANET, CENTRE, MOON, pointAlt, surfacePoint, centreFor, nearestAlt, bodyAt } from './planet.js';
 import { planetWorld } from './planetworld.js';
 import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp, lerp, rr, wrapA, damp, initTrunks, pushTrunks, initGround, groundAt, water, cityAt, toast, terrainAt } from './common.js';
 import { drawShopSigns, damageOf, restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
@@ -565,6 +565,20 @@ function updateCamera(dt) {
   if (S.mode === 'plane' && v) {
     qRot(v.q, 0, 0, 1, _f3); const f = _f3; const u = qRot(v.q, 0, 1, 0, _u3);
     if (tap('view')) cam.cockpit = !cam.cockpit;
+    if (v.sp.starship) {                                                  // the starship's camera rides on the ship's own frame: behind and above, rolling with it
+      const sp = v.airspeed, boost = clamp(sp / 4000, 0, 1) * 18 + (v.pulseT || 0) * 14;
+      cam.fov = lerp(cam.fov, cam.cockpit ? 85 : 66 + boost, damp(3, dt));
+      const nr = clamp(nearestAlt(v.x, v.y, v.z) * .00008, .3, 40), back = cam.cockpit ? -1.2 : Math.max(15 + (v.pulseT || 0) * 6, nr * 2 + 12), up = cam.cockpit ? .75 : 3.6;
+      let ex2 = v.x - f[0] * back + u[0] * up, ey2 = v.y - f[1] * back + u[1] * up, ez2 = v.z - f[2] * back + u[2] * up;
+      if (Math.hypot(ex2, ez2) > 3500 || bodyAt(ex2, ey2, ez2)) {
+        const alt = pointAlt(ex2, ey2, ez2), gnd = planetWorld.groundRs(ex2, ey2, ez2);
+        if (alt < gnd + .8) { const cc = centreFor(ex2, ey2, ez2), l = Math.hypot(ex2 - cc[0], ey2 - cc[1], ez2 - cc[2]), kk = (gnd + .8 - alt) / l; ex2 += (ex2 - cc[0]) * kk; ey2 += (ey2 - cc[1]) * kk; ez2 += (ez2 - cc[2]) * kk; }
+      } else ey2 = Math.max(ey2, groundAt(ex2, ez2, ey2) + .8);
+      cam.x = ex2; cam.y = ey2; cam.z = ez2;
+      const lx = v.x + f[0] * 40 - ex2, ly = v.y + f[1] * 40 - ey2, lz = v.z + f[2] * 40 - ez2, ll = Math.hypot(lx, ly, lz) || 1;
+      cam.dir[0] = lx / ll; cam.dir[1] = ly / ll; cam.dir[2] = lz / ll; cam.up[0] = u[0]; cam.up[1] = u[1]; cam.up[2] = u[2];
+      return;
+    }
     if (cam.cockpit) {
       cam.x = v.x + u[0] * 1.3 + f[0] * .6; cam.y = v.y + u[1] * 1.3 + f[1] * .6; cam.z = v.z + u[2] * 1.3 + f[2] * .6;
       const ly = cam.free > 0 ? cam.yaw - v.yaw : 0;
@@ -645,8 +659,8 @@ function fillUniforms(aspect, indoor) {
   const v = [rx, ux, -f[0], 0, ry, uy, -f[1], 0, rz, uz, -f[2], 0, -(rx * ex + ry * ey + rz * ez), -(ux * ex + uy * ey + uz * ez), (f[0] * ex + f[1] * ey + f[2] * ez), 1];
   const fy = 1 / Math.tan(cam.fov * Math.PI / 360), fxp = fy / aspect;
   // the planet is 150 km across: from high up the near plane has to move out (depth precision depends on it), and the far plane reaches the moon's neighbourhood
-  const eyeR = Math.hypot(ex - CENTRE[0], ey - CENTRE[1], ez - CENTRE[2]), altE = eyeR - PLANET.R;
-  const near = indoor ? .08 : clamp(altE * .00025, .3, 150), far = 2.5e6;
+  const altE = nearestAlt(ex, ey, ez);
+  const near = indoor ? .08 : clamp(altE * .00008, .3, 40), far = 2.5e6;
   const p = _proj; p.fill(0);
   p[0] = fxp; p[5] = fy; p[11] = -1;
   if (gfx.reversedZ) { p[10] = 0; p[14] = near; } else { p[10] = (far + near) / (near - far); p[14] = 2 * far * near / (near - far); }
@@ -706,6 +720,19 @@ const HINTS = {
 };
 let promptFor = null;
 // the planet at a glance: climb to 140 km at circular-orbit speed (nothing there has any air, so the plane just coasts round the world), and back again
+const spd = m => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 1 : 2) + '<span class="u"> km/s</span>' : m.toFixed(0) + '<span class="u"> m/s</span>');
+const dst = m => (Math.abs(m) >= 10000 ? (m / 1000).toFixed(Math.abs(m) >= 1e5 ? 0 : 1) + ' km' : m.toFixed(0) + ' m');
+function starHud(v) {
+  const moon = bodyAt(v.x, v.y, v.z), alt = v.alt, dm = Math.hypot(v.x - MOON.pos[0], v.y - MOON.pos[1], v.z - MOON.pos[2]) - MOON.R;
+  const where = moon ? 'Luna' : alt > 90000 ? 'space' : alt > 25000 ? 'upper atmosphere' : 'Skyhaven';
+  let h = `<div class="v">${spd(v.airspeed)}</div><div class="row">ALT ${dst(alt)} · ${where}</div>`;
+  if (!moon && alt > 60000) h += `<div class="row">Luna ${dst(dm)}${v.pulse ? '' : ' · hold Space to pulse'}</div>`;
+  h += `<div class="row">THR ${(v.throttle * 100).toFixed(0)}%${v.pulse ? ' · <b style="color:#7fd3ff">PULSE</b>' : ''} · ASSIST ${v.assist ? 'ON' : 'OFF'}</div>`;
+  if (v.onGround) h += '<div class="row">' + (v.throttle < .03 ? 'landed: push the throttle to take off' : 'lifting off') + '</div>';
+  else if (v.agl < 40 && v.throttle < .03) h += '<div class="row">landing…</div>';
+  else if (v.airspeed > v.speedLimit * .98 && v.speedLimit < 20000) h += '<div class="row" style="color:#ffcf6b">slowing for the ground</div>';
+  return h;
+}
 function planeOrbitJump(v) {
   const alt = pointAlt(v.x, v.y, v.z);
   if (alt < 20000) {
@@ -774,7 +801,8 @@ function updateHud(stats) {
     if (v.kind === 'plane') {
       const altS = pointAlt(v.x, v.y, v.z), agl = altS - planetWorld.groundRs(v.x, v.y, v.z);
       const aid = landingAid(v);
-      html = `<div class="v">${(v.airspeed * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">ALT ${altS > 9999 ? (altS / 1000).toFixed(1) + ' km' : altS.toFixed(0) + ' m'} · AGL ${agl > 9999 ? (agl / 1000).toFixed(1) + ' km' : agl.toFixed(0) + ' m'}</div><div class="row">THR ${(v.throttle * 100).toFixed(0)}% · ${v.sp.name}</div>` + `<div class="row">FLAPS ${['UP', '10°', '20°', '30°'][Math.round((v.flapsSet || 0) * 3)]} · ASSIST ${['OFF', 'LEVEL', 'FULL'][v.assist ?? 2]}</div>` + (v.stall ? '<div class="warn">STALL</div>' : '') + (v.onGround ? '<div class="row">on the ground</div>' : '') + aid;
+      if (v.sp.starship) html = starHud(v);
+      else html = `<div class="v">${(v.airspeed * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">ALT ${altS > 9999 ? (altS / 1000).toFixed(1) + ' km' : altS.toFixed(0) + ' m'} · AGL ${agl > 9999 ? (agl / 1000).toFixed(1) + ' km' : agl.toFixed(0) + ' m'}</div><div class="row">THR ${(v.throttle * 100).toFixed(0)}% · ${v.sp.name}</div>` + `<div class="row">FLAPS ${['UP', '10°', '20°', '30°'][Math.round((v.flapsSet || 0) * 3)]} · ASSIST ${['OFF', 'LEVEL', 'FULL'][v.assist ?? 2]}</div>` + (v.stall ? '<div class="warn">STALL</div>' : '') + (v.onGround ? '<div class="row">on the ground</div>' : '') + aid;
     } else {
       const sp = v.kind === 'car' ? (v.vx * Math.sin(v.yaw) + v.vz * Math.cos(v.yaw)) : v.v;
       html = `<div class="v">${Math.abs(sp * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">${v.kind === 'car' ? v.style + (v.st.body === 'moto' ? '' : ' · gear ' + (Math.abs(sp) < .5 ? 'N' : sp < -.5 ? 'R' : Math.min(6, 1 + (sp / v.st.max * 6.2 | 0)))) : v.type}${v.hp < 60 ? ` · <span class="warn">damage ${(100 - v.hp).toFixed(0)}%</span>` : ''}</div>`;
@@ -1045,9 +1073,10 @@ function frame(now) {
       { const gnd = v.onGround, st = (cur, tgt, build, ret) => tgt !== 0 ? cur + clamp(tgt - cur, -build * dt, build * dt) : cur + clamp(-cur, -ret * dt, ret * dt);
         planeStick.pitch = st(planeStick.pitch, k('back') - k('forward'), gnd ? 2.4 : 3.2, gnd ? 4.5 : 8); planeStick.roll = st(planeStick.roll, k('right') - k('left'), gnd ? 2.4 : 3.2, gnd ? 4.5 : 8); planeStick.yaw = st(planeStick.yaw, k('rudderRight') - k('rudderLeft'), gnd ? 3 : 3.2, gnd ? 4.5 : 8); }
       planeCtl.pitch = planeStick.pitch; planeCtl.roll = planeStick.roll; planeCtl.yaw = planeStick.yaw;
-      if (tap('orbit')) planeOrbitJump(v);
+      if (tap('orbit') && !v.sp.starship) planeOrbitJump(v);
       if (tap('flaps')) { v.flapsSet = ((Math.round(v.flapsSet * 3) + 1) % 4) / 3; toast('Flaps ' + ['UP', '10°', '20°', '30°'][Math.round(v.flapsSet * 3)], 1); }
-      if (tap('assist')) { v.assist = (v.assist + 1) % 3; toast(['Assist OFF: full manual', 'Assist: wings level', 'Assist: full (level and pitch hold)'][v.assist], 1.6); }
+      if (tap('assist') && v.sp.starship) { v.assist = v.assist ? 0 : 1; toast(v.assist ? 'Assist ON: the ship levels itself' : 'Assist OFF: full manual', 1.4); }
+      else if (tap('assist')) { v.assist = (v.assist + 1) % 3; toast(['Assist OFF: full manual', 'Assist: wings level', 'Assist: full (level and pitch hold)'][v.assist], 1.6); }
       planeCtl.throttle = S.throttle; planeCtl.brake = !!k('jump');
       if (env.storm > .2 && !v.onGround) { const g = env.storm * (.35 + .25 * Math.sin(S.t * 1.7)); planeCtl.pitch += Math.sin(S.t * 3.1) * Math.sin(S.t * .7) * g; planeCtl.roll += Math.sin(S.t * 2.3 + 1) * g; }
       v.step(dt, planeCtl);
@@ -1066,7 +1095,7 @@ function frame(now) {
       if (v.kind === 'car' && v.sink > 3) { toast('Sank!', 2, 'bad'); exitVehicle(); S.mode = 'swim'; }
       if (tap('horn') && S.sound) S.sound.horn(v);
     }
-    if (tap('vehicle') && S.vehicle) exitVehicle();
+    if (tap('vehicle') && S.vehicle) { const sv = S.vehicle; if (sv.kind === 'plane' && sv.sp.starship && !(sv.onGround && sv.speed < 3)) toast('Land the ship before you get out', 1.8); else exitVehicle(); }
   } else {
     if (fight.jack) { if (!stepJack(dt, P, c => enterVehicle(c, true))) P.vx = P.vz = 0; }
     else if (P.downT > 0) { P.downT -= dt; P.vx = P.vz = 0; P.pose = POSE.LIE; fight.move = null; }
