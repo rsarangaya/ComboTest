@@ -1221,8 +1221,8 @@ function frame(now) {
     drawTraffic(dyn, cam.x, cam.z);
     drawQuests(dyn, shadows, cam.x, cam.z);
     if (S.mode !== 'inside') drawShopSigns(dyn, cam.x, cam.z, S.t);
-    { const sv = S.vehicle;                                                          // speed lines when you are really moving: planes and the starship from about 100 m/s, cars from about 30
-      if (sv && (sv.kind === 'plane' || (sv.kind === 'car' && !sv.wrecked))) {
+    { const sv = S.vehicle;                                                          // speed lines for planes and the starship from about 100 m/s (none on cars)
+      if (sv && sv.kind === 'plane') {
         const sp = sv.kind === 'plane' ? sv.airspeed : Math.hypot(sv.vx, sv.vy, sv.vz), st = sv.kind === 'plane' ? smooth01(90, 380, sp) * (sv.sp.starship ? 1 : .8) : smooth01(32, 62, sp) * .45;
         drawSpeedFx(dyn, cam.x, cam.y, cam.z, sv.vx, sv.vy, sv.vz, st, sv.sp?.starship && (sv.alt > 60000 || bodyAt(sv.x, sv.y, sv.z)));
       } else drawSpeedFx(dyn, 0, 0, 0, 0, 0, 0, 0, false); }
