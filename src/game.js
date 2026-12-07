@@ -1354,7 +1354,7 @@ const CHEATS = {
   weewoohp: (x, z, yaw) => { summonCar('ambulance', x, z, yaw); return 'Ambulance summoned'; },
   woosh: (x, z, yaw) => { const p = new Plane(x, 0, z, yaw, 'trainer'); p.parked = true; S.vehicles.push(p); return 'Plane summoned: ' + keyOf('vehicle') + ' to board'; },
   letmebreathe: () => { suit.inf = !suit.inf; suit.o2 = 100; return suit.inf ? 'Space suit: unlimited oxygen' : 'Space suit: oxygen back to normal'; },
-  brrrt: () => { S.arms.rifle = true; addAmmo('rifle', 160); P.weapon = 'rifle'; return 'Rifle in your hands: ' + ammoOf('rifle') + ' rounds'; },
+  brrrt: () => { S.arms.launcher = true; S.arms.bat = true; for (const id of Object.keys(GUNS)) { S.arms[id] = true; addAmmo(id, GUNS[id].pack * 4); } P.weapon = 'rifle'; return 'Every weapon, full of ammo (keys 1-7). Rifle in hand'; },
 };
 const CHEAT_AHEAD = { spacecowboy: 24, vrooom: 7, weewoo: 7, weewoohp: 8, woosh: 26 };       // metres in front of you (the ship and the plane are big)
 function runCheat(code) {
