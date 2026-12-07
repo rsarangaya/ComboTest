@@ -271,6 +271,12 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
   if (dist < 30) part(buf, H, 0, .035 * h, .04, .19, .1, .18, M.SOLID, k[0], k[1], k[2], null, 0, SH.ELL);       // jaw and chin
   if (L.beard && dist < 30) part(buf, H, 0, .03 * h, .07, .2, .12, .15, M.SOLID, r[0], r[1], r[2], null, 0, SH.ELL);
   if (L.cap) { part(buf, H, 0, .22 * h, .0, .27, .08, .29, M.SOLID, .7, .15, .15, null, 0, SH.ELL); part(buf, H, 0, .17 * h, .16, .22, .02, .14, M.SOLID, .62, .12, .12); }
+  if (L.suit) {                                                                                       // the space suit: a glass helmet with a collar ring, and a pack with two tanks
+    part(buf, H, 0, .06 * h, .01, .52, .52, .54, M.GLASS, .5, .66, .82, null, 0, SH.ELL);
+    part(buf, H, 0, -.15 * h, 0, .46, .09, .46, M.SOLID, .85, .85, .9, null, 0, SH.ELL);
+    part(buf, F, 0, 1.22 * h, -.27 * h, .42, .6, .2, M.SOLID, .86, .86, .9);
+    part(buf, F, -.12, 1.25 * h, -.42 * h, .13, .5, .13, M.METAL, .55, .62, .7, null, 0, SH.CYLY); part(buf, F, .12, 1.25 * h, -.42 * h, .13, .5, .13, M.METAL, .55, .62, .7, null, 0, SH.CYLY);
+  }
   if (L.specs && dist < 14) { for (const sx of [-.056, .056]) part(buf, H, sx, .12 * h, .128, .075, .06, .012, M.SOLID, .1, .1, .12); part(buf, H, 0, .125 * h, .128, .03, .012, .012, M.SOLID, .1, .1, .12); }
   // things in the hands: umbrella (raised arm), cane (left hand), bag (right hand), each placed at the real hand position
   const twh = near ? tw : 0, ebs = bendOf(pose);

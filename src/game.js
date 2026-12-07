@@ -2,6 +2,7 @@
 import { createGfx, UBO_FLOATS } from './gfx.js';
 import { HALF, N, GRID, M } from './world.js';
 import { drawSpeedFx } from './speedfx.js';
+import { round, suit, enterRound, leaveRound, stepRound, playerQuat, roundCamera, stepSuit } from './roundwalk.js';
 import { PlanetView, PLANET_VERT_CAP, PLANET_INDEX_CAP } from './planetview.js';
 import { PLANET, CENTRE, MOON, pointAlt, surfacePoint, centreFor, nearestAlt, bodyAt } from './planet.js';
 import { planetWorld } from './planetworld.js';
@@ -125,7 +126,7 @@ S.bust = () => {
   if (P.hp <= 0) return;
   const fine = Math.min(Q.money, Math.max(25, Math.round(Q.money * .2)));
   Q.money -= fine; P.hp = Math.max(P.hp, 60); P.hurtT = 0; P.downT = 0; fight.move = null;
-  clearWanted();
+  clearWanted(); leaveRound();
   const v = S.vehicle; if (v) exitVehicle();
   if (S.mode === 'inside') leaveBuilding();
   let st = null, bd = 1e9;
@@ -136,7 +137,7 @@ S.bust = () => {
   toast(`Busted! Fined $${fine}. Released outside ${st ? st.name : 'the station'}.`, 4.5, 'bad');
 };
 function knockedOut() {
-  clearWanted();
+  clearWanted(); leaveRound();
   const lost = Math.min(Q.money, Math.max(10, Math.round(Q.money * .15)));
   Q.money -= lost; P.hp = 60; P.hurtT = 0; P.downT = 0; fight.move = null;
   if (S.mode === 'inside') leaveBuilding();
@@ -230,6 +231,7 @@ function localOf(v, x, z, out) {           // (left, forward) in the vehicle's f
 }
 const _lo = [0, 0];
 function nearestVehicle() {
+  if (round.on) { const s = round.ship; return s && !s.wrecked && Math.hypot(s.x - P.x, s.y - P.y, s.z - P.z) < 9 ? s : null; }
   let best = null, bd = 3.2;
   for (const v of S.vehicles) {
     if (v.gone || v.wrecked || v.sink || (v.kind === 'plane' && !v.onGround) || v.ai?.kind === 'circle') continue;
@@ -245,7 +247,7 @@ function enterVehicle(v, jacked = false) {
   // somebody is driving it: stop them, pull them out first
   if (v.kind === 'car' && v.ai && !v.ai.parked && v.driver === 'ai' && !jacked) { startJack(v); return; }
   v.ai = v.kind === 'car' ? null : v.ai;
-  v.driver = 'player'; v.parked = false;
+  v.driver = 'player'; v.parked = false; leaveRound();
   S.vehicle = v; S.mode = v.kind; P.deck = null; P.chute = false;
   if (v.kind === 'plane') S.throttle = 0;
   cam.free = 0; if (v.sp && v.sp.starship) { cam.yaw = 0; cam.pitch = 0; }                      // the starship's camera angles are offsets from behind the ship
@@ -253,6 +255,11 @@ function enterVehicle(v, jacked = false) {
 }
 function exitVehicle() {
   const v = S.vehicle; if (!v) return;
+  if (v.kind === 'plane' && v.sp.starship && (bodyAt(v.x, v.y, v.z) || Math.hypot(v.x, v.z) > 3300)) {          // away from the island: step out onto the round ground
+    v.driver = null; v.parked = true; S.vehicle = null; S.mode = 'foot'; enterRound(P, v); P.yaw = 0; cam.pitch = -.1;
+    toast(bodyAt(v.x, v.y, v.z) ? 'Space suit on. Luna has no air: mind your oxygen' : 'Out on Skyhaven, a long way from home', 3);
+    if (S.sound) S.sound.door(); return;
+  }
   const [hw] = dims(v);
   const lx = Math.cos(v.yaw), lz = -Math.sin(v.yaw);
   if (v.kind === 'plane' && (!v.onGround || v.speed > 6)) {           // bail out
@@ -341,6 +348,20 @@ function trackTut(dt) {
   if (Math.hypot(P.vx, P.vz) > 6.5 && P.ground) t.ran += dt;
   if (!P.ground && P.vy > 2) t.jumped = 1;
   if (fight.move === 'punch') t.punched = 1; else if (fight.move === 'kick') t.kicked = 1;
+}
+// on the round ground (the planet away from the island, and the moon): the same controls, a local up, real gravity, and the suit's oxygen
+function stepRoundMode(dt) {
+  const speed = stepRound(P, dt, { fwd: k('forward') - k('back'), side: k('right') - k('left'), run: !!k('run'), jump: tap('jump') }, cam.yaw);
+  P.ph += stride(speed, dt);
+  P.pose = !P.ground ? POSE.JUMP : speed > 6 ? POSE.RUN : speed > .4 ? POSE.WALK : POSE.IDLE;
+  const was = suit.o2;
+  if (stepSuit(dt, round.moon)) {                                                   // no air and no oxygen left
+    P.hp = Math.max(0, P.hp - dt * 14); P.hurtT = 0; S.hurtFlash = .6;
+    if (P.hp <= 0) { toast('You ran out of oxygen', 3, 'bad'); knockedOut(); }
+  } else if (round.moon && !suit.inf) {
+    if (was > 25 && suit.o2 <= 25) toast('Oxygen low: back to the ship', 3, 'bad');
+    if (was > 10 && suit.o2 <= 10) toast('Oxygen critical!', 3, 'bad');
+  }
 }
 function stepFoot(dt) {
   const fwd = k('forward') - k('back'), side = k('right') - k('left');
@@ -564,6 +585,7 @@ function updateCamera(dt) {
   if (mdx || mdy) { cam.yaw -= mdx * sens; cam.pitch = clamp(cam.pitch - mdy * sens, -1.45, 1.3); cam.free = 2; lastMouse = S.t; }
   mdx = mdy = 0;
   cam.free -= dt;
+  if (round.on && S.mode === 'foot') { roundCamera(cam, P, dt); return; }
   let tx, ty, tz, dist, upx = 0, upy = 1, upz = 0;
   const v = S.vehicle;
   if (S.mode === 'plane' && v) {
@@ -699,6 +721,9 @@ function fillUniforms(aspect, indoor) {
 
 // ───────────────────────── drawing the player ─────────────────────────
 const F = new Frame(), _q = [0, 0, 0, 1];
+const _pq = [0, 0, 0, 1];
+let _sl = null;
+const suitLook = () => _sl || (_sl = Object.assign(Object.create(P.look), { shirt: [.93, .93, .96], pants: [.86, .87, .92], slv: true, long: false, top: 0, pack: false, belt: true, cap: false, specs: false, hs: 0, suit: true }));       // the space suit: white, with a helmet and a pack (life.js)
 function drawPlayer(buf, sh) {
   if (S.vehicle) return;
   const d = Math.hypot(P.x - cam.x, P.y - cam.y, P.z - cam.z);
@@ -706,6 +731,7 @@ function drawPlayer(buf, sh) {
   const armed = S.mode === 'foot' && P.downT <= 0 && (GUNS[P.weapon] || P.weapon === 'bat' || P.weapon === 'launcher');
   P.look.hold = armed ? P.weapon : null; P.look.aim = P.aim;                    // drawPerson poses the arms around the weapon and builds it in the hand
   if (P.downT > 0) drawGetUp(buf, sh, P.look, P.x, P.y, P.z, P.yaw, P.downT < 1.8 ? 1 - P.downT / 1.8 : 0, d);       // down, then the keyed get-up over the last 1.8 s
+  else if (round.on) drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, suit.worn ? suitLook() : P.look, d, playerQuat(P, _pq));
   else if (!drawFighter(buf, sh, P, P.look)) drawPerson(buf, sh, P.x, P.y, P.z, P.yaw, P.pose, P.ph, P.look, d);
   if (P.chute) {
     qYaw(_q, P.yaw); F.set(P.x, P.y, P.z, _q);
@@ -721,6 +747,8 @@ const show = (el, on) => { if (el._on !== on) { el._on = on; el.classList.toggle
 let showPerf = true;
 function placeName() {
   if (S.mode === 'inside') return S.inside.name;
+  if (round.on) return round.moon ? 'Luna' : 'Skyhaven';
+  { const hv = S.vehicle || P; if (bodyAt(hv.x, hv.y, hv.z)) return 'Luna'; }
   const c = cityAt(P.x, P.z, 40);
   if (c) return c.name;
   if (Math.abs(P.x - w.airport.x) < 600 && Math.abs(P.z - w.airport.z) < 160) return 'Northfield Airport';
@@ -1116,11 +1144,11 @@ function frame(now) {
       if (tap('horn') && S.sound) S.sound.horn(v);
     }
     if (tap('vehicle') && S.vehicle) { const sv = S.vehicle; if (sv.kind === 'plane' && sv.sp.starship && !(sv.onGround && sv.speed < 3)) toast('Land the ship before you get out', 1.8);
-      else if (sv.kind === 'plane' && sv.sp.starship && (bodyAt(sv.x, sv.y, sv.z) || Math.hypot(sv.x, sv.z) > 3300)) toast(bodyAt(sv.x, sv.y, sv.z) ? 'No air on Luna: stay aboard' : 'Out here the ground is still wild: get out back on the island', 2.4);
       else exitVehicle(); }
   } else {
     if (fight.jack) { if (!stepJack(dt, P, c => enterVehicle(c, true))) P.vx = P.vz = 0; }
     else if (P.downT > 0) { P.downT -= dt; P.vx = P.vz = 0; P.pose = POSE.LIE; fight.move = null; }
+    else if (round.on) stepRoundMode(dt);
     else stepFoot(dt);
     stepFight(dt, P);
     const dn = P.downT > 0;
@@ -1302,6 +1330,7 @@ const CHEATS = {
   weewoo: (x, z, yaw) => { summonCar('police', x, z, yaw); return 'Police car summoned'; },
   weewoohp: (x, z, yaw) => { summonCar('ambulance', x, z, yaw); return 'Ambulance summoned'; },
   woosh: (x, z, yaw) => { const p = new Plane(x, 0, z, yaw, 'trainer'); p.parked = true; S.vehicles.push(p); return 'Plane summoned: ' + keyOf('vehicle') + ' to board'; },
+  letmebreathe: () => { suit.inf = !suit.inf; suit.o2 = 100; return suit.inf ? 'Space suit: unlimited oxygen' : 'Space suit: oxygen back to normal'; },
   brrrt: () => { S.arms.rifle = true; addAmmo('rifle', 160); P.weapon = 'rifle'; return 'Rifle in your hands: ' + ammoOf('rifle') + ' rounds'; },
 };
 const CHEAT_AHEAD = { spacecowboy: 24, vrooom: 7, weewoo: 7, weewoohp: 8, woosh: 26 };       // metres in front of you (the ship and the plane are big)
@@ -1312,3 +1341,12 @@ function runCheat(code) {
   const msg = fn(h.x + Math.sin(yaw) * d, h.z + Math.cos(yaw) * d, yaw);
   toast(msg, 2.6, 'good');
 }
+
+// ───────────────────────── the space suit's oxygen ─────────────────────────
+const o2El = document.createElement('div'); o2El.id = 'o2'; o2El.className = 'hidden'; o2El.innerHTML = '<span>O₂</span><i><b></b></i><em></em>'; document.body.append(o2El);
+const o2Bar = o2El.querySelector('b'), o2Txt = o2El.querySelector('em');
+setInterval(() => {
+  const showIt = running && round.on && (round.moon || suit.o2 < 99.5);
+  o2El.classList.toggle('hidden', !showIt); if (!showIt) return;
+  const p = suit.inf ? 100 : suit.o2; o2Bar.style.width = p.toFixed(0) + '%'; o2Bar.style.background = p < 20 ? '#ff5a4a' : p < 45 ? '#ffcf3b' : '#7fd3ff'; o2Txt.textContent = suit.inf ? 'unlimited' : p.toFixed(0) + '%';
+}, 200);
