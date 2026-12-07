@@ -4,11 +4,11 @@
 // Also the space suit: worn in a vacuum, it has an oxygen supply that drains on the moon and is refilled by air or the ship.
 import { S, clamp, damp } from './common.js';
 import { planetWorld } from './planetworld.js';
-import { bodyAt, MOON } from './planet.js';
+import { bodyAt, MOON, gravityAt } from './planet.js';
 import { Vector3, Matrix4, Quaternion } from './fmath.js';
 
-export const round = { on: false, eva: false, look: new Vector3(0, 0, 1), ship: null, up: new Vector3(0, 1, 0), east: new Vector3(1, 0, 0), north: new Vector3(0, 0, -1), moon: false, g: 9.81 };
-export const suit = { o2: 100, inf: false, worn: false, warned: 0 };
+export const round = { on: false, eva: false, tether: true, burned: false, impact: 0, look: new Vector3(0, 0, 1), ship: null, up: new Vector3(0, 1, 0), east: new Vector3(1, 0, 0), north: new Vector3(0, 0, -1), moon: false, g: 9.81 };
+export const suit = { o2: 100, inf: false, worn: false, warned: 0, heat: 0, chute: 0 };
 const _p = new Vector3(), _fr = { up: new Vector3(), east: new Vector3(), north: new Vector3(), alt: 0 }, _b = new Vector3(), _bx = new Vector3(), _bz = new Vector3(), _m = new Matrix4(), _q = new Quaternion();
 const mat = { sea: 0 };
 
@@ -18,7 +18,7 @@ export function frameAtPlayer(P) {
 }
 /** Step out onto the ground next to a landed ship. */
 export function enterRound(P, ship, eva = false) {
-  round.on = true; round.ship = ship; round.eva = eva; P.vx = P.vy = P.vz = 0; P.ground = true; P.deck = null; P.chute = false;
+  round.on = true; round.ship = ship; round.eva = eva; round.tether = true; round.burned = false; round.impact = 0; suit.heat = 0; suit.chute = 0; P.vx = P.vy = P.vz = 0; P.ground = true; P.deck = null; P.chute = false;
   frameAtPlayer(ship);                                                           // the ship's own up
   const left = new Vector3(1, 0, 0);
   // two and a half metres to the ship's left, along the ground
@@ -65,10 +65,12 @@ export function stepRound(P, dt, inp, camYaw, camPitch = 0) {
 }
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
-/** Floating outside the ship in space: no gravity, thrusters from the suit. W/S forward and back along where you look, A/D sideways, Space up, Ctrl down,
- *  Shift for a burst; the speed settles to what you ask for, so letting go brings you to rest. A tether pulls you home when you drift too far. */
+/** Floating outside the ship. Tethered (the default): no gravity, thrusters that settle to the speed you ask for, a line that pulls you home beyond 220 m.
+ *  Tether released: the suit has real mass. Gravity from the planet and the moon pulls you down, the thrusters push (14 m/s2, 40 with Shift), air drags on you
+ *  (a body falls at about 55 m/s near the ground), reentry heats the suit (rho x v cubed) and burns you up if it gets too hot, a chute opens at 5 km and
+ *  brings you down gently, and touching the ground hands you over to ordinary walking. */
 function stepEva(P, dt, inp, camYaw, camPitch) {
-  frameAtPlayer(P); const U = round.up, E = round.east, S2 = _b.copy(round.north).negate();
+  const alt0 = frameAtPlayer(P); const U = round.up, E = round.east, S2 = _b.copy(round.north).negate();
   const sy = Math.sin(camYaw), cy = Math.cos(camYaw), cp = Math.cos(camPitch), sp = Math.sin(camPitch);
   const hx = E.x * sy + S2.x * cy, hy = E.y * sy + S2.y * cy, hz = E.z * sy + S2.z * cy;
   const Lx = hx * cp + U.x * sp, Ly = hy * cp + U.y * sp, Lz = hz * cp + U.z * sp;
@@ -76,15 +78,37 @@ function stepEva(P, dt, inp, camYaw, camPitch) {
   const ud = (inp.up || 0) - (inp.down || 0);
   let tx = Lx * inp.fwd + Rx * inp.side + U.x * ud, ty = Ly * inp.fwd + Ry * inp.side + U.y * ud, tz = Lz * inp.fwd + Rz * inp.side + U.z * ud;
   let tl = Math.hypot(tx, ty, tz); if (tl > 1) { tx /= tl; ty /= tl; tz /= tl; tl = 1; }
-  let spd = inp.run ? 26 : 7;
   const s = round.ship; round.tethered = false;
-  if (s) { const dx = s.x - P.x, dy = s.y - P.y, dz = s.z - P.z, d = Math.hypot(dx, dy, dz); if (d > 220) { tx = dx / d; ty = dy / d; tz = dz / d; spd = 16; round.tethered = true; } }
-  const k = damp(2.6, dt);
-  P.vx += (tx * spd - P.vx) * k; P.vy += (ty * spd - P.vy) * k; P.vz += (tz * spd - P.vz) * k;
+  if (round.tether) {
+    let spd = inp.run ? 26 : 7;
+    if (s) { const dx = s.x - P.x, dy = s.y - P.y, dz = s.z - P.z, d = Math.hypot(dx, dy, dz); if (d > 220) { tx = dx / d; ty = dy / d; tz = dz / d; spd = 16; round.tethered = true; } }
+    const k = damp(2.6, dt);
+    P.vx += (tx * spd - P.vx) * k; P.vy += (ty * spd - P.vy) * k; P.vz += (tz * spd - P.vz) * k;
+    suit.heat = Math.max(0, suit.heat - dt * 20); suit.chute = 0;
+  } else {
+    const g = gravityAt(P.x, P.y, P.z), thrust = inp.run ? 40 : 14;
+    P.vx += (g.x * g.g + tx * thrust) * dt; P.vy += (g.y * g.g + ty * thrust) * dt; P.vz += (g.z * g.g + tz * thrust) * dt;
+    const airAlt = round.moon ? 1e9 : alt0, sp2 = Math.hypot(P.vx, P.vy, P.vz), rho = airAlt < 90000 ? 1.225 * Math.exp(-Math.max(airAlt, 0) / 9000) : 0;
+    if (rho > 0) {
+      const gnd0 = planetWorld.groundRs(P.x, P.y, P.z), agl = alt0 - gnd0;
+      if (agl < 5000 && suit.chute < 1) suit.chute = Math.min(1, suit.chute + dt * .5);          // the chute opens by itself at 5 km, over two seconds
+      const kd = .00265 * (1 + suit.chute * 99), a = kd * rho * sp2;                              // drag: terminal speed 55 m/s near the ground, 5.5 m/s under the chute
+      const f = Math.exp(-a * dt); P.vx *= f; P.vy *= f; P.vz *= f;
+      suit.heat = Math.max(0, suit.heat + (4e-6 * rho * sp2 * sp2 * sp2 * (1 - suit.chute * .9) - suit.heat * .04) * dt);
+    } else { suit.heat = Math.max(0, suit.heat - dt * 8); suit.chute = 0; }
+    if (suit.heat > 100) round.burned = true;
+  }
   P.x += P.vx * dt; P.y += P.vy * dt; P.z += P.vz * dt;
-  const alt = frameAtPlayer(P), gnd = planetWorld.groundRs(P.x, P.y, P.z), dh = alt - gnd;       // do not float into the ground
-  if (dh < .2) { const k2 = .2 - dh; P.x += U.x * k2; P.y += U.y * k2; P.z += U.z * k2; const vu = P.vx * U.x + P.vy * U.y + P.vz * U.z; if (vu < 0) { P.vx -= U.x * vu; P.vy -= U.y * vu; P.vz -= U.z * vu; } }
-  round.look.set(Lx, Ly, Lz); P.yaw = camYaw; P.ground = false;
+  const alt = frameAtPlayer(P), gnd = planetWorld.groundRs(P.x, P.y, P.z), dh = alt - gnd;
+  if (dh < .2) {
+    const vu = P.vx * U.x + P.vy * U.y + P.vz * U.z;
+    if (round.tether) { const k2 = .2 - dh; P.x += U.x * k2; P.y += U.y * k2; P.z += U.z * k2; if (vu < 0) { P.vx -= U.x * vu; P.vy -= U.y * vu; P.vz -= U.z * vu; } }
+    else if (vu < .5) {                                                                           // down on the ground: from floating to standing, and what the landing cost
+      round.impact = Math.max(0, -vu); P.x -= U.x * dh; P.y -= U.y * dh; P.z -= U.z * dh; P.vx -= U.x * vu; P.vy -= U.y * vu; P.vz -= U.z * vu;
+      round.eva = false; P.ground = true; suit.chute = 0; suit.heat = 0; P.yaw = camYaw;
+    }
+  }
+  round.look.set(Lx, Ly, Lz); if (round.eva) P.yaw = camYaw; P.ground = !round.eva;
   return Math.hypot(P.vx, P.vy, P.vz);
 }
 

@@ -11,7 +11,7 @@ export const ACTIONS = [
   ['bat', 'Bat', ['Digit3']], ['pistol', 'Pistol', ['Digit4']], ['shotgun', 'Shotgun', ['Digit5']], ['smg', 'SMG', ['Digit6']], ['rifle', 'Rifle', ['Digit7']],
   ['throttleUp', 'Plane: throttle up', ['ShiftLeft', 'ShiftRight']], ['throttleDown', 'Plane: throttle down', ['ControlLeft', 'KeyC']],
   ['rudderLeft', 'Plane: rudder left', ['KeyQ']], ['rudderRight', 'Plane: rudder right', ['KeyE']],
-  ['flaps', 'Plane: flaps (cycles)', ['KeyG']], ['assist', 'Plane: assist (off / level / full)', ['KeyU']], ['orbit', 'Plane: jump to orbit and back (look at the planet)', ['KeyO']], ['view', 'Cockpit view', ['KeyV']], ['horn', 'Horn', ['KeyH']],
+  ['flaps', 'Plane: flaps (cycles)', ['KeyG']], ['assist', 'Plane: assist (off / level / full)', ['KeyU']], ['orbit', 'Plane: jump to orbit and back (look at the planet)', ['KeyO']], ['tether', 'Space suit: release or reattach the tether', ['KeyX']], ['callShip', 'Space suit: call your starship to you', ['KeyB']], ['view', 'Cockpit view', ['KeyV']], ['horn', 'Horn', ['KeyH']],
   ['map', 'Map', ['KeyM']], ['zoomMap', 'Minimap zoom (cycles)', ['KeyZ']], ['journal', 'Journal', ['KeyJ']], ['dropJob', 'Drop job (in journal)', ['KeyX']],
   ['skipHour', 'Skip an hour', ['KeyT']], ['perf', 'Performance stats', ['KeyP', 'F3']],
 ];

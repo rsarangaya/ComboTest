@@ -259,7 +259,7 @@ function exitVehicle() {
     const eva = !v.onGround;
     v.driver = null; v.parked = true; S.vehicle = null; S.mode = 'foot'; enterRound(P, v, eva); P.yaw = 0; cam.pitch = -.1;
     if (eva) { v.vx = v.vy = v.vz = 0; }
-    toast(eva ? 'Space suit on: ' + keyOf('forward') + ' thrust, ' + keyOf('jump') + ' up, ' + keyOf('throttleDown') + ' down. ' + keyOf('vehicle') + ' near the ship to climb back in' : bodyAt(v.x, v.y, v.z) ? 'Space suit on. Luna has no air: mind your oxygen' : 'Out on Skyhaven, a long way from home', 4);
+    toast(eva ? 'Space suit on: ' + keyOf('forward') + ' thrust, ' + keyOf('jump') + ' up, ' + keyOf('throttleDown') + ' down, ' + keyOf('tether') + ' releases the tether (then gravity takes you down). ' + keyOf('vehicle') + ' near the ship to climb back in' : bodyAt(v.x, v.y, v.z) ? 'Space suit on. Luna has no air: mind your oxygen' : 'Out on Skyhaven, a long way from home', 4);
     if (S.sound) S.sound.door(); return;
   }
   const [hw] = dims(v);
@@ -352,11 +352,29 @@ function trackTut(dt) {
   if (fight.move === 'punch') t.punched = 1; else if (fight.move === 'kick') t.kicked = 1;
 }
 // on the round ground (the planet away from the island, and the moon): the same controls, a local up, real gravity, and the suit's oxygen
+// the starship comes to you: it lands about 30 m ahead, facing the way you do
+function callShip() {
+  const s = round.ship, U = round.up, E = round.east, S2 = { x: -round.north.x, y: -round.north.y, z: -round.north.z }, sn = Math.sin(P.yaw), cs = Math.cos(P.yaw);
+  const fx = E.x * sn + S2.x * cs, fy = E.y * sn + S2.y * cs, fz = E.z * sn + S2.z * cs;
+  const gx = P.x + fx * 30, gy = P.y + fy * 30, gz = P.z + fz * 30, alt = pointAlt(gx, gy, gz), gnd = planetWorld.groundRs(gx, gy, gz), up = Math.max(s.sp.gear, 0) + (gnd - alt);
+  s.x = gx + U.x * up; s.y = gy + U.y * up; s.z = gz + U.z * up; s.vx = s.vy = s.vz = 0; s.onGround = true; s.parked = true; s.throttle = 0;
+  playerQuat(P, _pq); s.q[0] = _pq[0]; s.q[1] = _pq[1]; s.q[2] = _pq[2]; s.q[3] = _pq[3];
+  toast('Starship called: it is waiting ahead of you', 2.5, 'good');
+}
 function stepRoundMode(dt) {
   const speed = stepRound(P, dt, { fwd: k('forward') - k('back'), side: k('right') - k('left'), run: !!k('run'), jump: tap('jump'), up: k('jump'), down: k('throttleDown') }, cam.yaw, cam.pitch);
   P.ph += stride(speed, dt);
   P.pose = round.eva ? POSE.JUMP : !P.ground ? POSE.JUMP : speed > 6 ? POSE.RUN : speed > .4 ? POSE.WALK : POSE.IDLE;
   if (round.tethered && S.t - (stepRoundMode.tw || -9) > 4) { stepRoundMode.tw = S.t; toast('Too far: the tether pulls you back to the ship', 2.5, 'bad'); }
+  if (round.eva && tap('tether')) { round.tether = !round.tether; toast(round.tether ? 'Tether attached' : 'Tether released: gravity and the air are yours. Slow down before the atmosphere', 3.5, round.tether ? '' : 'bad'); }
+  if (!round.eva && tap('callShip') && round.ship && !round.ship.wrecked) callShip();
+  if (round.burned) { round.burned = false; toast('You burned up on reentry', 3.5, 'bad'); knockedOut(); return; }
+  if (round.impact > 0) {                                                            // touched down after a fall
+    const hard = round.moon ? 9 : 14, v = round.impact; round.impact = 0;
+    if (v > hard) { P.hp = Math.max(0, P.hp - (v - hard) * 7); P.hurtT = 0; S.hurtFlash = 1; S.shake = Math.max(S.shake, .6); toast('Hard landing: ' + v.toFixed(0) + ' m/s', 2.5, 'bad'); if (P.hp <= 0) { knockedOut(); return; } }
+    else toast('Touchdown on ' + (round.moon ? 'Luna' : 'Skyhaven') + '. ' + keyOf('callShip') + ' calls your starship', 3.5, 'good');
+  }
+  if (!round.eva && !round.moon && Math.hypot(P.x, P.z) < 3000) { leaveRound(); P.ground = false; toast('Back on the island', 2.5, 'good'); return; }      // down on the island: ordinary walking again
   const was = suit.o2;
   if (stepSuit(dt, round.moon || round.eva)) {                                                   // no air and no oxygen left
     P.hp = Math.max(0, P.hp - dt * 14); P.hurtT = 0; S.hurtFlash = .6;
@@ -1350,8 +1368,14 @@ function runCheat(code) {
 // ───────────────────────── the space suit's oxygen ─────────────────────────
 const o2El = document.createElement('div'); o2El.id = 'o2'; o2El.className = 'hidden'; o2El.innerHTML = '<span>O₂</span><i><b></b></i><em></em>'; document.body.append(o2El);
 const o2Bar = o2El.querySelector('b'), o2Txt = o2El.querySelector('em');
+const evaEl = document.createElement('div'); evaEl.id = 'eva'; evaEl.className = 'hidden'; document.body.append(evaEl);
 setInterval(() => {
-  const showIt = running && round.on && (round.moon || suit.o2 < 99.5);
+  if (running && round.on && round.eva) {
+    const sp = Math.hypot(P.vx, P.vy, P.vz), al = nearestAlt(P.x, P.y, P.z), heat = Math.min(100, suit.heat);
+    evaEl.innerHTML = (round.tether ? '<span style="color:#7fd3ff">tethered</span>' : '<b style="color:#ffb74a">FREE FALL</b>') + ' · ALT ' + (al > 9999 ? (al / 1000).toFixed(1) + ' km' : al.toFixed(0) + ' m') + ' · ' + (sp >= 1000 ? (sp / 1000).toFixed(2) + ' km/s' : sp.toFixed(0) + ' m/s') + (suit.chute > .05 ? ' · <b style="color:#9df0a8">CHUTE</b>' : '') + (heat > 4 ? ' · <b style="color:' + (heat > 60 ? '#ff5a4a' : '#ffcf3b') + '">HEAT ' + heat.toFixed(0) + '%</b>' : '');
+    evaEl.classList.remove('hidden');
+  } else evaEl.classList.add('hidden');
+  const showIt = running && round.on && (round.moon || round.eva || suit.o2 < 99.5);
   o2El.classList.toggle('hidden', !showIt); if (!showIt) return;
   const p = suit.inf ? 100 : suit.o2; o2Bar.style.width = p.toFixed(0) + '%'; o2Bar.style.background = p < 20 ? '#ff5a4a' : p < 45 ? '#ffcf3b' : '#7fd3ff'; o2Txt.textContent = suit.inf ? 'unlimited' : p.toFixed(0) + '%';
 }, 200);
