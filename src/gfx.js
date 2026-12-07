@@ -80,8 +80,14 @@ fn skyColor(d: vec3f) -> vec3f {
   if (mb > 0.0) {
     let d2 = dot(mc, mc) - mb * mb;
     if (d2 < MR * MR) {
-      let t = mb - sqrt(MR * MR - d2); let nm = normalize(d * t - mc); let lt = max(dot(nm, sunDir()), 0.0);
-      let tex = 0.78 + 0.3 * vnoise(nm.xz * 14.0 + nm.y * 9.0) + 0.15 * vnoise(nm.xz * 40.0 + nm.y * 25.0);
+      let t = mb - sqrt(MR * MR - d2); var nm = normalize(d * t - mc);
+      // seen close, the ground has texture: craters and rocks at scales from 2 km down to a few metres, faded in as the surface gets near
+      let pm = (d * t - mc) * 1.0; let near = 1.0 - smoothstep(4000.0, 60000.0, t);
+      let g1 = vnoise(pm.xz * 0.0006 + pm.y * 0.00037); let g2 = vnoise(pm.xz * 0.004 + pm.y * 0.0026); let g3 = vnoise(pm.xz * 0.03 + pm.y * 0.02); let g4 = vnoise(pm.xz * 0.2 + pm.y * 0.14);
+      let cr = smoothstep(0.42, 0.5, abs(g1 - 0.5) * 2.0 + 0.0) * 0.0 + (1.0 - smoothstep(0.0, 0.12, abs(g2 - 0.5))) * 0.35;
+      nm = normalize(nm + near * vec3f(g3 - 0.5, 0.0, g4 - 0.5) * 0.35);
+      let lt = max(dot(nm, sunDir()), 0.0);
+      let tex = (0.78 + 0.3 * vnoise(nm.xz * 14.0 + nm.y * 9.0) + 0.15 * vnoise(nm.xz * 40.0 + nm.y * 25.0)) * (1.0 - near * (cr + 0.25 * abs(g1 - 0.5) + 0.3 * g3));
       c = mix(c, vec3f(0.74, 0.73, 0.7) * tex * (0.03 + lt), 0.5 + 0.5 * night);
     }
   }
@@ -525,8 +531,13 @@ vec3 skyColor(vec3 d) {
   if (mb > 0.0) {
     float d2 = dot(mc, mc) - mb * mb;
     if (d2 < MR * MR) {
-      float t = mb - sqrt(MR * MR - d2); vec3 nm = normalize(d * t - mc); float lt = max(dot(nm, sunDir()), 0.0);
-      float tex = 0.78 + 0.3 * vnoise(nm.xz * 14.0 + nm.y * 9.0) + 0.15 * vnoise(nm.xz * 40.0 + nm.y * 25.0);
+      float t = mb - sqrt(MR * MR - d2); vec3 nm = normalize(d * t - mc);
+      vec3 pm = d * t - mc; float near = 1.0 - smoothstep(4000.0, 60000.0, t);
+      float g1 = vnoise(pm.xz * 0.0006 + pm.y * 0.00037); float g2 = vnoise(pm.xz * 0.004 + pm.y * 0.0026); float g3 = vnoise(pm.xz * 0.03 + pm.y * 0.02); float g4 = vnoise(pm.xz * 0.2 + pm.y * 0.14);
+      float cr = (1.0 - smoothstep(0.0, 0.12, abs(g2 - 0.5))) * 0.35;
+      nm = normalize(nm + near * vec3(g3 - 0.5, 0.0, g4 - 0.5) * 0.35);
+      float lt = max(dot(nm, sunDir()), 0.0);
+      float tex = (0.78 + 0.3 * vnoise(nm.xz * 14.0 + nm.y * 9.0) + 0.15 * vnoise(nm.xz * 40.0 + nm.y * 25.0)) * (1.0 - near * (cr + 0.25 * abs(g1 - 0.5) + 0.3 * g3));
       c = mix(c, vec3(0.74, 0.73, 0.7) * tex * (0.03 + lt), 0.5 + 0.5 * night);
     }
   }

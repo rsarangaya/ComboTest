@@ -610,9 +610,13 @@ export class Starship extends Plane {
     this.speedLimit = lim;
     let vtx = _f3[0] * want, vty = _f3[1] * want, vtz = _f3[2] * want;
     // up and down: landing assist when the throttle is closed near the ground, a launch thruster when you open it on the pad
-    const landing = this.throttle < .03 && agl < 40 && speed0 < 25;
-    if (landing) { const sink = Math.min(7, agl * .6 + .8); vtx = -U.x * sink; vty = -U.y * sink; vtz = -U.z * sink; }
+    const landing = this.throttle < .03 && agl < 800;                 // close the throttle above ground and the ship lands itself: the ship descends from up to 800 m, slowing as the ground comes up
+    if (landing) { const sink = clamp(agl * .35 + 2.5, 2.5, 60); vtx = -U.x * sink; vty = -U.y * sink; vtz = -U.z * sink; }
     else if (this.onGround && this.throttle > .03) { const lift = Math.min(14, 4 + this.throttle * 24); vtx += U.x * lift; vty += U.y * lift; vtz += U.z * lift; }
+    if (!landing) {                                                   // never close on the ground faster than it allows: the nose can point at it, the ship flares for you
+      const closing = -(vtx * U.x + vty * U.y + vtz * U.z), allowed = Math.max(10, agl * .7);
+      if (closing > allowed) { const k2 = closing - allowed; vtx += U.x * k2; vty += U.y * k2; vtz += U.z * k2; }
+    }
     const kv = damp(want < speed0 - 5 ? 3 : 1.7, dt);
     this.vx += (vtx - this.vx) * kv; this.vy += (vty - this.vy) * kv; this.vz += (vtz - this.vz) * kv;
     this.x += this.vx * dt; this.y += this.vy * dt; this.z += this.vz * dt;
@@ -621,7 +625,7 @@ export class Starship extends Plane {
     const g2 = planetWorld.groundRs(this.x, this.y, this.z), h = F.alt - g2;
     if (h < sp.gear) {
       const vn = this.vx * U.x + this.vy * U.y + this.vz * U.z;
-      if (vn < -60) return this.crash('Hit the ground at ' + (-vn | 0) + ' m/s');
+      if (vn < -45) return this.crash('Hit the ground at ' + (-vn | 0) + ' m/s');
       const push = sp.gear - h; this.x += F.up.x * push; this.y += F.up.y * push; this.z += F.up.z * push;
       if (vn < 0) { this.vx -= F.up.x * vn; this.vy -= F.up.y * vn; this.vz -= F.up.z * vn; }
       this.onGround = h < sp.gear + .6 && (this.throttle < .5 || speed0 < 30);

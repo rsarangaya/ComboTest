@@ -747,7 +747,8 @@ function starHud(v) {
   if (!moon && alt > 60000) h += `<div class="row">Luna ${dst(dm)}${v.pulse ? '' : ' · hold Space to pulse'}</div>`;
   h += `<div class="row">THR ${(v.throttle * 100).toFixed(0)}%${v.pulse ? ' · <b style="color:#7fd3ff">PULSE</b>' : ''} · ASSIST ${v.assist ? 'ON' : 'OFF'}</div>`;
   if (v.onGround) h += '<div class="row">' + (v.throttle < .03 ? 'landed: push the throttle to take off' : 'lifting off') + '</div>';
-  else if (v.agl < 40 && v.throttle < .03) h += '<div class="row">landing…</div>';
+  else if (v.agl < 800 && v.throttle < .03) h += '<div class="row">landing…</div>';
+  else if (v.agl < 6000 && v.throttle < .03 && v.airspeed < 30) h += '<div class="row">hovering: close the throttle below 800 m to land</div>';
   else if (v.airspeed > v.speedLimit * .98 && v.speedLimit < 20000) h += '<div class="row" style="color:#ffcf6b">slowing for the ground</div>';
   return h;
 }
@@ -1114,7 +1115,9 @@ function frame(now) {
       if (v.kind === 'car' && v.sink > 3) { toast('Sank!', 2, 'bad'); exitVehicle(); S.mode = 'swim'; }
       if (tap('horn') && S.sound) S.sound.horn(v);
     }
-    if (tap('vehicle') && S.vehicle) { const sv = S.vehicle; if (sv.kind === 'plane' && sv.sp.starship && !(sv.onGround && sv.speed < 3)) toast('Land the ship before you get out', 1.8); else exitVehicle(); }
+    if (tap('vehicle') && S.vehicle) { const sv = S.vehicle; if (sv.kind === 'plane' && sv.sp.starship && !(sv.onGround && sv.speed < 3)) toast('Land the ship before you get out', 1.8);
+      else if (sv.kind === 'plane' && sv.sp.starship && (bodyAt(sv.x, sv.y, sv.z) || Math.hypot(sv.x, sv.z) > 3300)) toast(bodyAt(sv.x, sv.y, sv.z) ? 'No air on Luna: stay aboard' : 'Out here the ground is still wild: get out back on the island', 2.4);
+      else exitVehicle(); }
   } else {
     if (fight.jack) { if (!stepJack(dt, P, c => enterVehicle(c, true))) P.vx = P.vz = 0; }
     else if (P.downT > 0) { P.downT -= dt; P.vx = P.vz = 0; P.pose = POSE.LIE; fight.move = null; }
