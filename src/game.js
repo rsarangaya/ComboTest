@@ -1,6 +1,7 @@
 // DefinitelyNotGTA: boot, input, player, camera, HUD, audio and the frame loop.
 import { createGfx, UBO_FLOATS } from './gfx.js';
 import { HALF, N, GRID, M } from './world.js';
+import { drawSpeedFx } from './speedfx.js';
 import { PlanetView, PLANET_VERT_CAP, PLANET_INDEX_CAP } from './planetview.js';
 import { PLANET, CENTRE, MOON, pointAlt, surfacePoint, centreFor, nearestAlt, bodyAt } from './planet.js';
 import { planetWorld } from './planetworld.js';
@@ -247,7 +248,7 @@ function enterVehicle(v, jacked = false) {
   v.driver = 'player'; v.parked = false;
   S.vehicle = v; S.mode = v.kind; P.deck = null; P.chute = false;
   if (v.kind === 'plane') S.throttle = 0;
-  cam.free = 0;
+  cam.free = 0; if (v.sp && v.sp.starship) { cam.yaw = 0; cam.pitch = 0; }                      // the starship's camera angles are offsets from behind the ship
   if (S.sound) S.sound.door();
 }
 function exitVehicle() {
@@ -269,6 +270,7 @@ function exitVehicle() {
   if (!placed) { P.x = v.x + lx * (hw + 1); P.z = v.z + lz * (hw + 1); P.y = water(P.x, P.z) - 1.1; }
   P.vx = P.vy = P.vz = 0; P.yaw = v.yaw;
   v.driver = null; if (v.kind === 'car') { v.ai = null; }
+  if (v.sp && v.sp.starship) cam.yaw = v.yaw;                                    // back to an absolute view angle
   S.mode = 'foot'; S.vehicle = null;
   if (S.sound) S.sound.door();
 }
@@ -571,13 +573,27 @@ function updateCamera(dt) {
       const sp = v.airspeed, boost = clamp(sp / 4000, 0, 1) * 18 + (v.pulseT || 0) * 14;
       cam.fov = lerp(cam.fov, cam.cockpit ? 85 : 66 + boost, damp(3, dt));
       const nr = clamp(nearestAlt(v.x, v.y, v.z) * .00008, .3, 40), back = cam.cockpit ? -1.2 : Math.max(15 + (v.pulseT || 0) * 6, nr * 2 + 12), up = cam.cockpit ? .75 : 3.6;
-      let ex2 = v.x - f[0] * back + u[0] * up, ey2 = v.y - f[1] * back + u[1] * up, ez2 = v.z - f[2] * back + u[2] * up;
+      // the mouse looks around the ship (cam.yaw and cam.pitch are offsets from straight behind) and eases back to the chase view when you stop
+      if (cam.free <= 0) { cam.yaw += wrapA(0 - cam.yaw) * damp(2.5, dt); cam.pitch += (0 - cam.pitch) * damp(2.5, dt); }
+      cam.yaw = wrapA(cam.yaw); const yo = cam.yaw, po = cam.pitch;
+      const Lf = [u[1] * f[2] - u[2] * f[1], u[2] * f[0] - u[0] * f[2], u[0] * f[1] - u[1] * f[0]];          // the ship's left
+      const rot = (a, n, th) => { const c = Math.cos(th), s = Math.sin(th), d = (n[0] * a[0] + n[1] * a[1] + n[2] * a[2]) * (1 - c), cx2 = [n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]]; return [a[0] * c + cx2[0] * s + n[0] * d, a[1] * c + cx2[1] * s + n[1] * d, a[2] * c + cx2[2] * s + n[2] * d]; };
+      const L1 = rot(Lf, u, yo);
+      if (cam.cockpit) {
+        const d2 = rot(rot(f, u, yo), L1, -po);
+        cam.x = v.x + f[0] * .6 + u[0] * .75; cam.y = v.y + f[1] * .6 + u[1] * .75; cam.z = v.z + f[2] * .6 + u[2] * .75;
+        cam.dir[0] = d2[0]; cam.dir[1] = d2[1]; cam.dir[2] = d2[2]; cam.up[0] = u[0]; cam.up[1] = u[1]; cam.up[2] = u[2];
+        return;
+      }
+      const b0 = [-f[0] * back + u[0] * up, -f[1] * back + u[1] * up, -f[2] * back + u[2] * up], b1 = rot(rot(b0, u, yo), L1, -po);
+      let ex2 = v.x + b1[0], ey2 = v.y + b1[1], ez2 = v.z + b1[2];
       if (Math.hypot(ex2, ez2) > 3500 || bodyAt(ex2, ey2, ez2)) {
         const alt = pointAlt(ex2, ey2, ez2), gnd = planetWorld.groundRs(ex2, ey2, ez2);
         if (alt < gnd + .8) { const cc = centreFor(ex2, ey2, ez2), l = Math.hypot(ex2 - cc[0], ey2 - cc[1], ez2 - cc[2]), kk = (gnd + .8 - alt) / l; ex2 += (ex2 - cc[0]) * kk; ey2 += (ey2 - cc[1]) * kk; ez2 += (ez2 - cc[2]) * kk; }
       } else ey2 = Math.max(ey2, groundAt(ex2, ez2, ey2) + .8);
       cam.x = ex2; cam.y = ey2; cam.z = ez2;
-      const lx = v.x + f[0] * 40 - ex2, ly = v.y + f[1] * 40 - ey2, lz = v.z + f[2] * 40 - ez2, ll = Math.hypot(lx, ly, lz) || 1;
+      const lf = clamp((Math.abs(yo) + Math.abs(po)) * 6, 0, 1), ahead = 40 * (1 - lf);                // looking round: at the ship; otherwise just ahead of it
+      const lx = v.x + f[0] * ahead - ex2, ly = v.y + f[1] * ahead - ey2, lz = v.z + f[2] * ahead - ez2, ll = Math.hypot(lx, ly, lz) || 1;
       cam.dir[0] = lx / ll; cam.dir[1] = ly / ll; cam.dir[2] = lz / ll; cam.up[0] = u[0]; cam.up[1] = u[1]; cam.up[2] = u[2];
       return;
     }
@@ -735,6 +751,7 @@ function starHud(v) {
   else if (v.airspeed > v.speedLimit * .98 && v.speedLimit < 20000) h += '<div class="row" style="color:#ffcf6b">slowing for the ground</div>';
   return h;
 }
+const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 function planeOrbitJump(v) {
   const alt = pointAlt(v.x, v.y, v.z);
   if (alt < 20000) {
@@ -1150,6 +1167,11 @@ function frame(now) {
     drawTraffic(dyn, cam.x, cam.z);
     drawQuests(dyn, shadows, cam.x, cam.z);
     if (S.mode !== 'inside') drawShopSigns(dyn, cam.x, cam.z, S.t);
+    { const sv = S.vehicle;                                                          // speed lines when you are really moving: planes and the starship from about 100 m/s, cars from about 30
+      if (sv && (sv.kind === 'plane' || (sv.kind === 'car' && !sv.wrecked))) {
+        const sp = sv.kind === 'plane' ? sv.airspeed : Math.hypot(sv.vx, sv.vy, sv.vz), st = sv.kind === 'plane' ? smooth01(90, 380, sp) * (sv.sp.starship ? 1 : .8) : smooth01(32, 62, sp) * .45;
+        drawSpeedFx(dyn, cam.x, cam.y, cam.z, sv.vx, sv.vy, sv.vz, st, sv.sp?.starship && (sv.alt > 60000 || bodyAt(sv.x, sv.y, sv.z)));
+      } else drawSpeedFx(dyn, 0, 0, 0, 0, 0, 0, 0, false); }
     if (running) drawPlayer(dyn, shadows);
     stepRockets(dt, dyn);
     stepParticles(dt, dyn);
