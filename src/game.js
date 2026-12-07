@@ -231,7 +231,7 @@ function localOf(v, x, z, out) {           // (left, forward) in the vehicle's f
 }
 const _lo = [0, 0];
 function nearestVehicle() {
-  if (round.on) { const s = round.ship; return s && !s.wrecked && Math.hypot(s.x - P.x, s.y - P.y, s.z - P.z) < 9 ? s : null; }
+  if (round.on) { const s = round.ship; return s && !s.wrecked && Math.hypot(s.x - P.x, s.y - P.y, s.z - P.z) < (round.eva ? 30 : 9) ? s : null; }
   let best = null, bd = 3.2;
   for (const v of S.vehicles) {
     if (v.gone || v.wrecked || v.sink || (v.kind === 'plane' && !v.onGround) || v.ai?.kind === 'circle') continue;
@@ -255,9 +255,11 @@ function enterVehicle(v, jacked = false) {
 }
 function exitVehicle() {
   const v = S.vehicle; if (!v) return;
-  if (v.kind === 'plane' && v.sp.starship && (bodyAt(v.x, v.y, v.z) || Math.hypot(v.x, v.z) > 3300)) {          // away from the island: step out onto the round ground
-    v.driver = null; v.parked = true; S.vehicle = null; S.mode = 'foot'; enterRound(P, v); P.yaw = 0; cam.pitch = -.1;
-    toast(bodyAt(v.x, v.y, v.z) ? 'Space suit on. Luna has no air: mind your oxygen' : 'Out on Skyhaven, a long way from home', 3);
+  if (v.kind === 'plane' && v.sp.starship && (bodyAt(v.x, v.y, v.z) || Math.hypot(v.x, v.z) > 3300 || !v.onGround)) {          // away from the island: step out onto the round ground, or float out in space
+    const eva = !v.onGround;
+    v.driver = null; v.parked = true; S.vehicle = null; S.mode = 'foot'; enterRound(P, v, eva); P.yaw = 0; cam.pitch = -.1;
+    if (eva) { v.vx = v.vy = v.vz = 0; }
+    toast(eva ? 'Space suit on: ' + keyOf('forward') + ' thrust, ' + keyOf('jump') + ' up, ' + keyOf('throttleDown') + ' down. ' + keyOf('vehicle') + ' near the ship to climb back in' : bodyAt(v.x, v.y, v.z) ? 'Space suit on. Luna has no air: mind your oxygen' : 'Out on Skyhaven, a long way from home', 4);
     if (S.sound) S.sound.door(); return;
   }
   const [hw] = dims(v);
@@ -351,11 +353,12 @@ function trackTut(dt) {
 }
 // on the round ground (the planet away from the island, and the moon): the same controls, a local up, real gravity, and the suit's oxygen
 function stepRoundMode(dt) {
-  const speed = stepRound(P, dt, { fwd: k('forward') - k('back'), side: k('right') - k('left'), run: !!k('run'), jump: tap('jump') }, cam.yaw);
+  const speed = stepRound(P, dt, { fwd: k('forward') - k('back'), side: k('right') - k('left'), run: !!k('run'), jump: tap('jump'), up: k('jump'), down: k('throttleDown') }, cam.yaw, cam.pitch);
   P.ph += stride(speed, dt);
-  P.pose = !P.ground ? POSE.JUMP : speed > 6 ? POSE.RUN : speed > .4 ? POSE.WALK : POSE.IDLE;
+  P.pose = round.eva ? POSE.JUMP : !P.ground ? POSE.JUMP : speed > 6 ? POSE.RUN : speed > .4 ? POSE.WALK : POSE.IDLE;
+  if (round.tethered && S.t - (stepRoundMode.tw || -9) > 4) { stepRoundMode.tw = S.t; toast('Too far: the tether pulls you back to the ship', 2.5, 'bad'); }
   const was = suit.o2;
-  if (stepSuit(dt, round.moon)) {                                                   // no air and no oxygen left
+  if (stepSuit(dt, round.moon || round.eva)) {                                                   // no air and no oxygen left
     P.hp = Math.max(0, P.hp - dt * 14); P.hurtT = 0; S.hurtFlash = .6;
     if (P.hp <= 0) { toast('You ran out of oxygen', 3, 'bad'); knockedOut(); }
   } else if (round.moon && !suit.inf) {
@@ -700,7 +703,7 @@ function fillUniforms(aspect, indoor) {
   const fy = 1 / Math.tan(cam.fov * Math.PI / 360), fxp = fy / aspect;
   // the planet is 150 km across: from high up the near plane has to move out (depth precision depends on it), and the far plane reaches the moon's neighbourhood
   const altE = nearestAlt(ex, ey, ez);
-  const near = indoor ? .08 : clamp(altE * .00008, .3, 40), far = 2.5e6;
+  const near = indoor ? .08 : round.on ? .4 : clamp(altE * .00008, .3, 40), far = 2.5e6;
   const p = _proj; p.fill(0);
   p[0] = fxp; p[5] = fy; p[11] = -1;
   if (gfx.reversedZ) { p[10] = 0; p[14] = near; } else { p[10] = (far + near) / (near - far); p[14] = 2 * far * near / (near - far); }
@@ -1143,7 +1146,9 @@ function frame(now) {
       if (v.kind === 'car' && v.sink > 3) { toast('Sank!', 2, 'bad'); exitVehicle(); S.mode = 'swim'; }
       if (tap('horn') && S.sound) S.sound.horn(v);
     }
-    if (tap('vehicle') && S.vehicle) { const sv = S.vehicle; if (sv.kind === 'plane' && sv.sp.starship && !(sv.onGround && sv.speed < 3)) toast('Land the ship before you get out', 1.8);
+    if (tap('vehicle') && S.vehicle) { const sv = S.vehicle; const spaceOk = sv.kind === 'plane' && sv.sp.starship && nearestAlt(sv.x, sv.y, sv.z) > 2000 && (bodyAt(sv.x, sv.y, sv.z) || pointAlt(sv.x, sv.y, sv.z) > 70000);
+      if (sv.kind === 'plane' && sv.sp.starship && !(sv.onGround && sv.speed < 3) && spaceOk && sv.airspeed > 40) toast('Slow the ship down first (under 40 m/s) to get out in space', 2.2);
+      else if (sv.kind === 'plane' && sv.sp.starship && !(sv.onGround && sv.speed < 3) && !spaceOk) toast('Land the ship to get out, or go up above the atmosphere (70 km)', 2.4);
       else exitVehicle(); }
   } else {
     if (fight.jack) { if (!stepJack(dt, P, c => enterVehicle(c, true))) P.vx = P.vz = 0; }

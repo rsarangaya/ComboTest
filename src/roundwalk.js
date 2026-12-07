@@ -7,7 +7,7 @@ import { planetWorld } from './planetworld.js';
 import { bodyAt, MOON } from './planet.js';
 import { Vector3, Matrix4, Quaternion } from './fmath.js';
 
-export const round = { on: false, ship: null, up: new Vector3(0, 1, 0), east: new Vector3(1, 0, 0), north: new Vector3(0, 0, -1), moon: false, g: 9.81 };
+export const round = { on: false, eva: false, look: new Vector3(0, 0, 1), ship: null, up: new Vector3(0, 1, 0), east: new Vector3(1, 0, 0), north: new Vector3(0, 0, -1), moon: false, g: 9.81 };
 export const suit = { o2: 100, inf: false, worn: false, warned: 0 };
 const _p = new Vector3(), _fr = { up: new Vector3(), east: new Vector3(), north: new Vector3(), alt: 0 }, _b = new Vector3(), _bx = new Vector3(), _bz = new Vector3(), _m = new Matrix4(), _q = new Quaternion();
 const mat = { sea: 0 };
@@ -17,8 +17,8 @@ export function frameAtPlayer(P) {
   round.up.copy(_fr.up); round.east.copy(_fr.east); round.north.copy(_fr.north); round.moon = bodyAt(P.x, P.y, P.z); round.g = round.moon ? MOON.g0 : 9.81; return _fr.alt;
 }
 /** Step out onto the ground next to a landed ship. */
-export function enterRound(P, ship) {
-  round.on = true; round.ship = ship; P.vx = P.vy = P.vz = 0; P.ground = true; P.deck = null; P.chute = false;
+export function enterRound(P, ship, eva = false) {
+  round.on = true; round.ship = ship; round.eva = eva; P.vx = P.vy = P.vz = 0; P.ground = true; P.deck = null; P.chute = false;
   frameAtPlayer(ship);                                                           // the ship's own up
   const left = new Vector3(1, 0, 0);
   // two and a half metres to the ship's left, along the ground
@@ -27,13 +27,15 @@ export function enterRound(P, ship) {
   left.set(ix * qw + iw * -qx + iy * -qz - iz * -qy, iy * qw + iw * -qy + iz * -qx - ix * -qz, iz * qw + iw * -qz + ix * -qy - iy * -qx);
   left.addScaledVector(round.up, -left.dot(round.up)); if (left.length() < .1) left.copy(round.east); left.normalize();
   P.x = ship.x + left.x * 3.2; P.y = ship.y + left.y * 3.2; P.z = ship.z + left.z * 3.2;
+  if (eva) { P.ground = false; return; }                                          // floating: no ground to stand on
   const alt = frameAtPlayer(P), gnd = planetWorld.groundRs(P.x, P.y, P.z);
   P.x += round.up.x * (gnd - alt); P.y += round.up.y * (gnd - alt); P.z += round.up.z * (gnd - alt);
 }
-export function leaveRound() { round.on = false; round.ship = null; suit.worn = false; }
+export function leaveRound() { round.on = false; round.eva = false; round.ship = null; suit.worn = false; }
 
 /** One step of walking: inp = { fwd, side, run, jump }, camYaw in the local frame. Returns the ground speed. */
-export function stepRound(P, dt, inp, camYaw) {
+export function stepRound(P, dt, inp, camYaw, camPitch = 0) {
+  if (round.eva) return stepEva(P, dt, inp, camYaw, camPitch);
   const alt = frameAtPlayer(P), U = round.up, E = round.east, S2 = _b.copy(round.north).negate();
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
   // forward and right in the tangent plane
@@ -63,9 +65,36 @@ export function stepRound(P, dt, inp, camYaw) {
 }
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
+/** Floating outside the ship in space: no gravity, thrusters from the suit. W/S forward and back along where you look, A/D sideways, Space up, Ctrl down,
+ *  Shift for a burst; the speed settles to what you ask for, so letting go brings you to rest. A tether pulls you home when you drift too far. */
+function stepEva(P, dt, inp, camYaw, camPitch) {
+  frameAtPlayer(P); const U = round.up, E = round.east, S2 = _b.copy(round.north).negate();
+  const sy = Math.sin(camYaw), cy = Math.cos(camYaw), cp = Math.cos(camPitch), sp = Math.sin(camPitch);
+  const hx = E.x * sy + S2.x * cy, hy = E.y * sy + S2.y * cy, hz = E.z * sy + S2.z * cy;
+  const Lx = hx * cp + U.x * sp, Ly = hy * cp + U.y * sp, Lz = hz * cp + U.z * sp;
+  const Rx = -E.x * cy + S2.x * sy, Ry = -E.y * cy + S2.y * sy, Rz = -E.z * cy + S2.z * sy;
+  const ud = (inp.up || 0) - (inp.down || 0);
+  let tx = Lx * inp.fwd + Rx * inp.side + U.x * ud, ty = Ly * inp.fwd + Ry * inp.side + U.y * ud, tz = Lz * inp.fwd + Rz * inp.side + U.z * ud;
+  let tl = Math.hypot(tx, ty, tz); if (tl > 1) { tx /= tl; ty /= tl; tz /= tl; tl = 1; }
+  let spd = inp.run ? 26 : 7;
+  const s = round.ship; round.tethered = false;
+  if (s) { const dx = s.x - P.x, dy = s.y - P.y, dz = s.z - P.z, d = Math.hypot(dx, dy, dz); if (d > 220) { tx = dx / d; ty = dy / d; tz = dz / d; spd = 16; round.tethered = true; } }
+  const k = damp(2.6, dt);
+  P.vx += (tx * spd - P.vx) * k; P.vy += (ty * spd - P.vy) * k; P.vz += (tz * spd - P.vz) * k;
+  P.x += P.vx * dt; P.y += P.vy * dt; P.z += P.vz * dt;
+  const alt = frameAtPlayer(P), gnd = planetWorld.groundRs(P.x, P.y, P.z), dh = alt - gnd;       // do not float into the ground
+  if (dh < .2) { const k2 = .2 - dh; P.x += U.x * k2; P.y += U.y * k2; P.z += U.z * k2; const vu = P.vx * U.x + P.vy * U.y + P.vz * U.z; if (vu < 0) { P.vx -= U.x * vu; P.vy -= U.y * vu; P.vz -= U.z * vu; } }
+  round.look.set(Lx, Ly, Lz); P.yaw = camYaw; P.ground = false;
+  return Math.hypot(P.vx, P.vy, P.vz);
+}
+
 /** The player's orientation on the round ground: up along the local up, facing P.yaw in the local frame. Writes [x, y, z, w] into out. */
 export function playerQuat(P, out) {
   const U = round.up, E = round.east, S2 = _b.copy(round.north).negate();
+  if (round.eva) {                                                                // floating: the body points where you look, head toward the local up as far as that allows
+    _bz.copy(round.look).normalize(); const yv = new Vector3(U.x, U.y, U.z).addScaledVector(_bz, -_bz.dot(U)); if (yv.length() < .05) yv.set(0, 1, 0).addScaledVector(_bz, -_bz.y); yv.normalize();
+    _bx.crossVectors(yv, _bz).normalize(); _q.setFromRotationMatrix(_m.makeBasis(_bx, yv, _bz)); out[0] = _q.x; out[1] = _q.y; out[2] = _q.z; out[3] = _q.w; return out;
+  }
   _bz.copy(E).multiplyScalar(Math.sin(P.yaw)).addScaledVector(S2, Math.cos(P.yaw)).addScaledVector(U, 0).normalize();
   _bx.crossVectors(U, _bz).normalize();                                          // left = up x forward
   _q.setFromRotationMatrix(_m.makeBasis(_bx, new Vector3(U.x, U.y, U.z), _bz));
