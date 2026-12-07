@@ -362,7 +362,7 @@ export const BOAT_TYPES = {
   fishing: { w: 3.4, l: 11, h: 1.6, draft: .6, max: 11, acc: 2.2, turn: .5, r: 6, color: [.2, .38, .6], trim: [.95, .95, .92] },
   sail:    { w: 2.8, l: 9, h: 1.1, draft: .5, max: 9, acc: 1.5, turn: .45, r: 5, color: [.96, .96, .94], trim: [.15, .25, .5] },
   ferry:   { w: 9, l: 36, h: 3.4, draft: 1.4, max: 10, acc: 1, turn: .16, r: 18, color: [.95, .95, .95], trim: [.12, .35, .62] },
-  cargo:   { w: 18, l: 110, h: 7, draft: 3.5, max: 8, acc: .4, turn: .05, r: 55, color: [.15, .17, .2], trim: [.55, .12, .1] },
+  cargo:   { w: 18, l: 110, h: 7, draft: 3.5, max: 12, acc: 1.1, drag: .04, turn: .05, r: 55, color: [.15, .17, .2], trim: [.55, .12, .1] },
 };
 export class Boat extends Vehicle {
   constructor(x, z, yaw, type = 'speed') {
@@ -375,7 +375,7 @@ export class Boat extends Vehicle {
     if (this.wrecked) ctl = IDLE;
     if (ctl.throttle > 0) this.v += bt.acc * ctl.throttle * (1 - clamp(this.v / bt.max, 0, 1) ** 2) * dt;
     else if (ctl.throttle < 0) this.v += (this.v > 0 ? -bt.acc * 1.5 : -bt.acc * .6 * (this.v > -bt.max * .3 ? 1 : 0)) * -ctl.throttle * dt;
-    this.v -= this.v * (.15 + (ctl.brake ? .8 : 0)) * dt;
+    this.v -= this.v * ((bt.drag || .15) + (ctl.brake ? .8 : 0)) * dt;
     const turn = -ctl.steer * bt.turn * clamp(Math.abs(this.v) / 3, 0, 1) * Math.sign(this.v || 1);
     this.yaw += turn * dt;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
