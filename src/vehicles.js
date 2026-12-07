@@ -4,6 +4,9 @@ import { M } from './world.js';
 import { pushTrunks, cityAt, onRoad, S, SH, Frame, part, qYPR, qMul, qAxis, qNorm, qRot, clamp, rr, damp, groundAt, water, wrapA, toast } from './common.js';
 import { drawPerson, POSE } from './life.js';
 import { hit, hitPoint, carve, explode, smoke, fire, splash, particle, supportBelow } from './city.js';
+import { Flight } from './flight.js';
+import { Vector3 } from './fmath.js';
+import { flatWorld } from './flatworld.js';
 
 const F = new Frame();
 const _tk = { x: 0, z: 0 };
@@ -461,117 +464,56 @@ export class Boat extends Vehicle {
 
 // ═══════════════════════════════ planes ═══════════════════════════════
 export const PLANES = {
-  trainer: { name: 'Skylark trainer', mass: 1100, S: 16, T: 5600, P: 250000, jet: false, CLa: 4.8, CL0: .3, stall: .3, CD0: .032, K: .06,
-    pitch: 1.3, rollR: 2.3, yawR: .5, gear: 1.25, span: 11, len: 8, color: [.92, .92, .9], trim: [.85, .2, .15], r: 6, rot: 26 },
-  stunt: { name: 'Kestrel aerobatic', mass: 760, S: 10.5, T: 5000, P: 230000, jet: false, CLa: 4.6, CL0: .05, stall: .36, CD0: .028, K: .06,
-    pitch: 2.2, rollR: 4.6, yawR: .9, gear: 1.15, span: 7.5, len: 6.5, color: [.95, .78, .1], trim: [.1, .1, .12], r: 5, rot: 24 },
-  jet: { name: 'Vector jet', mass: 4200, S: 20, T: 30000, P: 0, jet: true, CLa: 3.9, CL0: .12, stall: .4, CD0: .021, K: .075,
+  trainer: { name: 'Skylark trainer', mass: 1100, S: 16, T: 5600, P: 250000, jet: false, spec: 'cessna', CLa: 4.8, CL0: .3, stall: .3, CD0: .032, K: .06,
+    pitch: 1.3, rollR: 2.3, yawR: .5, gear: 1.4, span: 11, len: 8, color: [.92, .92, .9], trim: [.85, .2, .15], r: 6, rot: 26 },
+  stunt: { name: 'Kestrel aerobatic', mass: 760, S: 10.5, T: 5000, P: 230000, jet: false, spec: 'stunt', CLa: 4.6, CL0: .05, stall: .36, CD0: .028, K: .06,
+    pitch: 2.2, rollR: 4.6, yawR: .9, gear: 1.25, span: 7.5, len: 6.5, color: [.95, .78, .1], trim: [.1, .1, .12], r: 5, rot: 24 },
+  jet: { name: 'Vector jet', mass: 4200, S: 20, T: 30000, P: 0, jet: true, spec: 'jet', CLa: 3.9, CL0: .12, stall: .4, CD0: .021, K: .075,
     pitch: 1.6, rollR: 3.8, yawR: .5, gear: 1.6, span: 9, len: 14, color: [.55, .6, .65], trim: [.25, .3, .35], r: 8, rot: 62 },
 };
+const NOCTL = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
+const QY180 = new (class { constructor() { this.x = 0; this.y = 1; this.z = 0; this.w = 0; } })();
+// ComboTest planes have +z forward and +x to the left; the flight model (from airtest) has forward -z and +x to the right: the same world, a half turn about the body's up axis
+const _fq = { x: 0, y: 0, z: 0, w: 1 };
 export class Plane extends Vehicle {
   constructor(x, y, z, yaw, type = 'trainer') {
     super('plane', x, y, z, yaw);
     this.type = type; this.sp = PLANES[type]; this.radius = this.sp.r; this.color = this.sp.color;
-    this.y = groundAt(x, z) + this.sp.gear;
+    this.fl = new Flight(flatWorld); this.fl.setSpec(this.sp.spec);
+    this.y = groundAt(x, z) + this.fl.spec.cgh;
     this.throttle = 0; this.onGround = true; this.om = [0, 0, 0]; this.prop = 0; this.airspeed = 0; this.alpha = 0; this.stall = false;
-    this.home = [x, z, yaw];
+    this.flapsSet = 0; this.assist = 2; this.home = [x, z, yaw];
+    this._pushToFlight(true);
+  }
+  // put this plane's pose into the flight model (it is also what a teleport or a respawn changes)
+  _pushToFlight(reset) {
+    const fl = this.fl, q = this.q;
+    if (reset) { fl.reset(new Vector3(this.x, this.y, this.z), Math.PI - this.yaw, 0); this.q = [0, 0, 0, 1]; qYPR(this.q, this.yaw, 0, 0); }
+    fl.pos.set(this.x, this.y, this.z); fl.vel.set(this.vx, this.vy, this.vz);
+    fl.quat.set(q[0], q[1], q[2], q[3]).multiply(QY180).normalize();
+    this._lx = this.x; this._ly = this.y; this._lz = this.z; this._lq = q.slice();
   }
   // ctl: pitch (+ nose up), roll (+ right), yaw (+ right), throttle 0..1 target, brake
   step(dt, ctl) {
     if (this.wrecked) { this.effects(dt); return; }
-    const n = Math.ceil(dt / (1 / 120)), h = dt / n;
-    for (let i = 0; i < n && !this.wrecked; i++) this.sub(h, ctl);
+    const fl = this.fl, c = ctl || NOCTL, q = this.q;
+    if (this.x !== this._lx || this.y !== this._ly || this.z !== this._lz || q[0] !== this._lq[0] || q[1] !== this._lq[1] || q[2] !== this._lq[2] || q[3] !== this._lq[3]) this._pushToFlight(false);   // moved from outside
+    fl.turb = S.stormTurb || 0;
+    fl.step(Math.min(dt, 1 / 20), { pitch: c.pitch || 0, roll: c.roll || 0, yaw: c.yaw || 0, steer: clamp((c.yaw || 0) + (c.roll || 0), -1, 1), throttle: c.throttle || 0, brake: c.brake ? 1 : 0, flaps: this.flapsSet, assist: this.assist, autoRudder: true, trim: 0 });
+    this.x = fl.pos.x; this.y = fl.pos.y; this.z = fl.pos.z; this.vx = fl.vel.x; this.vy = fl.vel.y; this.vz = fl.vel.z;
+    _fq.x = fl.quat.x; _fq.y = fl.quat.y; _fq.z = fl.quat.z; _fq.w = fl.quat.w;
+    { const ax = _fq.x, ay = _fq.y, az = _fq.z, aw = _fq.w; q[0] = ax * QY180.w + aw * QY180.x + ay * QY180.z - az * QY180.y; q[1] = ay * QY180.w + aw * QY180.y + az * QY180.x - ax * QY180.z; q[2] = az * QY180.w + aw * QY180.z + ax * QY180.y - ay * QY180.x; q[3] = aw * QY180.w - ax * QY180.x - ay * QY180.y - az * QY180.z; qNorm(q); }
+    this._lx = this.x; this._ly = this.y; this._lz = this.z; this._lq = q.slice();
+    this.throttle = fl.throttle; this.onGround = fl.onGround; this.airspeed = fl.airspeed; this.alpha = fl.alpha; this.stall = fl.stalled;
+    this.stallWarn = fl.stallWarn; this.gLoad = fl.gLoad; this.shake = fl.shake; this.flaps = fl.flaps;
     // derived angles for the HUD and the camera
     qRot(this.q, 0, 0, 1, _v);
     this.pitch = Math.asin(clamp(_v[1], -1, 1)); this.yaw = Math.atan2(_v[0], _v[2]);
     qRot(this.q, 1, 0, 0, _l); qRot(this.q, 0, 1, 0, _u);
     this.roll = Math.atan2(_l[1], _u[1]);
     this.prop += (5 + this.throttle * 60) * dt;
+    if (fl.crashed) this.crash(fl.crashed);
     this.effects(dt);
-  }
-  sub(dt, ctl) {
-    const P = this.sp, q = this.q;
-    if (ctl) this.throttle += clamp(ctl.throttle - this.throttle, -dt * .8, dt * .8);
-    const f = qRot(q, 0, 0, 1, _v), u = qRot(q, 0, 1, 0, _u), l = qRot(q, 1, 0, 0, _l);
-    const fx = f[0], fy = f[1], fz = f[2], ux = u[0], uy = u[1], uz = u[2], lx = l[0], ly = l[1], lz = l[2];
-    const V = Math.hypot(this.vx, this.vy, this.vz);
-    this.airspeed = V;
-    const vf = this.vx * fx + this.vy * fy + this.vz * fz, vu = this.vx * ux + this.vy * uy + this.vz * uz, vl = this.vx * lx + this.vy * ly + this.vz * lz;
-    const alpha = V > 3 ? Math.atan2(-vu, Math.max(vf, .1)) : 0, beta = V > 3 ? vl / V : 0;
-    this.alpha = alpha;
-    const rho = 1.225 * Math.exp(-Math.max(this.y, 0) / 9000), qd = .5 * rho * V * V;
-    let CL = P.CL0 + P.CLa * alpha;
-    const over = Math.abs(alpha) - P.stall;
-    this.stall = over > 0 && V > 10 && !this.onGround;
-    if (over > 0) CL = Math.sign(alpha) * Math.max(.3, (P.CL0 + P.CLa * P.stall) * (1 - over * 3));
-    const CD = P.CD0 + P.K * CL * CL + (over > 0 ? over * 1.2 : 0) + Math.abs(beta) * .5;
-    let Fx = 0, Fy = -P.mass * 9.81, Fz = 0;
-    if (V > 1) {
-      const ivx = this.vx / V, ivy = this.vy / V, ivz = this.vz / V;
-      // lift: perpendicular to the airflow, in the plane of the wings' up vector
-      const d = ux * ivx + uy * ivy + uz * ivz;
-      let ldx = ux - ivx * d, ldy = uy - ivy * d, ldz = uz - ivz * d; const ll = Math.hypot(ldx, ldy, ldz) || 1;
-      const Lf = qd * P.S * CL / ll, Df = qd * P.S * CD;
-      Fx += ldx * Lf - ivx * Df; Fy += ldy * Lf - ivy * Df; Fz += ldz * Lf - ivz * Df;
-      const side = -vl * V * P.mass * .012;                // fin keeps the nose into the wind
-      Fx += lx * side; Fy += ly * side; Fz += lz * side;
-    }
-    const th = this.throttle;
-    const T = P.jet ? (.05 + .95 * th) * P.T * (1 + .4 * clamp((th - .9) * 10, 0, 1)) * (V < 400 ? 1 : .5) : (.04 + .96 * th) * Math.min(P.T, P.P / Math.max(V, 6));
-    Fx += fx * T; Fy += fy * T; Fz += fz * T;
-    // control: commanded body rates, as effective as the airflow over the surfaces
-    const eff = clamp(V / (P.rot * 1.1), 0, 1.25) * (this.stall ? .5 : 1);
-    const c = ctl || NOCTL;
-    const tp = c.pitch * P.pitch * eff - alpha * 2.2 * eff + (this.onGround ? 0 : 0);
-    const tr = c.roll * P.rollR * eff;
-    const ty = c.yaw * P.yawR * eff - beta * 3 * eff;
-    const k = damp(this.onGround ? 4 : 6, dt);
-    this.om[0] += (tp - this.om[0]) * k; this.om[1] += (ty - this.om[1]) * k; this.om[2] += (tr - this.om[2]) * k;
-    // integrate rotation in body axes
-    qAxis(_q, 1, 0, 0, -this.om[0] * dt); qMul(q, q, _q);
-    qAxis(_q, 0, 1, 0, -this.om[1] * dt); qMul(q, q, _q);
-    qAxis(_q, 0, 0, 1, this.om[2] * dt); qMul(q, q, _q);
-    qNorm(q);
-    this.vx += Fx / P.mass * dt; this.vy += Fy / P.mass * dt; this.vz += Fz / P.mass * dt;
-    const nx = this.x + this.vx * dt, ny = this.y + this.vy * dt, nz = this.z + this.vz * dt;
-    this.x = nx; this.y = ny; this.z = nz;
-    // ground: wheels hold the plane up while it sits level enough
-    const g = groundAt(this.x, this.z, this.y);
-    const wl = water(this.x, this.z);
-    if (this.y < wl + P.gear * .6 && g < wl - .3) return this.crash('Ditched in the sea');
-    if (this.y - g <= P.gear) {
-      const bank = Math.abs(this.roll), nose = this.pitch;
-      if (!this.onGround && (this.vy < -7.5 || bank > .45 || nose < -.2 || nose > .45)) return this.crash(this.vy < -7.5 ? 'Landed too hard' : 'Caught a wing');
-      this.y = g + P.gear; if (this.vy < 0) this.vy = 0;
-      this.onGround = true;
-      // rolling friction, brakes, nose-wheel steering, no sideways skid
-      const hfx = Math.sin(this.yaw), hfz = Math.cos(this.yaw);
-      let fwd = this.vx * hfx + this.vz * hfz;
-      const brake = c.brake ? 6 : 0;
-      fwd -= Math.sign(fwd) * Math.min(Math.abs(fwd), (.25 + brake + (this.throttle < .05 && Math.abs(fwd) < 1 ? 3 : 0)) * dt);
-      this.vx = hfx * fwd; this.vz = hfz * fwd;
-      const steer = -(c.yaw || c.roll * .7) * clamp(1.2 - Math.abs(fwd) / 40, .1, 1) * .7;
-      qAxis(_q, 0, 1, 0, steer * dt * clamp(Math.abs(fwd) / 4, 0, 1) * Math.sign(fwd || 1)); qMul(q, _q, q);
-      // keep wings level and the nose between the wheels and the tail
-      this.levelOnGround(dt);
-    } else this.onGround = false;
-    // buildings and the ground under the nose and wingtips
-    if (!this.onGround || this.speed > 10) {
-      qRot(q, 0, 0, P.len * .5, _w);
-      if (hitPoint(this.x + _w[0], this.y + _w[1], this.z + _w[2], .4)) return this.crash('Flew into a building');
-      qRot(q, P.span * .45, 0, 0, _w);
-      if (hitPoint(this.x + _w[0], this.y + _w[1], this.z + _w[2], .3) || hitPoint(this.x - _w[0], this.y - _w[1], this.z - _w[2], .3)) return this.crash('Clipped a building');
-      if (this.y + _w[1] < groundAt(this.x + _w[0], this.z + _w[2]) - .2 || this.y - _w[1] < groundAt(this.x - _w[0], this.z - _w[2]) - .2) return this.crash('Wingtip hit the ground');
-    }
-  }
-  levelOnGround(dt) {
-    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
-    const pitch = clamp(this.pitch, 0, .28);
-    qYPR(_q, this.yaw, pitch, 0);
-    const k = damp(8, dt), q = this.q;
-    for (let i = 0; i < 4; i++) q[i] += (_q[i] - q[i]) * k;
-    qNorm(q);
-    this.om[2] *= .9;
   }
   crash(why) {
     if (this.wrecked) return;
@@ -622,4 +564,3 @@ export class Plane extends Vehicle {
     }
   }
 }
-const NOCTL = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };

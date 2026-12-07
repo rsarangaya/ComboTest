@@ -738,7 +738,7 @@ function updateHud(stats) {
     if (v.kind === 'plane') {
       const agl = v.y - groundAt(v.x, v.z, v.y);
       const aid = landingAid(v);
-      html = `<div class="v">${(v.airspeed * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">ALT ${v.y.toFixed(0)} m · AGL ${agl.toFixed(0)} m</div><div class="row">THR ${(v.throttle * 100).toFixed(0)}% · ${v.sp.name}</div>` + (v.stall ? '<div class="warn">STALL</div>' : '') + (v.onGround ? '<div class="row">on the ground</div>' : '') + aid;
+      html = `<div class="v">${(v.airspeed * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">ALT ${v.y.toFixed(0)} m · AGL ${agl.toFixed(0)} m</div><div class="row">THR ${(v.throttle * 100).toFixed(0)}% · ${v.sp.name}</div>` + `<div class="row">FLAPS ${['UP', '10°', '20°', '30°'][Math.round((v.flapsSet || 0) * 3)]} · ASSIST ${['OFF', 'LEVEL', 'FULL'][v.assist ?? 2]}</div>` + (v.stall ? '<div class="warn">STALL</div>' : '') + (v.onGround ? '<div class="row">on the ground</div>' : '') + aid;
     } else {
       const sp = v.kind === 'car' ? (v.vx * Math.sin(v.yaw) + v.vz * Math.cos(v.yaw)) : v.v;
       html = `<div class="v">${Math.abs(sp * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">${v.kind === 'car' ? v.style + (v.st.body === 'moto' ? '' : ' · gear ' + (Math.abs(sp) < .5 ? 'N' : sp < -.5 ? 'R' : Math.min(6, 1 + (sp / v.st.max * 6.2 | 0)))) : v.type}${v.hp < 60 ? ` · <span class="warn">damage ${(100 - v.hp).toFixed(0)}%</span>` : ''}</div>`;
@@ -961,7 +961,7 @@ const IDLEC = { throttle: 0, steer: 0, brake: true }, INDOOR = [.1, .09, .08];
 S.wet = 0;
 function thunder(delay) { if (S.sound) setTimeout(() => S.sound.boom(400 + delay * 300, 3), delay * 1000); }
 const carCtl = { throttle: 0, steer: 0, brake: false };
-const planeCtl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false };
+const planeCtl = { pitch: 0, roll: 0, yaw: 0, throttle: 0, brake: false }, planeStick = { pitch: 0, roll: 0, yaw: 0 };
 S.throttle = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1005,7 +1005,12 @@ function frame(now) {
     else if (S.mode === 'plane') {
       if (k('throttleUp')) S.throttle = Math.min(1, S.throttle + dt * .7);
       if (k('throttleDown')) S.throttle = Math.max(0, S.throttle - dt * .7);
-      planeCtl.pitch = k('back') - k('forward'); planeCtl.roll = k('right') - k('left'); planeCtl.yaw = k('rudderRight') - k('rudderLeft');
+      // the stick is eased, not slammed: a tap is a nudge and a hold builds to a full pull (airtest's stick), and the model flies with flaps and an assist level
+      { const gnd = v.onGround, st = (cur, tgt, build, ret) => tgt !== 0 ? cur + clamp(tgt - cur, -build * dt, build * dt) : cur + clamp(-cur, -ret * dt, ret * dt);
+        planeStick.pitch = st(planeStick.pitch, k('back') - k('forward'), gnd ? 2.4 : 3.2, gnd ? 4.5 : 8); planeStick.roll = st(planeStick.roll, k('right') - k('left'), gnd ? 2.4 : 3.2, gnd ? 4.5 : 8); planeStick.yaw = st(planeStick.yaw, k('rudderRight') - k('rudderLeft'), gnd ? 3 : 3.2, gnd ? 4.5 : 8); }
+      planeCtl.pitch = planeStick.pitch; planeCtl.roll = planeStick.roll; planeCtl.yaw = planeStick.yaw;
+      if (tap('flaps')) { v.flapsSet = ((Math.round(v.flapsSet * 3) + 1) % 4) / 3; toast('Flaps ' + ['UP', '10°', '20°', '30°'][Math.round(v.flapsSet * 3)], 1); }
+      if (tap('assist')) { v.assist = (v.assist + 1) % 3; toast(['Assist OFF: full manual', 'Assist: wings level', 'Assist: full (level and pitch hold)'][v.assist], 1.6); }
       planeCtl.throttle = S.throttle; planeCtl.brake = !!k('jump');
       if (env.storm > .2 && !v.onGround) { const g = env.storm * (.35 + .25 * Math.sin(S.t * 1.7)); planeCtl.pitch += Math.sin(S.t * 3.1) * Math.sin(S.t * .7) * g; planeCtl.roll += Math.sin(S.t * 2.3 + 1) * g; }
       v.step(dt, planeCtl);
