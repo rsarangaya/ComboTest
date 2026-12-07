@@ -1,6 +1,9 @@
 // DefinitelyNotGTA: boot, input, player, camera, HUD, audio and the frame loop.
 import { createGfx, UBO_FLOATS } from './gfx.js';
 import { HALF, N, GRID, M } from './world.js';
+import { PlanetView, PLANET_VERT_CAP, PLANET_INDEX_CAP } from './planetview.js';
+import { PLANET, CENTRE, pointAlt, surfacePoint } from './planet.js';
+import { planetWorld } from './planetworld.js';
 import { S, SH, Inst, Shadows, Frame, part, qYaw, qYPR, qRot, qAxis, qMul, clamp, lerp, rr, wrapA, damp, initTrunks, pushTrunks, initGround, groundAt, water, cityAt, toast, terrainAt } from './common.js';
 import { drawShopSigns, damageOf, restoreVox, initCity, hit, hitPoint, raycast, supportBelow, doorNear, intactInst, voxInst, remesh, updateCollapse, stepParticles, stepRockets, fireRocket, explode, splash, hooks, clearRockets, smoke } from './city.js';
 import { Car, Boat, Plane } from './vehicles.js';
@@ -55,6 +58,7 @@ const dyn = new Inst(24000, 26000), dynBuf = gfx.instances(dyn.cap), dynRoundBuf
 const shadows = new Shadows(2500), shadowBuf = gfx.instances(shadows.cap, 8);
 initBody(.055);                                                  // the smooth human mesh every nearby person is skinned onto
 const skinBuf = gfx.mesh(bodyVertexCapacity(), bodyIndex());
+const planetBuf = gfx.mesh(PLANET_VERT_CAP, new Uint32Array(PLANET_INDEX_CAP)), planet = new PlanetView(planetBuf);      // the world beyond the island: a round planet
 const roomBuf = gfx.instances(room.inst.cap), roomRoundBuf = gfx.instances(room.inst.r.cap);
 initLife(w);
 initPolice();
@@ -606,7 +610,11 @@ function updateCamera(dt) {
     if (t < vl) {                                                      // something behind: come in, but never right onto the player's shoulder; rise instead
       const got = Math.max(1.5, t - .35), s = got / vl; ex = tx + vx * s; ey = ty + vy * s + Math.max(0, 2.6 - got) * .5; ez = tz + vz * s;
     }
-    ey = Math.max(ey, groundAt(ex, ez, ey) + .35, water(ex, ez) + .3);
+    if (Math.hypot(ex, ez) < 3500) ey = Math.max(ey, groundAt(ex, ez, ey) + .35, water(ex, ez) + .3);
+    else {                                                              // out over the round planet: never below its surface, measured along the local up
+      const alt = pointAlt(ex, ey, ez), gnd = planetWorld.groundRs(ex, ey, ez);
+      if (alt < gnd + .5) { const l = Math.hypot(ex - CENTRE[0], ey - CENTRE[1], ez - CENTRE[2]), k = (gnd + .5 - alt) / l; ex += (ex - CENTRE[0]) * k; ey += (ey - CENTRE[1]) * k; ez += (ez - CENTRE[2]) * k; }
+    }
   }
   // shake
   if (S.shake > 0) { const s = S.shake * .35; ex += rr(-s, s); ey += rr(-s, s); ez += rr(-s, s); S.shake = Math.max(0, S.shake - dt * 1.8); }
@@ -614,6 +622,13 @@ function updateCamera(dt) {
   const lx = tx + ox + dx * 30 - ex, ly = ty + dy * 30 - ey, lz = tz + oz + dz * 30 - ez, ll = Math.hypot(lx, ly, lz);
   cam.dir[0] = lx / ll; cam.dir[1] = ly / ll; cam.dir[2] = lz / ll;
   cam.up[0] = upx; cam.up[1] = upy; cam.up[2] = upz;
+  if (S.mode !== 'inside' && Math.hypot(ex, ez) > 3500) {                // the horizon is level to the local up, which leans away from +y out on the planet
+    let Lx = ex - CENTRE[0], Ly = ey - CENTRE[1], Lz = ez - CENTRE[2]; const Ll = Math.hypot(Lx, Ly, Lz); Lx /= Ll; Ly /= Ll; Lz /= Ll;
+    const fx = cam.dir[0], fy = cam.dir[1], fz = cam.dir[2];
+    let rx = fy * Lz - fz * Ly, ry = fz * Lx - fx * Lz, rz = fx * Ly - fy * Lx; const rl = Math.hypot(rx, ry, rz) || 1; rx /= rl; ry /= rl; rz /= rl;
+    const b = S.mode === 'plane' && S.vehicle ? clamp(S.vehicle.roll, -1.2, 1.2) * .45 : 0, cb = Math.cos(b), sb = Math.sin(b);
+    cam.up[0] = Lx * cb - rx * sb; cam.up[1] = Ly * cb - ry * sb; cam.up[2] = Lz * cb - rz * sb;
+  }
 }
 
 // ───────────────────────── matrices ─────────────────────────
@@ -629,7 +644,9 @@ function fillUniforms(aspect, indoor) {
   // view (column-major): rows are right, up, -forward
   const v = [rx, ux, -f[0], 0, ry, uy, -f[1], 0, rz, uz, -f[2], 0, -(rx * ex + ry * ey + rz * ez), -(ux * ex + uy * ey + uz * ez), (f[0] * ex + f[1] * ey + f[2] * ez), 1];
   const fy = 1 / Math.tan(cam.fov * Math.PI / 360), fxp = fy / aspect;
-  const near = indoor ? .08 : .3, far = 12000;
+  // the planet is 150 km across: from high up the near plane has to move out (depth precision depends on it), and the far plane reaches the moon's neighbourhood
+  const eyeR = Math.hypot(ex - CENTRE[0], ey - CENTRE[1], ez - CENTRE[2]), altE = eyeR - PLANET.R;
+  const near = indoor ? .08 : clamp(altE * .00025, .3, 150), far = 2.5e6;
   const p = _proj; p.fill(0);
   p[0] = fxp; p[5] = fy; p[11] = -1;
   if (gfx.reversedZ) { p[10] = 0; p[14] = near; } else { p[10] = (far + near) / (near - far); p[14] = 2 * far * near / (near - far); }
@@ -640,6 +657,8 @@ function fillUniforms(aspect, indoor) {
   U[16] = ex; U[17] = ey; U[18] = ez; U[19] = S.t;
   U[20] = env.sun[0]; U[21] = env.sun[1]; U[22] = env.sun[2]; U[23] = indoor ? 1 : 0;
   U[24] = env.fogCol[0]; U[25] = env.fogCol[1]; U[26] = env.fogCol[2]; U[27] = env.fogK;
+  U[27] = env.fogK * Math.exp(-Math.max(altE, 0) / 2200);                          // the haze thins out with height
+  U[50] = Math.hypot(ex, ez) > 14000 ? 1 : 0;                                        // far from the island the sea is laid out round the camera on the sphere
   U[28] = gfx.reversedZ ? 1 : 0; U[29] = env.night; U[30] = env.cloud; U[31] = S.wet;
   U[44] = env.sunCol[0]; U[45] = env.sunCol[1]; U[46] = env.sunCol[2]; U[47] = env.flash * (1 - env.night * .3); U[48] = env.rough; U[49] = env.storm;
   const ty = Math.tan(cam.fov * Math.PI / 360), tx = ty * aspect;
@@ -686,10 +705,27 @@ const HINTS = {
   inside: () => `Walk around · ${keyOf('interact')} at the door to leave`,
 };
 let promptFor = null;
+// the planet at a glance: climb to 140 km at circular-orbit speed (nothing there has any air, so the plane just coasts round the world), and back again
+function planeOrbitJump(v) {
+  const alt = pointAlt(v.x, v.y, v.z);
+  if (alt < 20000) {
+    const E = frameDir2(v), r = PLANET.R + 140000, vc = Math.sqrt(PLANET.mu / r), up = E.up, f = E.fwd;
+    v.x += up[0] * (140000 - alt); v.y += up[1] * (140000 - alt); v.z += up[2] * (140000 - alt);
+    v.vx = f[0] * vc; v.vy = f[1] * vc; v.vz = f[2] * vc; S.throttle = 0; toast('Orbit: 140 km, ' + (vc * 3.6 | 0) + ' km/h. ' + keyOf('orbit') + ' again to come home', 3);
+  } else {
+    const A = w.airport, h = surfacePoint(A.x - 420, A.z, A.y + 1.4);
+    v.x = h[0]; v.y = h[1]; v.z = h[2]; v.vx = v.vy = v.vz = 0; v.yaw = Math.PI / 2; qYPR(v.q, v.yaw, 0, 0); S.throttle = 0; toast('Back on the runway', 2);
+  }
+}
+function frameDir2(v) {                                                    // local up and the heading projected onto the local horizontal
+  let ux = v.x - CENTRE[0], uy = v.y - CENTRE[1], uz = v.z - CENTRE[2]; const ul = Math.hypot(ux, uy, uz); ux /= ul; uy /= ul; uz /= ul;
+  let fx = Math.sin(v.yaw), fy = 0, fz = Math.cos(v.yaw); const d = fx * ux + fy * uy + fz * uz; fx -= ux * d; fy -= uy * d; fz -= uz * d; const fl = Math.hypot(fx, fy, fz) || 1;
+  return { up: [ux, uy, uz], fwd: [fx / fl, fy / fl, fz / fl] };
+}
 // landing guide: shows the runway end you are lined up on, how far off the 3 degree glide slope and the centreline you are, and what to do next
 function landingAid(v) {
   const A = w.airport, dxc = v.x - A.x, dzc = v.z - A.z;
-  if (Math.hypot(dxc, dzc) > 7000 || v.wrecked) return '';
+  if (Math.hypot(dxc, dzc) > 7000 || v.wrecked || pointAlt(v.x, v.y, v.z) > 6000) return '';
   const east = Math.sin(v.yaw) > 0, endX = A.x + (east ? -1 : 1) * A.len / 2 + (east ? 40 : -40);          // the threshold we are heading toward, just inside the runway end
   const d = east ? endX - v.x : v.x - endX;                          // metres before the threshold (negative once past it)
   const agl = v.y - A.y, lat = v.z - A.z, slope = Math.max(0, d) * .0524, dev = agl - slope;
@@ -736,9 +772,9 @@ function updateHud(stats) {
   if (v) {
     let html = '';
     if (v.kind === 'plane') {
-      const agl = v.y - groundAt(v.x, v.z, v.y);
+      const altS = pointAlt(v.x, v.y, v.z), agl = altS - planetWorld.groundRs(v.x, v.y, v.z);
       const aid = landingAid(v);
-      html = `<div class="v">${(v.airspeed * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">ALT ${v.y.toFixed(0)} m · AGL ${agl.toFixed(0)} m</div><div class="row">THR ${(v.throttle * 100).toFixed(0)}% · ${v.sp.name}</div>` + `<div class="row">FLAPS ${['UP', '10°', '20°', '30°'][Math.round((v.flapsSet || 0) * 3)]} · ASSIST ${['OFF', 'LEVEL', 'FULL'][v.assist ?? 2]}</div>` + (v.stall ? '<div class="warn">STALL</div>' : '') + (v.onGround ? '<div class="row">on the ground</div>' : '') + aid;
+      html = `<div class="v">${(v.airspeed * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">ALT ${altS > 9999 ? (altS / 1000).toFixed(1) + ' km' : altS.toFixed(0) + ' m'} · AGL ${agl > 9999 ? (agl / 1000).toFixed(1) + ' km' : agl.toFixed(0) + ' m'}</div><div class="row">THR ${(v.throttle * 100).toFixed(0)}% · ${v.sp.name}</div>` + `<div class="row">FLAPS ${['UP', '10°', '20°', '30°'][Math.round((v.flapsSet || 0) * 3)]} · ASSIST ${['OFF', 'LEVEL', 'FULL'][v.assist ?? 2]}</div>` + (v.stall ? '<div class="warn">STALL</div>' : '') + (v.onGround ? '<div class="row">on the ground</div>' : '') + aid;
     } else {
       const sp = v.kind === 'car' ? (v.vx * Math.sin(v.yaw) + v.vz * Math.cos(v.yaw)) : v.v;
       html = `<div class="v">${Math.abs(sp * 3.6).toFixed(0)}<span class="u"> km/h</span></div><div class="row">${v.kind === 'car' ? v.style + (v.st.body === 'moto' ? '' : ' · gear ' + (Math.abs(sp) < .5 ? 'N' : sp < -.5 ? 'R' : Math.min(6, 1 + (sp / v.st.max * 6.2 | 0)))) : v.type}${v.hp < 60 ? ` · <span class="warn">damage ${(100 - v.hp).toFixed(0)}%</span>` : ''}</div>`;
@@ -1009,6 +1045,7 @@ function frame(now) {
       { const gnd = v.onGround, st = (cur, tgt, build, ret) => tgt !== 0 ? cur + clamp(tgt - cur, -build * dt, build * dt) : cur + clamp(-cur, -ret * dt, ret * dt);
         planeStick.pitch = st(planeStick.pitch, k('back') - k('forward'), gnd ? 2.4 : 3.2, gnd ? 4.5 : 8); planeStick.roll = st(planeStick.roll, k('right') - k('left'), gnd ? 2.4 : 3.2, gnd ? 4.5 : 8); planeStick.yaw = st(planeStick.yaw, k('rudderRight') - k('rudderLeft'), gnd ? 3 : 3.2, gnd ? 4.5 : 8); }
       planeCtl.pitch = planeStick.pitch; planeCtl.roll = planeStick.roll; planeCtl.yaw = planeStick.yaw;
+      if (tap('orbit')) planeOrbitJump(v);
       if (tap('flaps')) { v.flapsSet = ((Math.round(v.flapsSet * 3) + 1) % 4) / 3; toast('Flaps ' + ['UP', '10°', '20°', '30°'][Math.round(v.flapsSet * 3)], 1); }
       if (tap('assist')) { v.assist = (v.assist + 1) % 3; toast(['Assist OFF: full manual', 'Assist: wings level', 'Assist: full (level and pitch hold)'][v.assist], 1.6); }
       planeCtl.throttle = S.throttle; planeCtl.brake = !!k('jump');
@@ -1096,7 +1133,8 @@ function frame(now) {
   fillUniforms(canvas.width / canvas.height, !outdoor);
   const boxes = outdoor ? [staticBuf, intactBuf, voxBuf, dynBuf] : [roomBuf, dynBuf];
   const rounds = outdoor ? [staticRoundBuf, dynRoundBuf] : [roomRoundBuf, dynRoundBuf];
-  lastStats = gfx.render({ u: U, outdoor, boxes, rounds, skin: skinBuf, shadows: shadowBuf, clear: outdoor ? env.fogCol : INDOOR });
+  if (outdoor) planet.update(cam.x, cam.y, cam.z, dt);
+  lastStats = gfx.render({ u: U, outdoor, boxes, rounds, skin: skinBuf, planet: planetBuf, shadows: shadowBuf, clear: outdoor ? env.fogCol : INDOOR });
   drawRain(dt, !outdoor || (S.mode === 'car' && cam.cockpit), -Math.sin(cam.yaw) * .2);
   if (S.rainGain) S.rainGain.gain.value = outdoor ? env.rain * .16 : env.rain * .04;
   pressed.clear(); mouseClicked = false; rightClicked = false;
@@ -1181,6 +1219,6 @@ const lp = params.get('load');
 if (lp && readSlot(+lp)) { applySave(readSlot(+lp)); start(); }
 else if (params.has('play') || params.has('autostart') || params.has('bench')) start();
 else title();
-window.__combo = { fight, route: () => route, snapshot, applySave, S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
+window.__combo = { planet, planetBuf, fight, route: () => route, snapshot, applySave, S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
 requestAnimationFrame(frame);
 if (params.has('bench')) import('./bench.js').then(m => setTimeout(() => m.run(window.__combo), 1500));

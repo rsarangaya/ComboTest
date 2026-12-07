@@ -7,6 +7,7 @@
 //   sky     – full-screen gradient, sun and drifting clouds, drawn last into untouched pixels
 //   shadow  – soft blob shadows under things that move
 import { BHALF, BATHY } from './world.js';
+import { PLANET, CENTRE, MOON } from './planet.js';
 
 export const WAVES = [            // dir x, dir z, wavelength, amplitude
   [.8, .6, 62, .34], [.2, .98, 33, .2], [-.6, .8, 18, .11], [.95, -.3, 9.5, .05],
@@ -21,6 +22,7 @@ export function waveHeight(x, z, t) {
 const f = v => { const s = String(v); return s.includes('.') || s.includes('e') ? s : s + '.0'; };
 const WAVE_WGSL = WK.map(w => `vec4f(${f(w[0])}, ${f(w[1])}, ${f(w[2])}, ${f(w[3])})`).join(', ');
 const OMEGA_WGSL = WK.map(w => f(w[4])).join(', ');
+const PR_ = PLANET.R, MR_ = MOON.R;
 const WAVE_GLSL = WK.map(w => `vec4(${f(w[0])}, ${f(w[1])}, ${f(w[2])}, ${f(w[3])})`).join(', ');
 
 export const UBO_FLOATS = 52;   // vp(16) eye(4) sun(4) fog(4) prm(4: reversedZ, night, cloud, wet) camR camU camF ext(4: sun colour, lightning) wx(4: wave roughness, storm)
@@ -33,6 +35,7 @@ struct U { vp: mat4x4f, eye: vec4f, sun: vec4f, fog: vec4f, prm: vec4f, camR: ve
 @group(0) @binding(2) var samp: sampler;
 const WAVES = array<vec4f, 4>(${WAVE_WGSL});
 const OMEGA = array<f32, 4>(${OMEGA_WGSL});
+const PR = ${f(PR_)}; const PC = vec3f(0.0, ${f(CENTRE[1])}, 0.0); const MC = vec3f(${MOON.pos.map(f).join(', ')}); const MR = ${f(MR_)};
 fn hash2(q: vec2f) -> f32 { var p3 = fract(vec3f(q.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 fn hash3(q: vec3f) -> f32 { var p3 = fract(q * 0.1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
 fn dashA(v: f32, px: f32) -> f32 { let f = fract(v); return smoothstep(0.5 - px, 0.5 + px, f) * (1.0 - smoothstep(1.0 - px * 2.0, 1.0, f)); }
@@ -46,19 +49,41 @@ fn horizon(d: vec3f) -> vec3f {
   return u.fog.rgb + vec3f(1.0, 0.72, 0.42) * pow(s, 6.0) * 0.35 * (1.0 - u.prm.z) * (1.0 - u.prm.y);
 }
 fn skyColor(d: vec3f) -> vec3f {
-  let h = clamp(d.y, 0.0, 1.0); let night = u.prm.y; let cloud = u.prm.z;
+  let oc = u.eye.xyz - PC; let rc = length(oc); let upL = oc / rc;                       // local up: the planet is round, so up is not always +y
+  let sp = smoothstep(16000.0, 90000.0, rc - PR);                                         // 0 in the lower air, 1 in space
+  var exv = cross(vec3f(0.0, 0.0, -1.0), upL); let exl = length(exv); if (exl < 0.0001) { exv = vec3f(1.0, 0.0, 0.0); } else { exv = exv / exl; }
+  let nor = cross(upL, exv); let dl = vec3f(dot(d, exv), dot(d, upL), -dot(d, nor));
+  let h = clamp(dl.y, 0.0, 1.0); let night = max(u.prm.y, sp); let cloud = u.prm.z * (1.0 - sp);
   let zen = mix(mix(vec3f(0.18, 0.38, 0.72), vec3f(0.42, 0.45, 0.5), cloud), vec3f(0.008, 0.014, 0.04), night);
-  var c = mix(horizon(d), zen, pow(h, 0.5));
+  var c = mix(horizon(d) * (1.0 - sp), zen, pow(h, 0.5));
   let s = max(dot(d, sunDir()), 0.0);
-  c += u.ext.rgb * (pow(s, 900.0) * 6.0 + pow(s, 40.0) * 0.16) * (1.0 - cloud) * (1.0 - cloud);
-  if (d.y > 0.01) {
-    let uv = d.xz / (d.y + 0.08) * 0.9 + vec2f(u.eye.w * 0.004, u.eye.w * 0.0015) * (1.0 + u.wx.y * 3.0);
-    let st = step(0.9965, hash2(floor(d.xz / (d.y + 0.3) * 260.0))) * night * (1.0 - cloud) * smoothstep(0.05, 0.3, d.y);
+  c += u.ext.rgb * (pow(s, 900.0) * 6.0 + pow(s, 40.0) * 0.16 * (1.0 - sp)) * (1.0 - cloud) * (1.0 - cloud);
+  if (dl.y > 0.01) {
+    let uv = dl.xz / (dl.y + 0.08) * 0.9 + vec2f(u.eye.w * 0.004, u.eye.w * 0.0015) * (1.0 + u.wx.y * 3.0);
+    let st = step(0.9965, hash2(floor(dl.xz / (dl.y + 0.3) * 260.0))) * night * (1.0 - cloud) * smoothstep(0.05, 0.3, dl.y);
     c += vec3f(st);
     let n = vnoise(uv * 1.3) * 0.55 + vnoise(uv * 2.9 + 7.0) * 0.3 + vnoise(uv * 6.1 - 3.0) * 0.15;
-    let cov = smoothstep(0.52 - cloud * 0.5, 0.78 - cloud * 0.3, n) * smoothstep(0.01, 0.2, d.y);
+    let cov = smoothstep(0.52 - cloud * 0.5, 0.78 - cloud * 0.3, n) * smoothstep(0.01, 0.2, dl.y) * (1.0 - sp);
     let lit = mix(vec3f(1.0, 0.97, 0.92) * (0.85 + 0.25 * s), vec3f(0.36, 0.38, 0.42), cloud * 0.55 + u.wx.y * 0.35) * mix(vec3f(1.0), u.ext.rgb * 0.7 + 0.2, 0.5) * (1.0 - night * 0.88) + u.ext.w * 0.8;
     c = mix(c, lit, cov * (0.85 + cloud * 0.15));
+  }
+  if (sp > 0.02) {                                                                         // from high up: stars in every direction, and the air glowing round the edge of the planet
+    c += vec3f(step(0.9975, hash3(floor(d * 320.0)))) * sp;
+    let b = dot(oc, d);
+    if (b < 0.0) {
+      let closest = sqrt(max(rc * rc - b * b, 0.0)); let gl = exp(-max(closest - PR, 0.0) / 8000.0);
+      let lit = smoothstep(-0.25, 0.45, dot(normalize(oc + d * (-b)), sunDir()));
+      c += vec3f(0.22, 0.5, 1.0) * gl * (0.15 + 0.85 * lit) * 1.5 * smoothstep(0.02, 0.4, sp);
+    }
+  }
+  let mc = MC - u.eye.xyz; let mb = dot(mc, d);                                           // the moon, lit by the same sun
+  if (mb > 0.0) {
+    let d2 = dot(mc, mc) - mb * mb;
+    if (d2 < MR * MR) {
+      let t = mb - sqrt(MR * MR - d2); let nm = normalize(d * t - mc); let lt = max(dot(nm, sunDir()), 0.0);
+      let tex = 0.78 + 0.3 * vnoise(nm.xz * 14.0 + nm.y * 9.0) + 0.15 * vnoise(nm.xz * 40.0 + nm.y * 25.0);
+      c = mix(c, vec3f(0.74, 0.73, 0.7) * tex * (0.03 + lt), 0.5 + 0.5 * night);
+    }
   }
   return c;
 }
@@ -357,11 +382,20 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) w: vec3f, @location(1)
 }`;
 
 const W_WATER = W_COMMON + /* wgsl */`
-struct VOut { @builtin(position) pos: vec4f, @location(0) w: vec3f, @location(1) base: vec2f, @location(2) depth: f32 };
+struct VOut { @builtin(position) pos: vec4f, @location(0) w: vec3f, @location(1) base: vec2f, @location(2) depth: f32, @location(3) wh: f32 };
 fn seabed(p: vec2f) -> f32 { return textureSampleLevel(bathyTex, samp, (p + ${f(BHALF)}) / ${f(BHALF * 2)}, 0.0).r * 40.0; }
 @vertex fn vs(@location(0) g: vec3f) -> VOut {
   let c = floor(u.eye.xz / 4.0) * 4.0;
-  let base = c + g.xy * g.z;
+  var base = c + g.xy * g.z;
+  // far from the island (wx.z = 1) the sea is laid out round the camera on the sphere; near it, on the island's plane, curving away past 3.5 km
+  var dv = vec3f(0.0, 1.0, 0.0);
+  if (u.wx.z > 0.5) {
+    let upL = normalize(u.eye.xyz - PC);
+    var exv = cross(vec3f(0.0, 0.0, -1.0), upL); let exl = length(exv); if (exl < 0.0001) { exv = vec3f(1.0, 0.0, 0.0); } else { exv = exv / exl; }
+    let nor = cross(upL, exv);
+    dv = normalize(upL * PR + exv * (g.x * g.z) - nor * (g.y * g.z));
+    base = (PC + dv * PR).xz;
+  }
   let depth = seabed(base);
   let att = clamp(depth / 7.0, 0.12, 1.0);
   var p = vec3f(base.x, 0.0, base.y);
@@ -373,7 +407,14 @@ fn seabed(p: vec2f) -> f32 { return textureSampleLevel(bathyTex, samp, (p + ${f(
     p.y += a * sin(ph);
     p.x -= W.x * a * 1.1 * cos(ph); p.z -= W.y * a * 1.1 * cos(ph);
   }
-  var o: VOut; o.w = p; o.base = base; o.depth = depth; o.pos = u.vp * vec4f(p, 1.0); return o;
+  let dyw = p.y; let dxz = vec2f(p.x - base.x, p.z - base.y);
+  if (u.wx.z > 0.5) { p = PC + dv * (PR + dyw); p.x += dxz.x; p.z += dxz.y; }
+  else if (length(base) > 3500.0) {
+    let dd = length(base); let a = atan(dd / PR); let A0 = 4000.0 / PR; let A1 = 12000.0 / PR;
+    var lf = 0.0; if (a < A1) { lf = (1.0 / cos(a) - 1.0) * PR * (1.0 - smoothstep(A0, A1, a)); }
+    p = PC + normalize(vec3f(base.x, PR, base.y)) * (PR + lf + dyw); p.x += dxz.x; p.z += dxz.y;
+  }
+  var o: VOut; o.w = p; o.base = base; o.depth = depth; o.wh = dyw; o.pos = u.vp * vec4f(p, 1.0); return o;
 }
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
   let w = i.w; let d = distance(u.eye.xyz, w); let t = u.eye.w;
@@ -388,11 +429,14 @@ fn seabed(p: vec2f) -> f32 { return textureSampleLevel(bathyTex, samp, (p + ${f(
   let b = i.base;
   g += vec2f(cos(b.x * 0.9 + b.y * 0.4 - t * 2.6), cos(b.y * 1.1 - b.x * 0.3 - t * 2.2)) * 0.06 * rf;
   g += vec2f(cos(b.x * 2.3 - b.y * 1.7 + t * 3.7), cos(b.y * 2.9 + b.x * 1.3 - t * 3.1)) * 0.035 * rf;
-  let n = normalize(vec3f(-g.x, 1.0, -g.y));
+  let upf = normalize(w - PC);                                  // the sea's own up (round planet), east and north from it
+  var exf = cross(vec3f(0.0, 0.0, -1.0), upf); let exl = length(exf); if (exl < 0.0001) { exf = vec3f(1.0, 0.0, 0.0); } else { exf = exf / exl; }
+  let nrf = cross(upf, exf);
+  let n = normalize(upf - exf * g.x + nrf * g.y);
   let v = normalize(u.eye.xyz - w);
   let cosv = max(dot(n, v), 0.0);
   let fr = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
-  var r = reflect(-v, n); r.y = abs(r.y);
+  var r = reflect(-v, n); let rd = dot(r, upf); if (rd < 0.0) { r = r - 2.0 * rd * upf; }
   let refl = skyColor(r);
   let shallow = exp(-i.depth / 5.0);
   var body = mix(vec3f(0.02, 0.1, 0.17), vec3f(0.06, 0.36, 0.4), shallow);
@@ -402,7 +446,7 @@ fn seabed(p: vec2f) -> f32 { return textureSampleLevel(bathyTex, samp, (p + ${f(
   let h = normalize(v + sunDir());
   col += u.ext.rgb * pow(max(dot(n, h), 0.0), 380.0) * 4.0 * (1.0 - u.prm.z * 0.8);
   let foam = smoothstep(0.6, 0.1, i.depth) * (0.4 + 0.4 * sin(t * 1.7 + (b.x + b.y) * 0.25)) * (0.5 + vnoise(b * 0.3 + t * 0.2));
-  let crest = smoothstep(0.42, 0.62, w.y) * 0.35;
+  let crest = smoothstep(0.42, 0.62, i.wh) * 0.35;
   col = mix(col, vec3f(0.92, 0.95, 0.95), clamp(foam * 0.7 + crest * vnoise(b * 0.8 + t * 0.3), 0.0, 0.85));
   return vec4f(fogged(col, w), 1.0);
 }`;
@@ -442,6 +486,7 @@ uniform sampler2D bathyTex;
 const G_COMMON = G_HEAD + `
 const vec4 WAVES[4] = vec4[4](${WAVE_GLSL});
 const float OMEGA[4] = float[4](${OMEGA_WGSL});
+const float PR = ${f(PR_)}; const vec3 PC = vec3(0.0, ${f(CENTRE[1])}, 0.0); const vec3 MC = vec3(${MOON.pos.map(f).join(', ')}); const float MR = ${f(MR_)};
 float hash2(vec2 q) { vec3 p3 = fract(vec3(q.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float hash3(vec3 q) { vec3 p3 = fract(q * 0.1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
 float dashA(float v, float px) { float f = fract(v); return smoothstep(0.5 - px, 0.5 + px, f) * (1.0 - smoothstep(1.0 - px * 2.0, 1.0, f)); }
@@ -450,18 +495,40 @@ float vnoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 
 vec3 sunDir() { return sun.xyz; }
 vec3 horizon(vec3 d) { float s = max(dot(d, sunDir()), 0.0); return fog.rgb + vec3(1.0, 0.72, 0.42) * pow(s, 6.0) * 0.35 * (1.0 - prm.z) * (1.0 - prm.y); }
 vec3 skyColor(vec3 d) {
-  float h = clamp(d.y, 0.0, 1.0); float night = prm.y; float cloud = prm.z;
+  vec3 oc = eye.xyz - PC; float rc = length(oc); vec3 upL = oc / rc;
+  float sp = smoothstep(16000.0, 90000.0, rc - PR);
+  vec3 exv = cross(vec3(0.0, 0.0, -1.0), upL); float exl = length(exv); if (exl < 0.0001) { exv = vec3(1.0, 0.0, 0.0); } else { exv = exv / exl; }
+  vec3 nor = cross(upL, exv); vec3 dl = vec3(dot(d, exv), dot(d, upL), -dot(d, nor));
+  float h = clamp(dl.y, 0.0, 1.0); float night = max(prm.y, sp); float cloud = prm.z * (1.0 - sp);
   vec3 zen = mix(mix(vec3(0.18, 0.38, 0.72), vec3(0.42, 0.45, 0.5), cloud), vec3(0.008, 0.014, 0.04), night);
-  vec3 c = mix(horizon(d), zen, pow(h, 0.5));
+  vec3 c = mix(horizon(d) * (1.0 - sp), zen, pow(h, 0.5));
   float s = max(dot(d, sunDir()), 0.0);
-  c += ext.rgb * (pow(s, 900.0) * 6.0 + pow(s, 40.0) * 0.16) * (1.0 - cloud) * (1.0 - cloud);
-  if (d.y > 0.01) {
-    vec2 uv = d.xz / (d.y + 0.08) * 0.9 + vec2(eye.w * 0.004, eye.w * 0.0015) * (1.0 + wx.y * 3.0);
-    c += vec3(step(0.9965, hash2(floor(d.xz / (d.y + 0.3) * 260.0))) * night * (1.0 - cloud) * smoothstep(0.05, 0.3, d.y));
+  c += ext.rgb * (pow(s, 900.0) * 6.0 + pow(s, 40.0) * 0.16 * (1.0 - sp)) * (1.0 - cloud) * (1.0 - cloud);
+  if (dl.y > 0.01) {
+    vec2 uv = dl.xz / (dl.y + 0.08) * 0.9 + vec2(eye.w * 0.004, eye.w * 0.0015) * (1.0 + wx.y * 3.0);
+    c += vec3(step(0.9965, hash2(floor(dl.xz / (dl.y + 0.3) * 260.0))) * night * (1.0 - cloud) * smoothstep(0.05, 0.3, dl.y));
     float n = vnoise(uv * 1.3) * 0.55 + vnoise(uv * 2.9 + 7.0) * 0.3 + vnoise(uv * 6.1 - 3.0) * 0.15;
-    float cov = smoothstep(0.52 - cloud * 0.5, 0.78 - cloud * 0.3, n) * smoothstep(0.01, 0.2, d.y);
+    float cov = smoothstep(0.52 - cloud * 0.5, 0.78 - cloud * 0.3, n) * smoothstep(0.01, 0.2, dl.y) * (1.0 - sp);
     vec3 lit = mix(vec3(1.0, 0.97, 0.92) * (0.85 + 0.25 * s), vec3(0.36, 0.38, 0.42), cloud * 0.55 + wx.y * 0.35) * mix(vec3(1.0), ext.rgb * 0.7 + 0.2, 0.5) * (1.0 - night * 0.88) + ext.w * 0.8;
     c = mix(c, lit, cov * (0.85 + cloud * 0.15));
+  }
+  if (sp > 0.02) {
+    c += vec3(step(0.9975, hash3(floor(d * 320.0)))) * sp;
+    float b = dot(oc, d);
+    if (b < 0.0) {
+      float closest = sqrt(max(rc * rc - b * b, 0.0)); float gl = exp(-max(closest - PR, 0.0) / 8000.0);
+      float lit = smoothstep(-0.25, 0.45, dot(normalize(oc + d * (-b)), sunDir()));
+      c += vec3(0.22, 0.5, 1.0) * gl * (0.15 + 0.85 * lit) * 1.5 * smoothstep(0.02, 0.4, sp);
+    }
+  }
+  vec3 mc = MC - eye.xyz; float mb = dot(mc, d);
+  if (mb > 0.0) {
+    float d2 = dot(mc, mc) - mb * mb;
+    if (d2 < MR * MR) {
+      float t = mb - sqrt(MR * MR - d2); vec3 nm = normalize(d * t - mc); float lt = max(dot(nm, sunDir()), 0.0);
+      float tex = 0.78 + 0.3 * vnoise(nm.xz * 14.0 + nm.y * 9.0) + 0.15 * vnoise(nm.xz * 40.0 + nm.y * 25.0);
+      c = mix(c, vec3(0.74, 0.73, 0.7) * tex * (0.03 + lt), 0.5 + 0.5 * night);
+    }
   }
   return c;
 }
@@ -724,11 +791,19 @@ void main() {
   outColor = vec4(shade(vc + vec3(rim), n, vw, vec3(0.0), 0.1), 1.0);
 }`;
 const G_WATER_VS = G_COMMON + `
-layout(location=0) in vec3 g; out vec3 vw; out vec2 vbase; out float vdepth;
+layout(location=0) in vec3 g; out vec3 vw; out vec2 vbase; out float vdepth; out float vwh;
 float seabed(vec2 p) { return textureLod(bathyTex, (p + ${f(BHALF)}) / ${f(BHALF * 2)}, 0.0).r * 40.0; }
 void main() {
   vec2 c = floor(eye.xz / 4.0) * 4.0;
   vec2 base = c + g.xy * g.z;
+  vec3 dv = vec3(0.0, 1.0, 0.0);
+  if (wx.z > 0.5) {
+    vec3 upL = normalize(eye.xyz - PC);
+    vec3 exv = cross(vec3(0.0, 0.0, -1.0), upL); float exl = length(exv); if (exl < 0.0001) { exv = vec3(1.0, 0.0, 0.0); } else { exv = exv / exl; }
+    vec3 nor = cross(upL, exv);
+    dv = normalize(upL * PR + exv * (g.x * g.z) - nor * (g.y * g.z));
+    base = (PC + dv * PR).xz;
+  }
   float depth = seabed(base);
   float att = clamp(depth / 7.0, 0.12, 1.0);
   float fade = clamp(1.6 - g.z / 2500.0, 0.0, 1.0);
@@ -737,10 +812,17 @@ void main() {
     vec4 W = WAVES[k]; float ph = dot(W.xy, base) * W.z - OMEGA[k] * eye.w; float a = W.w * att * fade * wx.x;
     p.y += a * sin(ph); p.x -= W.x * a * 1.1 * cos(ph); p.z -= W.y * a * 1.1 * cos(ph);
   }
-  vw = p; vbase = base; vdepth = depth; gl_Position = vp * vec4(p, 1.0);
+  float dyw = p.y; vec2 dxz = vec2(p.x - base.x, p.z - base.y);
+  if (wx.z > 0.5) { p = PC + dv * (PR + dyw); p.x += dxz.x; p.z += dxz.y; }
+  else if (length(base) > 3500.0) {
+    float dd = length(base); float a = atan(dd / PR); float A0 = 4000.0 / PR; float A1 = 12000.0 / PR;
+    float lf = 0.0; if (a < A1) { lf = (1.0 / cos(a) - 1.0) * PR * (1.0 - smoothstep(A0, A1, a)); }
+    p = PC + normalize(vec3(base.x, PR, base.y)) * (PR + lf + dyw); p.x += dxz.x; p.z += dxz.y;
+  }
+  vw = p; vbase = base; vdepth = depth; vwh = dyw; gl_Position = vp * vec4(p, 1.0);
 }`;
 const G_WATER_FS = G_COMMON + `
-in vec3 vw; in vec2 vbase; in float vdepth; out vec4 outColor;
+in vec3 vw; in vec2 vbase; in float vdepth; in float vwh; out vec4 outColor;
 void main() {
   vec3 w = vw; float d = distance(eye.xyz, w); float t = eye.w;
   float att = clamp(vdepth / 7.0, 0.12, 1.0);
@@ -749,11 +831,14 @@ void main() {
   float rf = exp(-d * 0.006); vec2 b = vbase;
   g += vec2(cos(b.x * 0.9 + b.y * 0.4 - t * 2.6), cos(b.y * 1.1 - b.x * 0.3 - t * 2.2)) * 0.06 * rf;
   g += vec2(cos(b.x * 2.3 - b.y * 1.7 + t * 3.7), cos(b.y * 2.9 + b.x * 1.3 - t * 3.1)) * 0.035 * rf;
-  vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
+  vec3 upf = normalize(w - PC);
+  vec3 exf = cross(vec3(0.0, 0.0, -1.0), upf); float exl = length(exf); if (exl < 0.0001) { exf = vec3(1.0, 0.0, 0.0); } else { exf = exf / exl; }
+  vec3 nrf = cross(upf, exf);
+  vec3 n = normalize(upf - exf * g.x + nrf * g.y);
   vec3 v = normalize(eye.xyz - w);
   float cosv = max(dot(n, v), 0.0);
   float fr = 0.02 + 0.98 * pow(1.0 - cosv, 5.0);
-  vec3 r = reflect(-v, n); r.y = abs(r.y);
+  vec3 r = reflect(-v, n); float rd = dot(r, upf); if (rd < 0.0) { r = r - 2.0 * rd * upf; }
   vec3 refl = skyColor(r);
   float shallow = exp(-vdepth / 5.0);
   vec3 body = mix(vec3(0.02, 0.1, 0.17), vec3(0.06, 0.36, 0.4), shallow);
@@ -763,7 +848,7 @@ void main() {
   vec3 h = normalize(v + sunDir());
   col += ext.rgb * pow(max(dot(n, h), 0.0), 380.0) * 4.0 * (1.0 - prm.z * 0.8);
   float foam = smoothstep(0.6, 0.1, vdepth) * (0.4 + 0.4 * sin(t * 1.7 + (b.x + b.y) * 0.25)) * (0.5 + vnoise(b * 0.3 + t * 0.2));
-  float crest = smoothstep(0.42, 0.62, w.y) * 0.35;
+  float crest = smoothstep(0.42, 0.62, vwh) * 0.35;
   col = mix(col, vec3(0.92, 0.95, 0.95), clamp(foam * 0.7 + crest * vnoise(b * 0.8 + t * 0.3), 0.0, 0.85));
   outColor = vec4(fogged(col, w), 1.0);
 }`;
@@ -865,7 +950,7 @@ async function initWebGPU(canvas) {
     // a skinned mesh pool: vcap vertices of position, normal, colour, and a fixed index buffer
     mesh(vcap, indices) {
       const b = device.createBuffer({ size: vcap * 36, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }), ib = vbuf(indices, GPUBufferUsage.INDEX);
-      return { b, ib, count: 0, write(data, nVerts, nIdx) { if (nVerts > 0) device.queue.writeBuffer(b, 0, data, 0, nVerts * 9); this.count = nIdx; } };
+      return { b, ib, count: 0, write(data, nVerts, nIdx) { if (nVerts > 0) device.queue.writeBuffer(b, 0, data, 0, nVerts * 9); this.count = nIdx; }, setIndices(arr, n) { if (n > 0) device.queue.writeBuffer(ib, 0, arr, 0, n); } };
     },
     resize(w, h) {
       color?.destroy(); depth?.destroy();
@@ -887,6 +972,7 @@ async function initWebGPU(canvas) {
       for (const s of fr.boxes) if (s.count) { pass.setVertexBuffer(0, s.b); pass.draw(18, s.count); calls++; tris += s.count * 6; }
       if (fr.rounds) { pass.setPipeline(roundP); for (const s of fr.rounds) if (s.count) { pass.setVertexBuffer(0, s.b); pass.draw(18, s.count); calls++; tris += s.count * 6; } }
       if (fr.skin && fr.skin.count) { pass.setPipeline(skinP); pass.setVertexBuffer(0, fr.skin.b); pass.setIndexBuffer(fr.skin.ib, 'uint32'); pass.drawIndexed(fr.skin.count); calls++; tris += fr.skin.count / 3; }
+      if (fr.planet && fr.planet.count) { pass.setPipeline(skinP); pass.setVertexBuffer(0, fr.planet.b); pass.setIndexBuffer(fr.planet.ib, 'uint32'); pass.drawIndexed(fr.planet.count); calls++; tris += fr.planet.count / 3; }
       if (fr.outdoor && terrain) { pass.setPipeline(terrainP); pass.setVertexBuffer(0, terrain.v); pass.setIndexBuffer(terrain.i, 'uint32'); pass.drawIndexed(terrain.n); calls++; tris += terrain.n / 3; }
       if (fr.shadows && fr.shadows.count) { pass.setPipeline(shadowP); pass.setVertexBuffer(0, fr.shadows.b); pass.draw(6, fr.shadows.count); calls++; tris += fr.shadows.count * 2; }
       if (fr.outdoor) {
@@ -956,7 +1042,7 @@ function initWebGL2(canvas) {
       gl.bindVertexArray(vao); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, vcap * 36, gl.DYNAMIC_DRAW);
       for (let i = 0; i < 3; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 36, i * 12); }
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW); gl.bindVertexArray(null);
-      return { vao, b, count: 0, write(data, nVerts, nIdx) { if (nVerts > 0) { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, nVerts * 9); } this.count = nIdx; } };
+      return { vao, b, count: 0, write(data, nVerts, nIdx) { if (nVerts > 0) { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, nVerts * 9); } this.count = nIdx; }, setIndices(arr, n) { if (n > 0) { gl.bindVertexArray(vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, arr, 0, n); gl.bindVertexArray(null); } } };
     },
     resize(w, h) { gl.viewport(0, 0, w, h); },
     render(fr) {
@@ -970,6 +1056,7 @@ function initWebGL2(canvas) {
       for (const s of fr.boxes) if (s.count) { gl.bindVertexArray(s.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, s.count); calls++; tris += s.count * 6; }
       if (fr.rounds) { gl.useProgram(roundP); for (const s of fr.rounds) if (s.count) { gl.bindVertexArray(s.vao); gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, s.count); calls++; tris += s.count * 6; } }
       if (fr.skin && fr.skin.count) { gl.disable(gl.CULL_FACE); gl.useProgram(skinP); gl.bindVertexArray(fr.skin.vao); gl.drawElements(gl.TRIANGLES, fr.skin.count, gl.UNSIGNED_INT, 0); gl.enable(gl.CULL_FACE); calls++; tris += fr.skin.count / 3; }
+      if (fr.planet && fr.planet.count) { gl.disable(gl.CULL_FACE); gl.useProgram(skinP); gl.bindVertexArray(fr.planet.vao); gl.drawElements(gl.TRIANGLES, fr.planet.count, gl.UNSIGNED_INT, 0); gl.enable(gl.CULL_FACE); calls++; tris += fr.planet.count / 3; }
       if (fr.outdoor && terrain) { gl.useProgram(terrainP); gl.bindVertexArray(terrain.vao); gl.drawElements(gl.TRIANGLES, terrain.n, gl.UNSIGNED_INT, 0); calls++; tris += terrain.n / 3; }
       if (fr.shadows && fr.shadows.count) {
         gl.useProgram(shadowP); gl.depthMask(false); gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);

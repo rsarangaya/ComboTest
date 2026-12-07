@@ -5,13 +5,14 @@ import { pushTrunks, cityAt, onRoad, S, SH, Frame, part, qYPR, qMul, qAxis, qNor
 import { drawPerson, POSE } from './life.js';
 import { hit, hitPoint, carve, explode, smoke, fire, splash, particle, supportBelow } from './city.js';
 import { Flight } from './flight.js';
+import { surfacePoint } from './planet.js';
 import { Vector3 } from './fmath.js';
-import { flatWorld } from './flatworld.js';
+import { planetWorld } from './planetworld.js';
 
 const F = new Frame();
 const _tk = { x: 0, z: 0 };
 const _v = [0, 0, 0], _w = [0, 0, 0], _u = [0, 0, 0], _l = [0, 0, 0], _q = [0, 0, 0, 1];
-const QY90 = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
+const QY90 = [0, Math.SQRT1_2, 0, Math.SQRT1_2], _sp = [0, 0, 0];
 
 class Vehicle {
   constructor(kind, x, y, z, yaw) {
@@ -396,8 +397,9 @@ export class Boat extends Vehicle {
     } else { this.x = nx; this.z = nz; }
     // ride the waves
     const sx = -fz * bt.w * .45, sz = fx * bt.w * .45;
-    const hb = water(this.x + fx * L * .7, this.z + fz * L * .7), hs = water(this.x - fx * L * .7, this.z - fz * L * .7);
-    const hl = water(this.x - sx, this.z - sz), hr = water(this.x + sx, this.z + sz);
+    const drop = Math.hypot(this.x, this.z) > 3500 ? surfacePoint(this.x, this.z, 0, _sp)[1] : 0;                     // beyond the flat island the sea curves away
+    const hb = water(this.x + fx * L * .7, this.z + fz * L * .7) + drop, hs = water(this.x - fx * L * .7, this.z - fz * L * .7) + drop;
+    const hl = water(this.x - sx, this.z - sz) + drop, hr = water(this.x + sx, this.z + sz) + drop;
     const sinkY = this.wrecked ? -Math.min(4, (12 - this.burn) * .4) : 0;
     const plane = this.type === 'speed' ? clamp(this.v / bt.max, 0, 1) * .14 : 0;
     this.y += ((hb + hs + hl + hr) / 4 - bt.draft + .15 + plane * 2 + sinkY - this.y) * damp(6, dt);
@@ -479,7 +481,7 @@ export class Plane extends Vehicle {
   constructor(x, y, z, yaw, type = 'trainer') {
     super('plane', x, y, z, yaw);
     this.type = type; this.sp = PLANES[type]; this.radius = this.sp.r; this.color = this.sp.color;
-    this.fl = new Flight(flatWorld); this.fl.setSpec(this.sp.spec);
+    this.fl = new Flight(planetWorld); this.fl.setSpec(this.sp.spec);
     this.y = groundAt(x, z) + this.fl.spec.cgh;
     this.throttle = 0; this.onGround = true; this.om = [0, 0, 0]; this.prop = 0; this.airspeed = 0; this.alpha = 0; this.stall = false;
     this.flapsSet = 0; this.assist = 2; this.home = [x, z, yaw];

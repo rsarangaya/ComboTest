@@ -240,7 +240,7 @@ export class Flight {
       if (!low) { this.compress[i] = 0; continue; }
       _r.copy(wh.p).applyQuaternion(q);            // CG -> wheel (world orientation)
       const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z;
-      const rw = py;
+      const rw = this.world.pointAlt(px, py, pz);
       const gh = this.world.groundR(px, py, pz), gk = this.world.G.kind, d = gh - rw;
       if (d <= 0) { this.compress[i] += (0 - this.compress[i]) * Math.min(1, dt * 20); continue; }
       contacts++;
@@ -289,12 +289,12 @@ export class Flight {
     if (low) for (const hp of P.hard) {
       _r.copy(hp).applyQuaternion(q);
       const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z;
-      const rw = py, gh = this.world.groundRs(px, py, pz);
+      const rw = this.world.pointAlt(px, py, pz), gh = this.world.groundRs(px, py, pz);
       if (rw < gh - 0.05) { this._crash(gh < this.world.sea + 0.5 ? 'Crashed into the sea' : 'Crashed'); return; }
     }
     if (low) for (const wh of P.wheels) {
       _r.copy(wh.p).applyQuaternion(q);
-      const rw = this.pos.y + _r.y;
+      const rw = this.world.pointAlt(this.pos.x + _r.x, this.pos.y + _r.y, this.pos.z + _r.z);
       if (rw < this.world.sea - 0.2 && this.world.groundRs(this.pos.x + _r.x, this.pos.y + _r.y, this.pos.z + _r.z) < this.world.sea + 0.05) { this._crash('Ditched in the sea'); return; }
     }
     const hit = this.world.collide ? this.world.collide(this) : null;

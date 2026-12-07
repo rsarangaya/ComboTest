@@ -1,6 +1,7 @@
 // Shared state and small helpers. Nothing in here allocates per frame.
 import { HALF, GRID, N, BLOCK } from './world.js';
 import { waveHeight } from './gfx.js';
+import { setIsland } from './planet.js';
 
 export const S = {
   t: 0, dt: 0, world: null, gfx: null,
