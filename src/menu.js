@@ -8,10 +8,10 @@ export const ACTIONS = [
   ['run', 'Run', ['ShiftLeft', 'ShiftRight']], ['jump', 'Jump / climb / handbrake', ['Space']],
   ['interact', 'Doors and people', ['KeyE']], ['vehicle', 'Get in / out', ['KeyF']],
   ['kick', 'Kick (also right-click)', ['KeyR']], ['fists', 'Fists', ['Digit1']], ['launcher', 'Rocket launcher', ['Digit2']],
-  ['bat', 'Bat', ['Digit3']], ['pistol', 'Pistol', ['Digit4']], ['shotgun', 'Shotgun', ['Digit5']], ['smg', 'SMG', ['Digit6']],
+  ['bat', 'Bat', ['Digit3']], ['pistol', 'Pistol', ['Digit4']], ['shotgun', 'Shotgun', ['Digit5']], ['smg', 'SMG', ['Digit6']], ['rifle', 'Rifle', ['Digit7']],
   ['throttleUp', 'Plane: throttle up', ['ShiftLeft', 'ShiftRight']], ['throttleDown', 'Plane: throttle down', ['ControlLeft', 'KeyC']],
   ['rudderLeft', 'Plane: rudder left', ['KeyQ']], ['rudderRight', 'Plane: rudder right', ['KeyE']],
-  ['flaps', 'Plane: flaps (cycles)', ['KeyG']], ['assist', 'Plane: assist (off / level / full)', ['KeyY']], ['orbit', 'Plane: jump to orbit and back (look at the planet)', ['KeyO']], ['view', 'Cockpit view', ['KeyV']], ['horn', 'Horn', ['KeyH']],
+  ['flaps', 'Plane: flaps (cycles)', ['KeyG']], ['assist', 'Plane: assist (off / level / full)', ['KeyU']], ['orbit', 'Plane: jump to orbit and back (look at the planet)', ['KeyO']], ['view', 'Cockpit view', ['KeyV']], ['horn', 'Horn', ['KeyH']],
   ['map', 'Map', ['KeyM']], ['zoomMap', 'Minimap zoom (cycles)', ['KeyZ']], ['journal', 'Journal', ['KeyJ']], ['dropJob', 'Drop job (in journal)', ['KeyX']],
   ['skipHour', 'Skip an hour', ['KeyT']], ['perf', 'Performance stats', ['KeyP', 'F3']],
 ];
@@ -22,7 +22,7 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
 };
-{ const b = store.get('combo.keys'); if (b) for (const id in bind) if (Array.isArray(b[id])) bind[id] = b[id].slice(0, 2); const s = store.get('combo.settings'); if (s) Object.assign(settings, s); }
+{ const b = store.get('combo.keys'); if (b) for (const id in bind) if (Array.isArray(b[id])) bind[id] = b[id].slice(0, 2); if (bind.assist && bind.assist[0] === 'KeyY') bind.assist = ['KeyU']; const s = store.get('combo.settings'); if (s) Object.assign(settings, s); }
 const saveSettings = () => { store.set('combo.keys', bind); store.set('combo.settings', settings); };
 const ARROW = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
 export const keyName = c => !c ? '—' : ARROW[c] || (c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : c.replace('Control', 'Ctrl').replace(/(Left|Right)$/, m => m === 'Left' ? ' L' : ' R'));

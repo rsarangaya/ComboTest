@@ -9,7 +9,7 @@ import { drawShopSigns, damageOf, restoreVox, initCity, hit, hitPoint, raycast, 
 import { Car, Boat, Plane } from './vehicles.js';
 import { drawTraffic } from './traffic.js';
 import { initBody, bodyReset, bodyData, bodyPeople, bodyIndex, bodyIndexCount, bodyVertexCapacity, bodyVertexCount } from './body.js';
-import { initLife, updateLife, drawLife, drawPerson, drawGetUp, POSE, stride, ejectDriver, alarm, lifeStats, throwRider, civsNear } from './life.js';
+import { summonCar, initLife, updateLife, drawLife, drawPerson, drawGetUp, POSE, stride, ejectDriver, alarm, lifeStats, throwRider, civsNear } from './life.js';
 import { room, buildInterior, collideRoom, stepRoom, drawRoom } from './interior.js';
 import { route, updateRoute, initQuests, stepQuests, drawQuests, questHud, questTarget, questLine, giverNear, talkTo, talkQuest, dialogOpen, toggleJournal, dropJob, showQuestUi } from './quests.js';
 import { fight, busy, punch, kick, stepFight, startJack, stepJack, drawFighter } from './combat.js';
@@ -151,7 +151,9 @@ const keys = new Set(), pressed = new Set();
 let mdx = 0, mdy = 0, mouseDown = false, mouseClicked = false, lastMouse = -10;
 const locked = () => document.pointerLockElement === canvas;
 function lockPointer() { try { const r = canvas.requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch {} }
+let cheatOpen = false;
 addEventListener('keydown', e => {
+  if (e.code === 'KeyY' && running && !paused && !mapOpen && !cheatOpen && S.mode !== 'inside' && !e.repeat) { e.preventDefault(); openCheat(); return; }       // Y: the cheat console
   // while playing the browser gets none of the keys: no find, print, save, reload, zoom, tab-hopping or page scroll (F11 and F12 still work).
   // In the pause menu (and any menu) the browser shortcuts work again.
   const playing = running && !paused && !mapOpen;
@@ -171,7 +173,7 @@ canvas.addEventListener('mousedown', e => { initAudio(); if (!locked()) { if (ru
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 let rightClicked = false;
 addEventListener('mouseup', e => { if (e.button === 0) mouseDown = false; });
-document.addEventListener('pointerlockchange', () => { if (!locked() && running && !mapOpen && !paused && !params.has('bench')) pause(true); });
+document.addEventListener('pointerlockchange', () => { if (!locked() && running && !mapOpen && !paused && !cheatOpen && !params.has('bench')) pause(true); });
 addEventListener('keydown', e => { if (e.code === 'Escape' && running && !paused && !mapOpen) pause(true); });
 const k = id => bind[id].some(c => keys.has(c)) ? 1 : 0;      // a bound action held
 const tap = id => bind[id].some(c => pressed.has(c));          // a bound action pressed this frame
@@ -1105,7 +1107,7 @@ function frame(now) {
     trackTut(dt);
     if (tap('fists') && P.weapon !== 'fists') { P.weapon = 'fists'; toast('Fists', 1); }
     if (tap('bat')) { if (S.arms.bat) { P.weapon = 'bat'; toast('Bat', 1); } else toast('You do not own a bat. Try a gun shop.', 1.8); }
-    for (const id of ['pistol', 'shotgun', 'smg']) if (tap(id)) { if (S.arms[id]) { P.weapon = id; toast(`${GUNS[id].name} · ${ammoOf(id)} rounds`, 1.2); } else toast(`You do not own a ${GUNS[id].name.toLowerCase()}. Try a gun shop.`, 1.8); }
+    for (const id of ['pistol', 'shotgun', 'smg', 'rifle']) if (tap(id)) { if (S.arms[id]) { P.weapon = id; toast(`${GUNS[id].name} · ${ammoOf(id)} rounds`, 1.2); } else toast(`You do not own a ${GUNS[id].name.toLowerCase()}. Try a gun shop.`, 1.8); }
     if (tap('launcher')) { if (S.arms.launcher) { P.weapon = 'launcher'; toast('Rocket launcher', 1); } else toast('You do not have a launcher yet', 1.5); }
     if (!dn && S.mode === 'foot' && (P.weapon === 'fists' || P.weapon === 'bat') && locked() && !fight.jack) { if (mouseClicked) punch(); if (rightClicked || tap('kick')) kick(); }
     if (!dn && !fight.jack && tap('vehicle')) { const nv = nearestVehicle(); if (nv) enterVehicle(nv); }
@@ -1251,3 +1253,37 @@ else title();
 window.__combo = { planet, planetBuf, fight, route: () => route, snapshot, applySave, S, P, cam, env, skipHours, questTarget, gfx, keys, pressed, enterVehicle, exitVehicle, explode, enterBuilding, leaveBuilding, room, start, freeze: on => { paused = on; } };
 requestAnimationFrame(frame);
 if (params.has('bench')) import('./bench.js').then(m => setTimeout(() => m.run(window.__combo), 1500));
+
+// ───────────────────────── the cheat console (Y) ─────────────────────────
+const cheatEl = document.createElement('div'); cheatEl.id = 'cheat'; cheatEl.className = 'hidden';
+cheatEl.innerHTML = '<span>cheat</span><input id="cheatIn" type="text" autocomplete="off" spellcheck="false" maxlength="24" placeholder="type a code and press Enter">';
+document.body.append(cheatEl);
+const cheatIn = cheatEl.querySelector('input');
+function openCheat() {
+  cheatOpen = true; keys.clear(); pressed.clear(); cheatIn.value = ''; cheatEl.classList.remove('hidden');
+  if (document.pointerLockElement) document.exitPointerLock();
+  setTimeout(() => cheatIn.focus(), 0);
+}
+function closeCheat() { cheatOpen = false; cheatEl.classList.add('hidden'); cheatIn.blur(); keys.clear(); pressed.clear(); if (running && !paused) lockPointer(); }
+cheatIn.addEventListener('keydown', e => {
+  e.stopPropagation();                                                  // typing here is not driving, walking or shooting
+  if (e.code === 'Enter') { const code = cheatIn.value.trim().toLowerCase(); closeCheat(); if (code) runCheat(code); }
+  else if (e.code === 'Escape' || (e.code === 'KeyY' && !cheatIn.value)) { e.preventDefault(); closeCheat(); }
+});
+cheatIn.addEventListener('keyup', e => e.stopPropagation());
+const CHEATS = {
+  spacecowboy: (x, z, yaw) => { const s = new Plane(x, 0, z, yaw, 'ship'); s.parked = true; S.vehicles.push(s); return 'Starship spawned: ' + keyOf('vehicle') + ' to board'; },
+  vrooom: (x, z, yaw) => { summonCar('sport', x, z, yaw); return 'Sports car summoned: ' + keyOf('vehicle') + ' to get in'; },
+  weewoo: (x, z, yaw) => { summonCar('police', x, z, yaw); return 'Police car summoned'; },
+  weewoohp: (x, z, yaw) => { summonCar('ambulance', x, z, yaw); return 'Ambulance summoned'; },
+  woosh: (x, z, yaw) => { const p = new Plane(x, 0, z, yaw, 'trainer'); p.parked = true; S.vehicles.push(p); return 'Plane summoned: ' + keyOf('vehicle') + ' to board'; },
+  brrrt: () => { S.arms.rifle = true; addAmmo('rifle', 160); P.weapon = 'rifle'; return 'Rifle in your hands: ' + ammoOf('rifle') + ' rounds'; },
+};
+const CHEAT_AHEAD = { spacecowboy: 24, vrooom: 7, weewoo: 7, weewoohp: 8, woosh: 26 };       // metres in front of you (the ship and the plane are big)
+function runCheat(code) {
+  const fn = CHEATS[code];
+  if (!fn) { toast('Unknown cheat', 1.5, 'bad'); return; }
+  const h = S.vehicle || P, yaw = h.yaw, d = CHEAT_AHEAD[code] || 0;
+  const msg = fn(h.x + Math.sin(yaw) * d, h.z + Math.cos(yaw) * d, yaw);
+  toast(msg, 2.6, 'good');
+}

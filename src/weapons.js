@@ -7,6 +7,7 @@ export const GUNS = {
   pistol:  { name: 'Pistol',  cd: .3,   dmg: 15, pellets: 1, spread: .004, auto: false, price: 220, pack: 24, packPrice: 40 },
   shotgun: { name: 'Shotgun', cd: .95,  dmg: 9,  pellets: 7, spread: .05,  auto: false, price: 480, pack: 10, packPrice: 50 },
   smg:     { name: 'SMG',     cd: .085, dmg: 7,  pellets: 1, spread: .018, auto: true,  price: 850, pack: 60, packPrice: 90 },
+  rifle:   { name: 'Rifle',   cd: .105, dmg: 13, pellets: 1, spread: .005, auto: true,  price: 1400, pack: 40, packPrice: 120 },     // accurate and hard-hitting at range: full auto, tight spread
 };
 export const BAT_PRICE = 70;
 export const ammoOf = id => S.arms['ammo_' + id] || 0;

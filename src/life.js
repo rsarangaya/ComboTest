@@ -82,6 +82,7 @@ export function drawHeld(buf, kind, hx, hy, hz) {
   if (kind === 'pistol') { part(buf, F, hx, hy - .045, hz - .02, .05, .12, .06, M.METAL, .12, .12, .13); heldPart(buf, hx, hy, hz, 0, .02, -.04, 0, .02, .2, .06, GUNMETAL); }
   else if (kind === 'shotgun') { heldPart(buf, hx, hy, hz, 0, .03, -.12, 0, .04, .7, .05, GUNMETAL); heldPart(buf, hx, hy, hz, 0, -.01, -.3, 0, .0, -.05, .09, WOOD); heldPart(buf, hx, hy, hz, 0, -.03, .3, 0, -.03, .5, .07, WOOD); }
   else if (kind === 'smg') { heldPart(buf, hx, hy, hz, 0, .04, -.2, 0, .04, .32, .07, GUNMETAL); part(buf, F, hx, hy - .1, hz + .07, .045, .2, .07, M.METAL, .1, .1, .1); heldPart(buf, hx, hy, hz, 0, .02, -.2, 0, -.02, -.32, .05, GUNMETAL); }
+  else if (kind === 'rifle') { heldPart(buf, hx, hy, hz, 0, .04, -.3, 0, .04, .6, .055, GUNMETAL); heldPart(buf, hx, hy, hz, 0, .02, -.34, 0, -.03, -.42, .07, WOOD); part(buf, F, hx, hy - .09, hz + .1, .04, .17, .06, M.METAL, .1, .1, .1); part(buf, F, hx, hy + .085, hz + .04, .035, .045, .22, M.METAL, .08, .08, .09); }
   else if (kind === 'bat') heldPart(buf, hx, hy, hz, 0, -.06, -.1, 0, .6, .42, .07, BATWOOD);
   else if (kind === 'launcher') { heldPart(buf, hx, hy, hz, 0, .12, -.8, 0, .12, .35, .18, [.22, .26, .2], SH.CYLZ); part(buf, F, hx, hy + .12, hz + .38, .24, .24, .1, M.SOLID, .1, .1, .1, null, 0, SH.CYLZ); }
 }
@@ -149,7 +150,7 @@ export function drawPerson(buf, sh, x, y, z, yaw, pose, ph, L, dist, q = null) {
   // holding a weapon (L.hold): the arms take up a grip. Raised and level when L.aim, otherwise carried low; two hands for long guns.
   const hk = L.hold && !showBr && !sit && pose !== POSE.RAG && pose !== POSE.LIE && pose !== POSE.SWIM && (pose !== POSE.PUNCH || L.hold === 'bat') && pose !== POSE.COWER && pose !== POSE.HANG ? L.hold : null;
   if (hk) {
-    const two = hk === 'shotgun' || hk === 'smg', up = L.aim > 0;
+    const two = hk === 'shotgun' || hk === 'smg' || hk === 'rifle', up = L.aim > 0;
     if (hk === 'launcher') { armB = -1.3; ebB = .2; }                                           // on the shoulder, steadied by the raised arm
     else if (hk === 'bat') { if (pose !== POSE.PUNCH) { armA = -.75; ebA = 1.5; } }
     else if (up) { armA = two ? -1.3 : -1.4; ebA = two ? .3 : .12; if (two) { armB = -1.1; ebB = .8; } }
@@ -1333,6 +1334,11 @@ export function rayCiv(ox, oy, oz, dx, dy, dz, maxT) {
     }
   }
   return best ? { v: best, t: bt } : null;
+}
+// the cheat console's summons: a parked, empty car of the given style appears where it is told to
+export function summonCar(style, x, z, yaw) {
+  const car = new Car(x, z, yaw, style, colorFor(style)); car.ai = null; car.driver = null; car.look = randomLook({}, true);
+  S.vehicles.push(car); return car;
 }
 // police: a patrol car out of sight, and an officer stepping out of one
 export function spawnPatrol(px, pz) {
