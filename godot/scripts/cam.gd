@@ -34,8 +34,10 @@ func _process(dt: float) -> void:
 	if player.impact > 0.0:
 		dip_v -= minf(player.impact, 22.0) * 0.07
 		player.impact = 0.0
-	dip_v += (-dip * 140.0 - dip_v * 15.0) * dt
-	dip += dip_v * dt
+	var sdt := minf(dt, 1.0 / 30.0)                  # long frames (a hitch, a background tab) must not blow the spring up
+	dip_v += (-dip * 140.0 - dip_v * 15.0) * sdt
+	dip += dip_v * sdt
+	dip = clampf(dip, -0.6, 0.3)
 	var crouch: float = player.crouch_amt
 	var eye := lerpf(1.62, 0.98, crouch)
 	if stn == P.GROUND and hs > 1.0 and first:
