@@ -17,6 +17,7 @@ uniform bool use_vcol = false;          // merged scenery carries its colour in 
 // characters: an anime face painted on the head, and up to two flat panels in object space (a shirt under an open jacket, a back patch)
 uniform bool face = false;
 uniform float face_scale = 1.35;
+uniform float face_drop = 0.14;           // moves the features down the head (radians of latitude)
 uniform vec4 iris_color : source_color = vec4(0.45, 0.25, 0.12, 1.0);
 uniform vec4 brow_color : source_color = vec4(0.23, 0.16, 0.14, 1.0);
 uniform vec4 panel1_rect = vec4(0.0);      // x min, x max, y min, y max
@@ -55,7 +56,7 @@ void fragment() {
 			float u = atan(d.x, -d.z);
 			float v = asin(clamp(d.y, -1.0, 1.0));
 			u /= face_scale;                                   // the features spread over more of the head
-			v = (v + 0.1) / face_scale - 0.1;
+			v = (v + 0.1 + face_drop) / face_scale - 0.1;
 			for (int i = 0; i < 2; i++) {
 				float sd = i == 0 ? -1.0 : 1.0;
 				float x = (u - sd * 0.36) / 0.165;              // across the eye, -1..1

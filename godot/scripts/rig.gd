@@ -75,7 +75,7 @@ func _ready() -> void:
 	_mesh(head, MG.tube(PackedVector3Array([Vector3(0, 0.19, -0.143), Vector3(0, 0.155, -0.156), Vector3(0, 0.143, -0.152)]),
 		[Vector2(0.009, 0.006), Vector2(0.013, 0.011), Vector2(0.01, 0.007)], 8), SKIN, Vector3.ZERO, skin_opts)       # nose
 	for s in [-1.0, 1.0]:
-		var ear := _mesh(head, _sphere(0.032), SKIN, Vector3(0.128 * s, 0.185, 0.015), skin_opts)
+		var ear := _mesh(head, _sphere(0.032), SKIN, Vector3(0.118 * s, 0.16, 0.02), skin_opts)
 		ear.scale = Vector3(0.45, 0.95, 0.7)
 	var hair_opts := {"spec": 0.8, "spec_size": 0.93, "rim": 0.9, "shadow_tint": Vector3(0.55, 0.55, 0.8)}
 	var cap := _mesh(head, _sphere(0.143), HAIR, HC + Vector3(0, 0.028, 0.012), hair_opts)
@@ -147,27 +147,27 @@ func _hair_mesh() -> ArrayMesh:
 	var bang_len := [0.18, 0.12, 0.15, 0.21, 0.11, 0.16, 0.13, 0.17]      # short over the eyes, one long point between them
 	for i in bang_th.size():
 		var t: float = bang_th[i]
-		L.append([t, 50.0 + r.randf_range(-3, 3), Vector3(sin(deg_to_rad(t)) * 0.35 + r.randf_range(-0.15, 0.15), -1.0, -0.8), bang_len[i], 0.046 + r.randf_range(-0.006, 0.008), r.randf_range(0.35, 0.7)])
+		L.append([t, 52.0 + r.randf_range(-3, 3), Vector3(sin(deg_to_rad(t)) * 0.3 + r.randf_range(-0.12, 0.12), -1.0, -0.55), bang_len[i], 0.046 + r.randf_range(-0.006, 0.008), r.randf_range(0.35, 0.7)])
 	for sd in [-1.0, 1.0]:
-		L.append([74.0 * sd, 34.0, Vector3(0.12 * sd, -1.0, -0.15), 0.2, 0.048, 0.5])
-		L.append([98.0 * sd, 28.0, Vector3(0.12 * sd, -1.0, 0.1), 0.19, 0.048, 0.5])
-		L.append([120.0 * sd, 30.0, Vector3(0.3 * sd, -0.9, 0.45), 0.18, 0.052, 0.45])
+		L.append([76.0 * sd, 30.0, Vector3(0.05 * sd, -1.0, -0.12), 0.21, 0.046, 0.6])
+		L.append([100.0 * sd, 26.0, Vector3(0.05 * sd, -1.0, 0.08), 0.2, 0.046, 0.6])
+		L.append([122.0 * sd, 30.0, Vector3(0.15 * sd, -0.95, 0.3), 0.18, 0.05, 0.55])
 	for t2 in [140.0, 160.0, 180.0, 200.0, 220.0]:
 		var tr := deg_to_rad(t2)
-		L.append([t2, 34.0 + r.randf_range(-6, 6), Vector3(sin(tr) * 0.45, -0.75, -cos(tr) * 0.45), 0.19 + r.randf_range(-0.02, 0.03), 0.058, 0.35])
+		L.append([t2, 34.0 + r.randf_range(-6, 6), Vector3(sin(tr) * 0.25, -0.85, -cos(tr) * 0.3), 0.19 + r.randf_range(-0.02, 0.03), 0.056, 0.5])
 	for t3 in [150.0, 180.0, 210.0]:
 		var tr3 := deg_to_rad(t3)
 		L.append([t3, 6.0, Vector3(sin(tr3) * 0.4, -1.0, -cos(tr3) * 0.4), 0.15, 0.05, 0.3])
 	for t4 in [-75.0, -35.0, 0.0, 35.0, 75.0, 115.0, 150.0, 180.0, 210.0, 245.0]:      # a ruffled, spiky crown
 		var tr4 := deg_to_rad(t4)
-		L.append([t4, 62.0 + r.randf_range(-6, 8), Vector3(sin(tr4) * 0.7, 0.25, 0.7 - cos(tr4) * 0.3), 0.14 + r.randf_range(0.0, 0.05), 0.05, 0.6])
+		L.append([t4, 62.0 + r.randf_range(-6, 8), Vector3(sin(tr4) * 0.5, 0.15, 0.75 - cos(tr4) * 0.3), 0.14 + r.randf_range(0.0, 0.05), 0.05, 0.7])
 	for l in L:
 		var th := deg_to_rad(l[0])
 		var ph := deg_to_rad(l[1])
 		var nrm := Vector3(sin(th) * cos(ph), sin(ph), -cos(th) * cos(ph))
-		var start := HC + Vector3(nrm.x * 0.13, nrm.y * 0.165 + 0.02, nrm.z * 0.145)
+		var start := HC + Vector3(nrm.x * 0.122, nrm.y * 0.155 + 0.022, nrm.z * 0.138)          # roots just under the cap
 		var flow: Vector3 = l[2]
-		var dir := (nrm * 0.3 + flow.normalized()).normalized()
+		var dir := (nrm * 0.12 + flow.normalized()).normalized()
 		st.append_from(MG.lock(start, dir, l[3], l[4], l[5]), 0, Transform3D.IDENTITY)
 	# antenna strands on top
 	for k in 2:
