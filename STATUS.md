@@ -190,3 +190,4 @@ Source: `World_Expansion.xlsx` from the other assistant. Every proposed site was
 - **test2 page rebuilt (2026-12-09):** face lower on the head, hair fitted to the skull.
 - **test2 page rebuilt (2026-12-09):** modelled, subdivided head with soft skin shading.
 - **test2 page rebuilt (2026-12-09):** generated sound effects (ZzFX port).
+- **test2 page rebuilt (2026-12-09):** VRoid player and ten NPCs walking the town, new procedural animations.
