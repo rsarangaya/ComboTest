@@ -97,3 +97,114 @@ static func lock(start: Vector3, dir: Vector3, length: float, width: float, droo
 	var rads := [Vector2(width, width * 0.55), Vector2(width * 0.95, width * 0.5), Vector2(width * 0.75, width * 0.4), Vector2(width * 0.45, width * 0.25), Vector2(0.004, 0.003)]
 	var ref := Vector3.UP if absf(d.y) < 0.8 else Vector3(1, 0, 0)
 	return tube(pts, rads, 8, ref.cross(d) if absf(d.y) < 0.8 else ref, true, false)
+
+# Catmull-Clark subdivision of a polygon cage (faces are arrays of vertex indices, any size, wound consistently).
+# Returns [points, quads] after `levels` steps; open edges keep their boundary.
+static func subdivide(pts: PackedVector3Array, faces: Array, levels: int) -> Array:
+	var P := pts
+	var F := faces
+	for _l in levels:
+		var nv := P.size()
+		var fpts := PackedVector3Array()
+		for f in F:
+			var c := Vector3.ZERO
+			for i in f:
+				c += P[i]
+			fpts.append(c / float(f.size()))
+		var edges := {}                                   # "a,b" (a < b) -> [a, b, faces...]
+		for fi in F.size():
+			var f: Array = F[fi]
+			for k in f.size():
+				var a: int = f[k]
+				var b: int = f[(k + 1) % f.size()]
+				var key := Vector2i(mini(a, b), maxi(a, b))
+				if not edges.has(key):
+					edges[key] = [mini(a, b), maxi(a, b)]
+				edges[key].append(fi)
+		var epts := {}
+		var out := P.duplicate()
+		var vface := []
+		var vedge := []
+		var vbound := []
+		vface.resize(nv)
+		vedge.resize(nv)
+		vbound.resize(nv)
+		for i in nv:
+			vface[i] = []
+			vedge[i] = []
+			vbound[i] = []
+		for fi in F.size():
+			for i in F[fi]:
+				vface[i].append(fi)
+		for key in edges:
+			var e: Array = edges[key]
+			var a: int = e[0]
+			var b: int = e[1]
+			var mid := (P[a] + P[b]) * 0.5
+			var ep := mid
+			if e.size() == 4:
+				ep = (P[a] + P[b] + fpts[e[2]] + fpts[e[3]]) * 0.25
+			else:
+				vbound[a].append(b)
+				vbound[b].append(a)
+			epts[key] = out.size()
+			out.append(ep)
+			vedge[a].append(mid)
+			vedge[b].append(mid)
+		for i in nv:
+			if vbound[i].size() >= 2:
+				out[i] = (P[i] * 6.0 + P[vbound[i][0]] + P[vbound[i][1]]) / 8.0
+			elif vface[i].size() > 0:
+				var n := float(vface[i].size())
+				var fa := Vector3.ZERO
+				for fi in vface[i]:
+					fa += fpts[fi]
+				fa /= n
+				var ra := Vector3.ZERO
+				for m in vedge[i]:
+					ra += m
+				ra /= float(vedge[i].size())
+				out[i] = (fa + ra * 2.0 + P[i] * (n - 3.0)) / n
+		var fbase := out.size()
+		out.append_array(fpts)
+		var NF: Array = []
+		for fi in F.size():
+			var f: Array = F[fi]
+			var s := f.size()
+			for k in s:
+				var a: int = f[k]
+				var nx: int = f[(k + 1) % s]
+				var pv: int = f[(k - 1 + s) % s]
+				NF.append([a, epts[Vector2i(mini(a, nx), maxi(a, nx))], fbase + fi, epts[Vector2i(mini(a, pv), maxi(a, pv))]])
+		P = out
+		F = NF
+	return [P, F]
+
+# a mesh from polygons with smooth (area-weighted) normals
+static func poly_mesh(pts: PackedVector3Array, faces: Array, flip := false) -> ArrayMesh:
+	var nrm := PackedVector3Array()
+	nrm.resize(pts.size())
+	var idx := PackedInt32Array()
+	for f in faces:
+		var a: int = f[0]
+		for k in range(1, f.size() - 1):
+			var b: int = f[k]
+			var c: int = f[k + 1]
+			var n := (pts[b] - pts[a]).cross(pts[c] - pts[a])
+			nrm[a] += n
+			nrm[b] += n
+			nrm[c] += n
+			if flip:
+				idx.append_array([a, c, b])
+			else:
+				idx.append_array([a, b, c])
+	for i in nrm.size():
+		nrm[i] = nrm[i].normalized() * (-1.0 if flip else 1.0)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = pts
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m

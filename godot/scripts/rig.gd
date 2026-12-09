@@ -32,7 +32,8 @@ var phase := 0.0
 var face := 0.0
 var t := 0.0
 var started := false
-const HC := Vector3(0, 0.19, 0)                   # centre of the head, in the head pivot
+const HC := Vector3(0, 0.19, 0)
+const HEAD_FLIP := false                   # centre of the head, in the head pivot
 
 func _ready() -> void:
 	top_level = true
@@ -68,10 +69,10 @@ func _ready() -> void:
 	head = _pivot(torso, Vector3(0, 0.53, 0))
 	head.scale = Vector3.ONE * 1.14                    # anime proportions: a slightly bigger head
 	_mesh(head, MG.limb(Vector3(0, -0.02, 0), Vector3(0, 0.1, 0), 0.048, 0.045, 12), SKIN, Vector3.ZERO)
-	var skin_opts := {"shadow_tint": Vector3(0.9, 0.72, 0.75), "rim": 0.35}
+	var skin_opts := {"shadow_tint": Vector3(0.9, 0.72, 0.75), "rim": 0.35, "soft_shade": 0.55}
 	var face_opts := skin_opts.duplicate()
 	face_opts.merge({"face": true, "iris_color": EYE, "brow_color": HAIR})
-	_mesh(head, _head_mesh(0.145), SKIN, HC, face_opts)
+	_mesh(head, _head_cage(), SKIN, HC, face_opts)
 	_mesh(head, MG.tube(PackedVector3Array([Vector3(0, 0.19, -0.143), Vector3(0, 0.155, -0.156), Vector3(0, 0.143, -0.152)]),
 		[Vector2(0.009, 0.006), Vector2(0.013, 0.011), Vector2(0.01, 0.007)], 8), SKIN, Vector3.ZERO, skin_opts)       # nose
 	for s in [-1.0, 1.0]:
@@ -111,6 +112,41 @@ func _ready() -> void:
 		farm.append(fa)
 
 # the head: an upright oval, narrowed below the cheekbones into a V-shaped jaw and a pointed chin
+# The head as a modelled cage, subdivided: rings from the crown down to the chin, each a rounded square (squarer at the face, rounder
+# at the back): [height above the head centre, half width, front depth, back depth]. Wide cranium, cheekbones at the eyes, a jaw corner,
+# a narrow pointed chin. Built around the head centre so the face shader can find the features.
+func _head_cage() -> ArrayMesh:
+	var rings := [[0.16, 0.05, 0.045, 0.06], [0.135, 0.1, 0.09, 0.115], [0.095, 0.128, 0.125, 0.145], [0.045, 0.136, 0.14, 0.155],
+		[0.0, 0.133, 0.146, 0.15], [-0.04, 0.127, 0.148, 0.138], [-0.08, 0.114, 0.145, 0.118], [-0.115, 0.092, 0.138, 0.09],
+		[-0.145, 0.062, 0.128, 0.06], [-0.168, 0.032, 0.115, 0.034]]
+	var S := 12
+	var pts := PackedVector3Array()
+	for r in rings:
+		for i in S:
+			var th := TAU * float(i) / float(S)
+			var sn := sin(th)
+			var cs := cos(th)
+			var pf := 2.6 if cs > 0.0 else 2.0
+			var x: float = r[1] * 0.92 * signf(sn) * pow(absf(sn), 2.0 / pf)
+			var z: float = -(r[2] if cs > 0.0 else r[3]) * signf(cs) * pow(absf(cs), 2.0 / pf)
+			pts.append(Vector3(x, r[0], z))
+	var top := pts.size()
+	pts.append(Vector3(0, 0.17, 0.008))
+	var bot := pts.size()
+	pts.append(Vector3(0, -0.15, 0.0))
+	var faces: Array = []
+	for j in rings.size() - 1:
+		for i in S:
+			var i2 := (i + 1) % S
+			faces.append([j * S + i, (j + 1) * S + i, (j + 1) * S + i2, j * S + i2])
+	var last := (rings.size() - 1) * S
+	for i in S:
+		var i2 := (i + 1) % S
+		faces.append([top, i, i2])
+		faces.append([bot, last + i2, last + i])
+	var sub := MG.subdivide(pts, faces, 2)
+	return MG.poly_mesh(sub[0], sub[1], HEAD_FLIP)
+
 func _head_mesh(rad: float) -> ArrayMesh:
 	var a := _sphere(rad).get_mesh_arrays()
 	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]

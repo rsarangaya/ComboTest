@@ -12,7 +12,8 @@ uniform float pattern_scale = 0.12;
 uniform vec4 pattern_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission = 0.0;
 uniform float ripple = 0.0;            // rings spreading from the origin (the fountain), from the original game
-uniform bool use_vcol = false;          // merged scenery carries its colour in the vertices
+uniform bool use_vcol = false;
+uniform float soft_shade = 0.0;          // skin: a soft fall-off into the shadow colour toward the edges, for roundness          // merged scenery carries its colour in the vertices
 
 // characters: an anime face painted on the head, and up to two flat panels in object space (a shirt under an open jacket, a back patch)
 uniform bool face = false;
@@ -59,12 +60,12 @@ void fragment() {
 			v = (v + 0.1 + face_drop) / face_scale - 0.1;
 			for (int i = 0; i < 2; i++) {
 				float sd = i == 0 ? -1.0 : 1.0;
-				float x = (u - sd * 0.36) / 0.165;              // across the eye, -1..1
-				float y = (v + 0.03 - x * sd * 0.012) / 0.078;   // up the eye, outer corner a touch higher
+				float x = (u - sd * 0.36) / 0.19;              // across the eye, -1..1
+				float y = (v + 0.03 - x * sd * 0.015) / 0.092;   // up the eye, outer corner a touch higher
 				float lid = 1.0 - x * x;                        // almond: pointed at both corners
 				if (abs(x) < 1.0 && y < lid * 0.85 && y > -lid * 0.75) {
 					c = vec3(0.95, 0.94, 0.93);
-					vec2 ir = vec2((u - sd * 0.35) / 0.072, (v + 0.045) / 0.085);
+					vec2 ir = vec2((u - sd * 0.35) / 0.085, (v + 0.045) / 0.1);
 					if (length(ir) < 1.0) {
 						c = mix(iris_color.rgb * 1.1, iris_color.rgb * 0.35, smoothstep(-0.6, 0.5, ir.y));
 						if (length(ir) < 0.45) c = iris_color.rgb * 0.15;
@@ -77,10 +78,11 @@ void fragment() {
 				float bv = 0.1 + bx * sd * 0.045;
 				if (abs(bx) < 1.0 && abs(v - bv) < 0.02 - (bx * sd + 1.0) * 0.004) c = brow_color.rgb;
 			}
-			if (abs(u) < 0.055 && abs(v + 0.37) < 0.008) c = vec3(0.45, 0.24, 0.22);                    // a flat, set mouth
+			if (abs(u) < 0.075 && abs(v + 0.37 + u * u * 1.2) < 0.008) c = vec3(0.45, 0.24, 0.22);                    // a flat, set mouth
 		}
 	}
 	if (ripple > 0.0) c += ripple * sin(length(wpos.xz) * 6.0 - TIME * 4.0);
+	if (soft_shade > 0.0) c = mix(c, c * shadow_tint * 1.1, soft_shade * smoothstep(0.3, 0.95, 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0)));
 	ALBEDO = c;
 	EMISSION = c * emission;
 	ROUGHNESS = 1.0;
