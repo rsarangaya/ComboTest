@@ -67,7 +67,7 @@ func _ready() -> void:
 	head = _pivot(torso, Vector3(0, 0.53, 0))
 	head.scale = Vector3.ONE * 1.14                    # anime proportions: a slightly bigger head
 	_mesh(head, MG.limb(Vector3(0, -0.02, 0), Vector3(0, 0.1, 0), 0.048, 0.045, 12), SKIN, Vector3.ZERO)
-	var face := _mesh(head, _sphere(0.145), SKIN, Vector3(0, 0.19, 0), {"face": true, "iris_color": EYE, "brow_color": HAIR})
+	var face := _mesh(head, _head_mesh(0.145), SKIN, Vector3(0, 0.19, 0), {"face": true, "iris_color": EYE, "brow_color": HAIR})
 	face.scale = Vector3(1.0, 1.08, 1.04)
 	for s in [-1.0, 1.0]:
 		var ear := _mesh(head, _sphere(0.035), SKIN, Vector3(0.142 * s, 0.18, 0.01))
@@ -116,6 +116,30 @@ func _ready() -> void:
 		thumb.scale = Vector3(1.0, 1.5, 1.0)
 		uarm.append(ua)
 		farm.append(fa)
+
+# the head: a sphere narrowed below the cheekbones into a jaw and a slightly pointed chin
+func _head_mesh(rad: float) -> ArrayMesh:
+	var a := _sphere(rad).get_mesh_arrays()
+	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	for i in vs.size():
+		var p := vs[i]
+		var low := clampf(-p.y / rad, 0.0, 1.0)            # 0 at the middle, 1 at the chin
+		var k := 1.0 - 0.5 * pow(low, 1.4)
+		p.x *= k
+		p.z *= 1.0 - 0.12 * low * low
+		if p.z < 0.0:
+			p.z -= 0.02 * low * (1.0 - absf(p.x) / rad)      # the chin comes forward a little
+		p.y *= 1.0 + 0.18 * low
+		vs[i] = p
+		var n := ns[i]
+		ns[i] = Vector3(n.x / k, n.y + 0.25 * low * (1.0 - absf(n.y)), n.z).normalized()
+	a[Mesh.ARRAY_VERTEX] = vs
+	a[Mesh.ARRAY_NORMAL] = ns
+	a[Mesh.ARRAY_TANGENT] = null
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return m
 
 func _pivot(parent: Node3D, at: Vector3) -> Node3D:
 	var n := Node3D.new()

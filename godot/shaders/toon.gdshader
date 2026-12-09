@@ -54,26 +54,26 @@ void fragment() {
 			float v = asin(clamp(d.y, -1.0, 1.0));
 			for (int i = 0; i < 2; i++) {
 				float sd = i == 0 ? -1.0 : 1.0;
-				vec2 e = vec2((u - sd * 0.36) / 0.15, (v + 0.03) / 0.16);
-				if (length(e) < 1.0) {
-					c = vec3(0.97, 0.96, 0.95);
-					vec2 ir = vec2((u - sd * 0.345) / 0.1, (v + 0.02) / 0.15);
+				float x = (u - sd * 0.36) / 0.165;              // across the eye, -1..1
+				float y = (v + 0.03 - x * sd * 0.012) / 0.078;   // up the eye, outer corner a touch higher
+				float lid = 1.0 - x * x;                        // almond: pointed at both corners
+				if (abs(x) < 1.0 && y < lid * 0.85 && y > -lid * 0.75) {
+					c = vec3(0.95, 0.94, 0.93);
+					vec2 ir = vec2((u - sd * 0.35) / 0.072, (v + 0.045) / 0.085);
 					if (length(ir) < 1.0) {
-						c = mix(iris_color.rgb * 1.35, iris_color.rgb * 0.4, smoothstep(-0.8, 0.6, ir.y));
-						if (length(ir * vec2(1.1, 0.95)) < 0.42) c = iris_color.rgb * 0.18;
-						if (length(vec2((u - sd * 0.345 + 0.035) / 0.032, (v - 0.035) / 0.038)) < 1.0) c = vec3(1.0);
-						if (length(vec2((u - sd * 0.345 - 0.03) / 0.016, (v + 0.08) / 0.018)) < 1.0) c = vec3(1.0);
+						c = mix(iris_color.rgb * 1.1, iris_color.rgb * 0.35, smoothstep(-0.6, 0.5, ir.y));
+						if (length(ir) < 0.45) c = iris_color.rgb * 0.15;
+						if (length(vec2((u - sd * 0.35 + 0.025) / 0.018, (v - 0.0) / 0.02)) < 1.0) c = vec3(0.95);
 					}
-					if (e.y > 0.62) c = vec3(0.1, 0.06, 0.07);
 				}
-				vec2 wing = vec2((u - sd * 0.5) / 0.045, (v - 0.05) / 0.022);
-				if (length(wing) < 1.0 && abs(u) > 0.42) c = vec3(0.1, 0.06, 0.07);
-				float bu = (u - sd * 0.37) / 0.14;
-				if (abs(bu) < 1.0 && abs(v - (0.2 - bu * bu * 0.035)) < 0.014) c = brow_color.rgb;
-				vec2 bl = vec2((u - sd * 0.43) / 0.1, (v + 0.17) / 0.045);
-				c = mix(c, vec3(0.98, 0.58, 0.58), 0.4 * (1.0 - smoothstep(0.5, 1.0, length(bl))));
+				if (abs(x) < 1.08 && y > lid * 0.55 && y < lid * 0.85 + 0.55) c = vec3(0.09, 0.06, 0.07);    // heavy upper lid
+				if (abs(x) < 0.8 && abs(y + lid * 0.75 + 0.12) < 0.1) c = mix(c, vec3(0.45, 0.3, 0.3), 0.6);   // thin lower lid
+				float bx = (u - sd * 0.37) / 0.15;              // brows: straight, low, angled down toward the nose
+				float bv = 0.1 + bx * sd * 0.045;
+				if (abs(bx) < 1.0 && abs(v - bv) < 0.02 - (bx * sd + 1.0) * 0.004) c = brow_color.rgb;
 			}
-			if (abs(u) < 0.065 && abs(v + 0.37 - u * u * 2.0) < 0.011) c = vec3(0.5, 0.22, 0.2);
+			if (abs(u) < 0.012 && v > -0.24 && v < -0.17) c = mix(c, vec3(0.62, 0.42, 0.38), 0.5);       // a hint of nose
+			if (abs(u) < 0.055 && abs(v + 0.37) < 0.008) c = vec3(0.45, 0.24, 0.22);                    // a flat, set mouth
 		}
 	}
 	if (ripple > 0.0) c += ripple * sin(length(wpos.xz) * 6.0 - TIME * 4.0);
