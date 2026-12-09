@@ -23,6 +23,8 @@ var card: PanelContainer
 var help_t := 14.0
 var wasted_t := 0.0
 var last_event_t := 0.0
+var map_t := 0.0
+var shot := false                          # ?shot=1: no click-to-play box or help, for screenshots
 
 const MAP_W := 300.0
 const MAP_H := 180.0
@@ -62,7 +64,7 @@ func _ready() -> void:
 	add_lbl = _label(font_money, 28, Color("7ecf6a"), 8)
 	sub_lbl = _label(font, 26, Color.WHITE, 7)
 	wasted_lbl = _label(font_money, 96, Color("c8282d"), 14)
-	wasted_lbl.text = "wasted"
+	wasted_lbl.text = "Ya dead idiot"
 	help_box = _box(Color(0, 0, 0, 0.72))
 	help = _label(font, 17, Color.WHITE, 0, help_box)
 	help.text = "Move  WASD    Look  MOUSE    Jump  SPACE\nSprint  SHIFT    Slide / crouch  C\nHold SPACE into a wall to climb, tap it to kick off\nCamera  V    Respawn  R    This box  H"
@@ -103,8 +105,11 @@ func _process(dt: float) -> void:
 	var vs := root.get_viewport_rect().size
 	map.position = Vector2(28, vs.y - 34 - MAP_H)
 	bars.position = Vector2(28, vs.y - 28)
-	map.queue_redraw()
-	bars.queue_redraw()
+	map_t -= dt
+	if map_t <= 0.0:                            # the minimap redraws 30 times a second, not every frame
+		map_t = 1.0 / 30.0
+		map.queue_redraw()
+		bars.queue_redraw()
 	# cash, top right
 	money_lbl.text = "$%d" % int(player.money)
 	money_lbl.position = Vector2(vs.x - 32 - money_lbl.get_minimum_size().x, 22)
@@ -141,7 +146,9 @@ func _process(dt: float) -> void:
 		var ss := sub_lbl.get_minimum_size()
 		sub_lbl.position = Vector2(vs.x * 0.5 - ss.x * 0.5, vs.y - 92)
 	# click to play
-	card.visible = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	card.visible = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not shot
+	if shot:
+		help_t = 0.0
 	if card.visible:
 		var cs := card.get_combined_minimum_size()
 		card.position = Vector2(vs.x * 0.5 - cs.x * 0.5, vs.y * 0.42 - cs.y * 0.5)

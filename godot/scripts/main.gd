@@ -10,6 +10,9 @@ const SKY := preload("res://shaders/sky.gdshader")
 const POST := preload("res://shaders/post.gdshader")
 
 var player: CharacterBody3D
+var rig_node: Node3D
+var hud_node: CanvasLayer
+var cam_node: Node3D
 var post: ShaderMaterial
 
 func _ready() -> void:
@@ -22,7 +25,9 @@ func _ready() -> void:
 	var rig: Node3D = Rig.new()
 	rig.player = player
 	add_child(rig)
+	rig_node = rig
 	var cam: Node3D = Cam.new()
+	cam_node = cam
 	cam.player = player
 	cam.rig = rig
 	add_child(cam)
@@ -40,6 +45,7 @@ func _ready() -> void:
 	hud.player = player
 	hud.rig = rig
 	hud.level = level
+	hud_node = hud
 	add_child(hud)
 	_debug_at.call_deferred()
 
@@ -59,10 +65,36 @@ func _debug_at() -> void:
 	player.cur_pos = player.global_position
 	if v.size() > 3: player.yaw = deg_to_rad(v[3].to_float())
 	if v.size() > 4: player.pitch = deg_to_rad(v[4].to_float())
+	if q.find("close=1") >= 0:
+		cam_node.close = 1.1
+	if q.find("shot=1") >= 0:
+		hud_node.shot = true
+	if q.find("turn=1") >= 0:                        # face the camera, for looking at the character
+		rig_node.started = true
+		rig_node.face = player.yaw + PI
 
-func _process(_dt: float) -> void:
+var res_scale := 1.0
+var fps_t := 0.0
+var fps_low := 0
+var fps_high := 0
+
+func _process(dt: float) -> void:
 	var hs: float = player.hspeed()
 	post.set_shader_parameter("speed", clampf((hs - 10.5) / 9.0, 0.0, 1.0))
+	# adaptive resolution: if frames come in slow, render the 3D a little smaller (the HUD stays sharp); creep back up when there is room
+	fps_t += dt
+	if fps_t >= 1.0:
+		fps_t = 0.0
+		var fps := Engine.get_frames_per_second()
+		fps_low = fps_low + 1 if fps < 50.0 else 0
+		fps_high = fps_high + 1 if fps > 58.0 else 0
+		if fps_low >= 2 and res_scale > 0.6:
+			res_scale = maxf(res_scale - 0.1, 0.6)
+			fps_low = 0
+		elif fps_high >= 5 and res_scale < 1.0:
+			res_scale = minf(res_scale + 0.05, 1.0)
+			fps_high = 0
+		get_viewport().scaling_3d_scale = res_scale
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
@@ -108,7 +140,9 @@ func _environment() -> void:
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.light_energy = 0.74
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 70.0
+	sun.directional_shadow_max_distance = 60.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_split_1 = 0.25
 	sun.shadow_bias = 0.05
 	sun.shadow_normal_bias = 1.5
 	add_child(sun)

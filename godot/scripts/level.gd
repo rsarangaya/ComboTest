@@ -38,29 +38,36 @@ var blips: Array = []
 var rng := RandomNumberGenerator.new()
 var keep_clear: Array[Rect2] = []
 
+var solid_body: StaticBody3D
+var batches := {}
+var batch_mats := {}
+
 func _ready() -> void:
 	rng.seed = 7
+	solid_body = StaticBody3D.new()
+	add_child(solid_body)
 	_build()
+	_flush()
 
 func _build() -> void:
 	# the island: grass to 232 m, a sand beach falling under the sea, and the ocean all round
-	cyl(Vector3(0, -0.5, 0), ISLAND_R, ISLAND_R, 1.0, GRASS, false, {"pattern": 1.0, "pattern_color": GRASS2, "pattern_scale": 0.07, "outline": false}, 128)
+	cyl(Vector3(0, -0.5, 0), ISLAND_R, ISLAND_R, 1.0, GRASS, false, {"pattern": 1.0, "pattern_color": GRASS2, "pattern_scale": 0.07, "outline": false, "noshadow": true}, 128)
 	var gb := StaticBody3D.new()                                   # the ground's collider is thick, so nothing falls through on a slow frame
 	gb.position = Vector3(0, -10.0, 0)
 	var gcs := CollisionShape3D.new()
 	gcs.shape = frustum_shape(ISLAND_R, ISLAND_R, 20.0, 48)
 	gb.add_child(gcs)
 	add_child(gb)
-	cyl(Vector3(0, -2.02, 0), ISLAND_R, 262.0, 4.0, SAND, true, {"pattern": 1.0, "pattern_color": SAND2, "pattern_scale": 0.2, "outline": false}, 128)
-	cyl(Vector3(0, -24.0, 0), 262.0, 262.0, 40.0, SAND2, true, {"outline": false}, 128)
+	cyl(Vector3(0, -2.02, 0), ISLAND_R, 262.0, 4.0, SAND, true, {"pattern": 1.0, "pattern_color": SAND2, "pattern_scale": 0.2, "outline": false, "noshadow": true}, 128)
+	cyl(Vector3(0, -24.0, 0), 262.0, 262.0, 40.0, SAND2, true, {"outline": false, "noshadow": true}, 128)
 	_ocean()
 	# plaza, paths and fountain
-	cyl(Vector3(0, -0.08, 0), 17.0, 17.0, 0.2, STONE, true, {"pattern": 1.0, "pattern_color": STONE2, "pattern_scale": 0.35, "outline": false}, 64)
+	cyl(Vector3(0, -0.08, 0), 17.0, 17.0, 0.2, STONE, true, {"pattern": 1.0, "pattern_color": STONE2, "pattern_scale": 0.35, "outline": false, "noshadow": true}, 64)
 	for d in [Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, -1)]:
 		var c: Vector3 = d * 45.0
 		var size := Vector3(5, 0.02, 60) if d.x == 0.0 else Vector3(60, 0.02, 5)
 		_foot(Vector3(c.x, 0, c.z), size, Basis(), "road")
-		box(Vector3(c.x, -0.09, c.z), size + Vector3(0, 0.2, 0), STONE, Basis(), false, {"pattern": 1.0, "pattern_color": STONE2, "pattern_scale": 0.35, "outline": false})
+		box(Vector3(c.x, -0.09, c.z), size + Vector3(0, 0.2, 0), STONE, Basis(), false, {"pattern": 1.0, "pattern_color": STONE2, "pattern_scale": 0.35, "outline": false, "noshadow": true})
 	cyl(Vector3(0, 0.4, 0), 3.2, 3.4, 0.8, STONE2, true)
 	cyl(Vector3(0, 0.62, 0), 2.8, 2.8, 0.4, WATER, false, {"emission": 0.25, "outline": false, "rim": 0.0, "ripple": 0.12, "spec": 1.0})
 	cyl(Vector3(0, 1.6, 0), 0.35, 0.45, 2.4, STONE, true)
@@ -126,10 +133,8 @@ func _build() -> void:
 		var h := rng.randf_range(120.0, 260.0)
 		var w := minf(h * rng.randf_range(0.9, 1.4), r - 460.0)     # the foot stays well out at sea
 		var base := Vector3(cos(a) * r, 0, sin(a) * r)
-		var m := cyl(base + Vector3(0, h * 0.5, 0), 0.0, w, h, MOUNT, false, {"width": 2.5, "rim": 0.2})
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var s := cyl(base + Vector3(0, h * 0.84, 0), 0.0, w * 0.32 + 0.5, h * 0.32, SNOW, false, {"width": 2.5})
-		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cyl(base + Vector3(0, h * 0.5, 0), 0.0, w, h, MOUNT, false, {"width": 2.5, "rim": 0.2, "noshadow": true})
+		cyl(base + Vector3(0, h * 0.84, 0), 0.0, w * 0.32 + 0.5, h * 0.32, SNOW, false, {"width": 2.5, "noshadow": true})
 	castle(Vector3(0, 0, -185))
 	blips = [[Vector2(0, -50), Color("f0c419"), "Sky deck"], [Vector2(32, -33), Color("a970ff"), "Spire"], [Vector2(-24, -2), Color("ff8a2a"), "Climbing wall"],
 		[Vector2(68, 0), Color("38d6e0"), "Islands"], [Vector2(0, -185), Color("5a8cff"), "Castle"], [Vector2(0, 0), Color("ffffff"), "Plaza"]]
@@ -212,24 +217,97 @@ func _blocked(p: Vector3) -> bool:
 			return true
 	return false
 
-func _place(mesh: Mesh, pos: Vector3, basis: Basis, mat: Material, shape: Shape3D) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
+# Static scenery is merged: every piece goes into a batch per material and 80 m chunk, with its colour in the vertices and, for boxes,
+# the outline push direction in UV/UV2. One mesh and one outline mesh per batch instead of two draws per piece. Collision shapes all
+# hang off a single static body. Animated or glowing pieces (the fountain water, jump pads) stay separate.
+func _place(mesh: PrimitiveMesh, pos: Vector3, basis: Basis, col: Color, box_mode: bool, opts: Dictionary, shape: Shape3D) -> void:
+	var xf := Transform3D(basis, pos)
 	if shape:
-		var b := StaticBody3D.new()
-		b.transform = Transform3D(basis, pos)
-		add_child(b)
 		var cs := CollisionShape3D.new()
 		cs.shape = shape
-		b.add_child(cs)
-		b.add_child(mi)
-	else:
-		mi.transform = Transform3D(basis, pos)
+		cs.transform = xf
+		solid_body.add_child(cs)
+	if opts.has("emission") or opts.has("ripple"):
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = Toon.mat(col, box_mode, opts)
+		mi.transform = xf
 		add_child(mi)
-	return mi
+		return
+	var chunk := "far" if Vector2(pos.x, pos.z).length() > 300.0 else "%d,%d" % [int(floorf(pos.x / 80.0)), int(floorf(pos.z / 80.0))]
+	var mopts := opts.duplicate()
+	var shadow: bool = not mopts.get("noshadow", false)
+	mopts.erase("noshadow")
+	var key := str(mopts) + "|" + chunk + "|" + str(shadow)
+	if not batches.has(key):
+		var st0 := SurfaceTool.new()
+		st0.begin(Mesh.PRIMITIVE_TRIANGLES)
+		batches[key] = [st0, mopts, shadow, 0]
+	var b: Array = batches[key]
+	var a := mesh.get_mesh_arrays()
+	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var n := vs.size()
+	var cols := PackedColorArray()
+	cols.resize(n)
+	cols.fill(col)                                   # Godot converts vertex colours from sRGB itself
+	var uv := PackedVector2Array()
+	uv.resize(n)
+	var uv2 := PackedVector2Array()
+	uv2.resize(n)
+	if box_mode:                                      # outline direction for closed box edges, in world space
+		for k in n:
+			var d: Vector3 = basis * vs[k].sign()
+			uv[k] = Vector2(d.x, d.y)
+			uv2[k] = Vector2(d.z, 1.0)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_NORMAL] = a[Mesh.ARRAY_NORMAL]
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_TEX_UV2] = uv2
+	arr[Mesh.ARRAY_INDEX] = a[Mesh.ARRAY_INDEX]
+	var tmp := ArrayMesh.new()
+	tmp.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	(b[0] as SurfaceTool).append_from(tmp, 0, xf)
+	b[3] += n
 
-func box(pos: Vector3, size: Vector3, col: Color, basis := Basis(), solid := true, opts := {}) -> MeshInstance3D:
+func _flush() -> void:
+	for key in batches:
+		var b: Array = batches[key]
+		var mesh: ArrayMesh = (b[0] as SurfaceTool).commit()
+		var opts: Dictionary = b[1]
+		var mk := str(opts)
+		if not batch_mats.has(mk):
+			var m := ShaderMaterial.new()
+			m.shader = Toon.TOON
+			m.set_shader_parameter("use_vcol", true)
+			for k in opts:
+				if k != "outline" and k != "width":
+					m.set_shader_parameter(k, opts[k])
+			var o: ShaderMaterial = null
+			if opts.get("outline", true):
+				o = ShaderMaterial.new()
+				o.shader = Toon.OUTLINE
+				o.set_shader_parameter("attr_dir", true)
+				o.set_shader_parameter("width_px", opts.get("width", 2.0))
+			batch_mats[mk] = [m, o]
+		var mats: Array = batch_mats[mk]
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mats[0]
+		if not b[2]:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		if mats[1]:
+			var ol := MeshInstance3D.new()                 # the outline: same mesh, never in the shadow pass
+			ol.mesh = mesh
+			ol.material_override = mats[1]
+			ol.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(ol)
+	batches.clear()
+
+func box(pos: Vector3, size: Vector3, col: Color, basis := Basis(), solid := true, opts := {}) -> void:
 	var m := BoxMesh.new()
 	m.size = size
 	var sh: Shape3D = null
@@ -239,7 +317,7 @@ func box(pos: Vector3, size: Vector3, col: Color, basis := Basis(), solid := tru
 		sh = bs
 		if size.x * size.z > 1.2 and pos.y < 40.0:
 			_foot(pos, size, basis, "building")
-	return _place(m, pos, basis, Toon.mat(col, true, opts), sh)
+	_place(m, pos, basis, col, true, opts, sh)
 
 func _foot(pos: Vector3, size: Vector3, basis: Basis, kind: String) -> void:
 	var pts := PackedVector2Array()
@@ -248,7 +326,7 @@ func _foot(pos: Vector3, size: Vector3, basis: Basis, kind: String) -> void:
 		pts.append(Vector2(w.x, w.z))
 	map_polys.append([pts, kind])
 
-func cyl(pos: Vector3, top: float, bottom: float, h: float, col: Color, solid := true, opts := {}, segs := 24) -> MeshInstance3D:
+func cyl(pos: Vector3, top: float, bottom: float, h: float, col: Color, solid := true, opts := {}, segs := 24) -> void:
 	var m := CylinderMesh.new()
 	m.top_radius = top
 	m.bottom_radius = bottom
@@ -266,20 +344,20 @@ func cyl(pos: Vector3, top: float, bottom: float, h: float, col: Color, solid :=
 			sh = cs
 		else:
 			sh = frustum_shape(top, bottom, h, segs)
-	return _place(m, pos, Basis(), Toon.mat(col, false, opts), sh)
+	_place(m, pos, Basis(), col, false, opts, sh)
 
-func sphere(pos: Vector3, r: float, col: Color, solid := false, opts := {}) -> MeshInstance3D:
+func sphere(pos: Vector3, r: float, col: Color, solid := false, opts := {}) -> void:
 	var m := SphereMesh.new()
 	m.radius = r
 	m.height = r * 2.0
-	m.radial_segments = 16
-	m.rings = 8
+	m.radial_segments = 14
+	m.rings = 7
 	var sh: Shape3D = null
 	if solid:
 		var ss := SphereShape3D.new()
 		ss.radius = r
 		sh = ss
-	return _place(m, pos, Basis(), Toon.mat(col, false, opts), sh)
+	_place(m, pos, Basis(), col, false, opts, sh)
 
 # a wedge whose slope falls from its high back edge; rot turns it about the vertical
 func wedge(pos: Vector3, size: Vector3, rot: float, col: Color) -> void:
@@ -288,7 +366,7 @@ func wedge(pos: Vector3, size: Vector3, rot: float, col: Color) -> void:
 	m.left_to_right = 0.0
 	var b := Basis(Vector3.UP, rot)
 	_foot(pos, size, b, "hill")
-	_place(m, pos + Vector3(0, size.y * 0.5, 0), b, Toon.mat(col, true, {"pattern": 1.0, "pattern_color": GRASS2, "pattern_scale": 0.07}), prism_shape(size, 0.0))
+	_place(m, pos + Vector3(0, size.y * 0.5, 0), b, col, true, {"pattern": 1.0, "pattern_color": GRASS2, "pattern_scale": 0.07}, prism_shape(size, 0.0))
 
 func ramp(top: Vector3, bottom: Vector3, width: float, col: Color) -> void:
 	var d := bottom - top
@@ -304,7 +382,7 @@ func house(c: Vector3, yaw: float, w: float, d: float, h: float, roof: Color) ->
 	var rh := w * 0.28
 	var rm := PrismMesh.new()
 	rm.size = Vector3(w + 0.8, rh, d + 0.8)
-	_place(rm, c + Vector3(0, h + rh * 0.5, 0), b, Toon.mat(roof, true), prism_shape(rm.size, 0.5))
+	_place(rm, c + Vector3(0, h + rh * 0.5, 0), b, roof, true, {}, prism_shape(rm.size, 0.5))
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			box(c + b * Vector3(sx * (w * 0.5 - 0.12), h * 0.5, sz * (d * 0.5 - 0.12)), Vector3(0.34, h, 0.34), WOOD, b, false)
@@ -320,8 +398,7 @@ func house(c: Vector3, yaw: float, w: float, d: float, h: float, roof: Color) ->
 
 func island(p: Vector3, r: float) -> void:
 	cyl(p + Vector3(0, 0.25, 0), r, r, 0.5, GRASS, true, {"pattern": 1.0, "pattern_color": GRASS2, "pattern_scale": 0.3})
-	var c := cyl(p + Vector3(0, -0.8 - r * 0.4, 0), r * 0.95, 0.15, 1.6 + r * 0.8, STONE2, false)
-	c.rotation.y = r
+	cyl(p + Vector3(0, -0.8 - r * 0.4, 0), r * 0.95, 0.15, 1.6 + r * 0.8, STONE2, false, {}, 9)
 
 func pad(p: Vector3, launch: Vector3) -> void:
 	cyl(p + Vector3(0, 0.06, 0), 1.6, 1.7, 0.12, Color("3a3150"), true)
@@ -352,7 +429,7 @@ func castle(c: Vector3) -> void:
 	box(c + Vector3(0, 24, -4), Vector3(26, 14, 18), CASTLE, Basis(), true, {"width": 2.5})
 	var roof := PrismMesh.new()
 	roof.size = Vector3(28, 10, 20)
-	_place(roof, c + Vector3(0, 36, -4), Basis(), Toon.mat(CASTLE_ROOF, true, {"width": 2.5}), null)
+	_place(roof, c + Vector3(0, 36, -4), Basis(), CASTLE_ROOF, true, {"width": 2.5}, null)
 	for t in [[-35.0, 15.0, 6.0, 34.0], [35.0, 15.0, 6.0, 34.0], [-35.0, -15.0, 6.0, 30.0], [35.0, -15.0, 6.0, 30.0], [0.0, -4.0, 5.0, 52.0], [-14.0, 10.0, 4.0, 40.0], [14.0, 10.0, 4.0, 40.0]]:
 		var tp := c + Vector3(t[0], 0, t[1])
 		cyl(tp + Vector3(0, t[3] * 0.5, 0), t[2], t[2], t[3], CASTLE, true, {"width": 2.5})

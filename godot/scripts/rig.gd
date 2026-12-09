@@ -1,10 +1,11 @@
 extends Node3D
-# The player character, an original design built from cel-shaded shapes: messy dark-brown hair with a short ponytail, a teal bomber
+# The player character, an original design built from smooth cel-shaded shapes (tubes from meshgen.gd, no boxes): messy dark-brown hair with a short ponytail, a teal bomber
 # jacket with mustard trim over a white shirt, red headphones round the neck, charcoal cargo pants and white sneakers with red soles.
 # Poses are blended procedurally from the movement state.
 
 const Toon := preload("res://scripts/toon.gd")
 const P := preload("res://scripts/player.gd")
+const MG := preload("res://scripts/meshgen.gd")
 
 const SKIN := Color("f2cfb6")
 const HAIR := Color("3a2824")
@@ -36,54 +37,83 @@ func _ready() -> void:
 	top_level = true
 	hips = _pivot(self, Vector3(0, 0.95, 0))
 	torso = _pivot(hips, Vector3(0, 0.02, 0))
-	_mesh(torso, _box(0.38, 0.5, 0.23), JACKET, Vector3(0, 0.27, 0), true)
-	_mesh(torso, _box(0.12, 0.42, 0.02), SHIRT, Vector3(0, 0.28, -0.117), true)
-	_mesh(torso, _box(0.39, 0.07, 0.24), TRIM, Vector3(0, 0.04, 0), true)
-	_mesh(torso, _box(0.13, 0.13, 0.02), TRIM, Vector3(0, 0.33, 0.118), true)          # patch on the back
-	_mesh(torso, _cyl(0.13, 0.15, 0.07), JACKET_DK, Vector3(0, 0.53, 0))               # collar
-	_mesh(torso, _sphere(0.13, 0.16), JACKET_DK, Vector3(0, 0.49, 0.13))               # hood bunched at the back
+	# jacket: a smooth tube, narrow at the waist, broad at the shoulders, with the shirt showing down the open front and a patch on the back
+	var jacket := MG.tube(PackedVector3Array([Vector3(0, -0.03, 0), Vector3(0, 0.12, 0), Vector3(0, 0.3, 0.005), Vector3(0, 0.44, 0), Vector3(0, 0.5, 0)]),
+		[Vector2(0.158, 0.115), Vector2(0.15, 0.11), Vector2(0.168, 0.116), Vector2(0.182, 0.118), Vector2(0.145, 0.098)], 20, Vector3(1, 0, 0), false, true)
+	_mesh(torso, jacket, JACKET, Vector3.ZERO, {"panel1_rect": Vector4(-0.05, 0.05, 0.03, 0.52), "panel1_side": -1.0, "panel1_color": SHIRT,
+		"panel2_rect": Vector4(-0.065, 0.065, 0.25, 0.38), "panel2_side": 1.0, "panel2_color": TRIM})
+	_mesh(torso, MG.tube(PackedVector3Array([Vector3(0, -0.02, 0), Vector3(0, 0.06, 0)]), [Vector2(0.163, 0.122), Vector2(0.161, 0.12)], 20, Vector3(1, 0, 0), false, false), TRIM, Vector3.ZERO)
+	_mesh(hips, MG.tube(PackedVector3Array([Vector3(0, -0.14, 0), Vector3(0, -0.03, 0)]), [Vector2(0.15, 0.105), Vector2(0.148, 0.104)], 18, Vector3(1, 0, 0), true, false), PANTS, Vector3.ZERO)
+	var collar := TorusMesh.new()
+	collar.inner_radius = 0.085
+	collar.outer_radius = 0.135
+	collar.rings = 20
+	collar.ring_segments = 8
+	var cm := _mesh(torso, collar, JACKET_DK, Vector3(0, 0.5, 0.005))
+	cm.scale = Vector3(1.0, 0.7, 0.85)
+	var hood := _mesh(torso, _sphere(0.11), JACKET_DK, Vector3(0, 0.45, 0.115))
+	hood.scale = Vector3(1.3, 0.75, 0.7)
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.1
-	ring.outer_radius = 0.125
-	ring.rings = 16
-	ring.ring_segments = 6
-	_mesh(torso, ring, PHONES, Vector3(0, 0.59, 0.01))
+	ring.outer_radius = 0.122
+	ring.rings = 24
+	ring.ring_segments = 8
+	_mesh(torso, ring, PHONES, Vector3(0, 0.56, 0.01))
 	for s in [-1.0, 1.0]:
-		var cup := _mesh(torso, _cyl(0.05, 0.05, 0.04), PHONES, Vector3(0.12 * s, 0.6, -0.02))
+		var cup := _mesh(torso, _cyl(0.048, 0.048, 0.035), PHONES, Vector3(0.115 * s, 0.57, -0.03))
 		cup.rotation.z = PI * 0.5
-	head = _pivot(torso, Vector3(0, 0.56, 0))
-	_mesh(head, _cyl(0.05, 0.055, 0.12), SKIN, Vector3(0, 0.02, 0))
-	_mesh(head, _sphere(0.15, 0.36), SKIN, Vector3(0, 0.17, 0))
-	_mesh(head, _sphere(0.163, 0.33), HAIR, Vector3(0, 0.215, 0.025))
+		var pad := _mesh(torso, _cyl(0.036, 0.036, 0.04), Color("2a2a30"), Vector3(0.1 * s, 0.57, -0.03))
+		pad.rotation.z = PI * 0.5
+	head = _pivot(torso, Vector3(0, 0.53, 0))
+	head.scale = Vector3.ONE * 1.14                    # anime proportions: a slightly bigger head
+	_mesh(head, MG.limb(Vector3(0, -0.02, 0), Vector3(0, 0.1, 0), 0.048, 0.045, 12), SKIN, Vector3.ZERO)
+	var face := _mesh(head, _sphere(0.145), SKIN, Vector3(0, 0.19, 0), {"face": true, "iris_color": EYE, "brow_color": HAIR})
+	face.scale = Vector3(1.0, 1.08, 1.04)
 	for s in [-1.0, 1.0]:
-		_mesh(head, _box(0.04, 0.055, 0.02), EYE, Vector3(0.055 * s, 0.16, -0.14), true, false)
-		_mesh(head, _box(0.06, 0.012, 0.02), HAIR, Vector3(0.058 * s, 0.205, -0.143), true, false)
-	# hair: [x, y, z, tilt about x, tilt about z, length, radius]; strands fall down and back, bangs sweep to one side
-	var strands := [[0.0, 0.33, 0.02, 0.5, 0.0, 0.16, 0.06], [0.07, 0.32, 0.04, 0.7, -0.5, 0.14, 0.055], [-0.07, 0.32, 0.04, 0.7, 0.5, 0.14, 0.055],
-		[0.0, 0.2, 0.15, 2.1, 0.0, 0.22, 0.07], [0.08, 0.2, 0.13, 2.2, -0.4, 0.2, 0.06], [-0.08, 0.2, 0.13, 2.2, 0.4, 0.2, 0.06],
-		[0.15, 0.17, 0.0, 2.8, -0.35, 0.2, 0.05], [-0.15, 0.17, 0.0, 2.8, 0.35, 0.2, 0.05],
-		[-0.06, 0.27, -0.12, -2.5, 0.5, 0.17, 0.05], [0.02, 0.28, -0.13, -2.6, 0.25, 0.17, 0.05], [0.09, 0.26, -0.11, -2.7, -0.2, 0.14, 0.045],
-		[0.0, 0.15, 0.2, 2.5, 0.0, 0.32, 0.06]]
-	for st in strands:
-		var m := _mesh(head, _cyl(0.0, st[6], st[5]), HAIR if st[5] < 0.3 else HAIR_LT, Vector3(st[0], st[1], st[2]))
-		m.rotation = Vector3(st[3], 0.0, st[4])
-	_mesh(head, _sphere(0.045), PHONES, Vector3(0, 0.17, 0.2))                         # hair tie
+		var ear := _mesh(head, _sphere(0.035), SKIN, Vector3(0.142 * s, 0.18, 0.01))
+		ear.scale = Vector3(0.45, 0.9, 0.7)
+	var cap := _mesh(head, _sphere(0.155), HAIR, Vector3(0, 0.225, 0.022))
+	cap.scale = Vector3(1.03, 0.94, 1.04)
+	# locks: [start, direction, length, width, droop]; a side-swept fringe, messy crown, layers at the back and a ponytail
+	var locks := [[Vector3(-0.09, 0.29, -0.1), Vector3(-0.25, -0.3, -1), 0.15, 0.05, 0.9], [Vector3(-0.03, 0.31, -0.11), Vector3(-0.1, -0.35, -1), 0.17, 0.052, 0.9],
+		[Vector3(0.04, 0.31, -0.11), Vector3(0.2, -0.4, -1), 0.16, 0.05, 0.9], [Vector3(0.1, 0.28, -0.09), Vector3(0.5, -0.5, -0.85), 0.14, 0.045, 0.9],
+		[Vector3(0.13, 0.23, -0.04), Vector3(0.5, -0.7, -0.3), 0.17, 0.048, 0.7], [Vector3(-0.13, 0.23, -0.04), Vector3(-0.5, -0.7, -0.3), 0.17, 0.048, 0.7],
+		[Vector3(0, 0.36, 0.0), Vector3(0.1, 0.8, 0.6), 0.14, 0.055, 0.8], [Vector3(0.07, 0.35, 0.03), Vector3(0.6, 0.6, 0.6), 0.13, 0.05, 0.9],
+		[Vector3(-0.07, 0.35, 0.03), Vector3(-0.6, 0.6, 0.6), 0.13, 0.05, 0.9], [Vector3(0, 0.26, 0.14), Vector3(0, -0.2, 1), 0.17, 0.06, 0.7],
+		[Vector3(0.09, 0.25, 0.12), Vector3(0.5, -0.3, 0.9), 0.15, 0.055, 0.7], [Vector3(-0.09, 0.25, 0.12), Vector3(-0.5, -0.3, 0.9), 0.15, 0.055, 0.7]]
+	for l in locks:
+		_mesh(head, MG.lock(l[0], l[1], l[2], l[3], l[4]), HAIR, Vector3.ZERO)
+	var tail := MG.tube(PackedVector3Array([Vector3(0, 0.2, 0.15), Vector3(0, 0.18, 0.22), Vector3(0, 0.1, 0.27), Vector3(0, -0.02, 0.28), Vector3(0, -0.12, 0.26)]),
+		[Vector2(0.045, 0.04), Vector2(0.055, 0.045), Vector2(0.05, 0.042), Vector2(0.035, 0.03), Vector2(0.004, 0.004)], 10, Vector3(1, 0, 0), true, false)
+	_mesh(head, tail, HAIR_LT, Vector3.ZERO)
+	var tie := _mesh(head, _sphere(0.03), PHONES, Vector3(0, 0.2, 0.16))
+	tie.scale = Vector3(1.3, 1.0, 0.8)
 	for s in [-1.0, 1.0]:
-		var th := _pivot(hips, Vector3(0.1 * s, 0, 0))
-		_mesh(th, _capsule(0.08, 0.48), PANTS, Vector3(0, -0.22, 0))
-		_mesh(th, _box(0.05, 0.12, 0.1), PANTS, Vector3(0.08 * s, -0.25, 0), true)        # cargo pocket
+		var th := _pivot(hips, Vector3(0.088 * s, -0.04, 0))
+		_mesh(th, MG.limb(Vector3(0, 0.02, 0), Vector3(0, -0.45, 0), 0.088, 0.064, 16), PANTS, Vector3.ZERO)
+		var pocket := _mesh(th, _sphere(0.05), PANTS, Vector3(0.075 * s, -0.24, 0.0))
+		pocket.scale = Vector3(0.5, 1.2, 0.95)
 		var sh := _pivot(th, Vector3(0, -0.45, 0))
-		_mesh(sh, _capsule(0.07, 0.44), PANTS, Vector3(0, -0.2, 0))
-		_mesh(sh, _box(0.12, 0.09, 0.24), SHOE, Vector3(0, -0.41, -0.04), true)
-		_mesh(sh, _box(0.13, 0.03, 0.25), SOLE, Vector3(0, -0.465, -0.04), true)
+		_mesh(sh, MG.limb(Vector3(0, 0.02, 0), Vector3(0, -0.4, 0), 0.064, 0.052, 16), PANTS, Vector3.ZERO)
+		var shoe := MG.tube(PackedVector3Array([Vector3(0, -0.43, 0.05), Vector3(0, -0.425, -0.03), Vector3(0, -0.435, -0.12)]),
+			[Vector2(0.052, 0.05), Vector2(0.056, 0.048), Vector2(0.048, 0.036)], 14)
+		_mesh(sh, shoe, SHOE, Vector3.ZERO)
+		var sole := MG.tube(PackedVector3Array([Vector3(0, -0.47, 0.06), Vector3(0, -0.47, -0.04), Vector3(0, -0.468, -0.135)]),
+			[Vector2(0.056, 0.016), Vector2(0.06, 0.016), Vector2(0.05, 0.014)], 14)
+		_mesh(sh, sole, SOLE, Vector3.ZERO)
 		thigh.append(th)
 		shin.append(sh)
-		var ua := _pivot(torso, Vector3(0.24 * s, 0.47, 0))
-		_mesh(ua, _capsule(0.065, 0.32), JACKET, Vector3(0, -0.14, 0))
+		var ua := _pivot(torso, Vector3(0.19 * s, 0.44, 0))
+		_mesh(ua, _sphere(0.068), JACKET, Vector3(0, 0.0, 0))
+		_mesh(ua, MG.limb(Vector3(0, 0.0, 0), Vector3(0, -0.28, 0), 0.064, 0.054, 14), JACKET, Vector3.ZERO)
 		var fa := _pivot(ua, Vector3(0, -0.28, 0))
-		_mesh(fa, _capsule(0.058, 0.28), JACKET, Vector3(0, -0.12, 0))
-		_mesh(fa, _cyl(0.062, 0.062, 0.05), TRIM, Vector3(0, -0.22, 0))
-		_mesh(fa, _sphere(0.05), SKIN, Vector3(0, -0.28, 0))
+		_mesh(fa, MG.limb(Vector3(0, 0.01, 0), Vector3(0, -0.21, 0), 0.054, 0.047, 14), JACKET, Vector3.ZERO)
+		_mesh(fa, MG.limb(Vector3(0, -0.19, 0), Vector3(0, -0.235, 0), 0.052, 0.05, 14), TRIM, Vector3.ZERO)
+		var hand := MG.tube(PackedVector3Array([Vector3(0, -0.245, 0), Vector3(0, -0.29, -0.006), Vector3(0, -0.315, -0.01)]),
+			[Vector2(0.026, 0.038), Vector2(0.028, 0.042), Vector2(0.022, 0.034)], 12, Vector3(0, 0, 1))
+		_mesh(fa, hand, SKIN, Vector3.ZERO)
+		var thumb := _mesh(fa, _sphere(0.017), SKIN, Vector3(-0.018 * s, -0.27, -0.03))
+		thumb.scale = Vector3(1.0, 1.5, 1.0)
 		uarm.append(ua)
 		farm.append(fa)
 
@@ -93,10 +123,12 @@ func _pivot(parent: Node3D, at: Vector3) -> Node3D:
 	parent.add_child(n)
 	return n
 
-func _mesh(parent: Node3D, mesh: Mesh, col: Color, at: Vector3, box := false, outline := true) -> MeshInstance3D:
+func _mesh(parent: Node3D, mesh: Mesh, col: Color, at: Vector3, extra := {}) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	m.mesh = mesh
-	m.material_override = Toon.mat(col, box, {"outline": outline, "width": 1.6, "rim": 0.6})
+	var opts := {"width": 1.6, "rim": 0.6}
+	opts.merge(extra, true)
+	m.material_override = Toon.mat(col, false, opts)
 	m.position = at
 	parent.add_child(m)
 	return m
@@ -110,8 +142,8 @@ func _sphere(r: float, h := -1.0) -> SphereMesh:
 	var s := SphereMesh.new()
 	s.radius = r
 	s.height = r * 2.0 if h < 0.0 else h
-	s.radial_segments = 18
-	s.rings = 9
+	s.radial_segments = 24
+	s.rings = 14
 	return s
 
 func _capsule(r: float, h: float) -> CapsuleMesh:
@@ -127,7 +159,7 @@ func _cyl(top: float, bottom: float, h: float) -> CylinderMesh:
 	c.top_radius = top
 	c.bottom_radius = bottom
 	c.height = h
-	c.radial_segments = 10
+	c.radial_segments = 18
 	c.rings = 1
 	return c
 

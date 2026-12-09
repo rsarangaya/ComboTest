@@ -14,6 +14,7 @@ var dip_v := 0.0
 var roll := 0.0
 var dist := 3.4
 var bob := 0.0
+var close := 0.0                          # ?close=1 pulls the camera in (screenshots of the character)
 
 func _ready() -> void:
 	top_level = true
@@ -58,6 +59,9 @@ func _process(dt: float) -> void:
 		var back := b.z
 		var base := pivot + right * 0.5 - Vector3.UP * 0.1
 		var want := 3.2 + clampf(hs - 6.0, 0.0, 14.0) * 0.06
+		if close > 0.0:
+			want = close
+			base -= right * 0.5 + Vector3.UP * 0.1
 		var q := PhysicsRayQueryParameters3D.create(base, base + back * (want + 0.3))
 		q.exclude = [player.get_rid()]
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
