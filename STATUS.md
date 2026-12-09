@@ -184,3 +184,4 @@ Source: `World_Expansion.xlsx` from the other assistant. Every proposed site was
 - **test2 page rebuilt (2026-12-09):** the camera no longer flies off after a long frame (loading hitch or background tab).
 - **test2 page rebuilt (2026-12-09):** original character and a GTA-style HUD. The game data is now published as index-<commit>.pck and the page names it in its config, so browsers fetch the new data after each update instead of a cached copy.
 - **test2 page rebuilt (2026-12-09):** merged scenery and cheaper shadows (about 106 meshes instead of 830), adaptive resolution, a smooth anime character, and "Ya dead idiot" on death.
+- **test2 page rebuilt (2026-12-09):** a more serious face for the character.
