@@ -58,6 +58,10 @@ var event_name := ""
 var event_t := 0.0
 var shape: CapsuleShape3D
 var col: CollisionShape3D
+var sfx = null                        # sfx.gd, set by main
+var step_d := 0.0
+var scuff_t := 0.0
+const EVENT_SOUND := {"SLIDE": "slide", "SLIDE JUMP": "jump", "MANTLE": "mantle", "CLIMB": "climb", "WALL KICK": "kick", "LAUNCH": "launch", "SPLASH": "splash", "WASTED": "dead"}
 var hp := 100.0
 var money := 0
 var cash_add := 0
@@ -110,8 +114,10 @@ func state_name() -> String:
 func event(n: String) -> void:
 	event_name = n
 	event_t = 1.1
+	_snd(EVENT_SOUND.get(n, ""))
 	var b: int = BONUS.get(n, 0)
-	if b > 0:                                     # cash for style, GTA stunt-bonus style
+	if b > 0:
+		_snd("cash", -8.0)                                     # cash for style, GTA stunt-bonus style
 		money += b
 		cash_add = (cash_add if cash_t > 0.0 else 0) + b
 		cash_t = 2.0
@@ -174,6 +180,13 @@ func _ground(dt: float, ch: bool, ctap: bool) -> void:
 	_friction(dt, FRICTION)
 	if wish.length() > 0.01:
 		_accel(wish.normalized(), target * minf(wish.length(), 1.0), ACCEL, dt)
+	var hs := hspeed()
+	if hs > 1.0:                                     # footsteps: stride grows with speed
+		step_d += hs * dt
+		var stride := 0.75 + hs * 0.13
+		if step_d > stride:
+			step_d = 0.0
+			_snd("step", -10.0 + minf(hs, 9.0) * 0.6 - (6.0 if crouched else 0.0), randf_range(0.9, 1.12))
 	if jump_buf > 0.0:
 		_jump()
 		return
@@ -246,6 +259,10 @@ func _climb(dt: float) -> void:
 		velocity.y = minf(velocity.y, 2.5)
 		return
 	velocity = dir * 1.5 + Vector3.UP * lerpf(6.4, 3.4, climb_t / CLIMB_TIME)
+	scuff_t -= dt
+	if scuff_t <= 0.0:
+		scuff_t = 0.17
+		_snd("climb", -6.0, randf_range(0.9, 1.15))
 
 func _mantle(dt: float) -> void:
 	m_t += dt / m_dur
@@ -267,9 +284,13 @@ func _after_move(vy0: float, ch: bool) -> void:
 		if is_on_floor() and vy0 <= 0.0:
 			impact = maxf(impact, -vy0)
 			climb_ok = true
+			step_d = 0.0
+			if -vy0 > 2.5:
+				_snd("land", clampf(-14.0 + -vy0 * 1.2, -14.0, 2.0), randf_range(0.9, 1.05))
 			if -vy0 > 14.0:                       # a long fall hurts
 				hp -= (-vy0 - 14.0) * 9.0
 				hurt_t = 0.0
+				_snd("hurt")
 				if hp <= 0.0:
 					respawn()
 					event("WASTED")
@@ -289,6 +310,8 @@ func _jump() -> void:
 	jump_buf = 0.0
 	coyote = 0.0
 	velocity.y = JUMP_V
+	if st != SLIDE:
+		_snd("jump", -2.0, randf_range(0.95, 1.08))
 	st = AIR
 	if crouched:
 		_set_crouch(false)
@@ -299,6 +322,10 @@ func launch(v: Vector3) -> void:
 	coyote = 0.0
 	global_position.y += 0.1
 	event("LAUNCH")
+
+func _snd(n: String, db := 0.0, pitch := 1.0) -> void:
+	if sfx and n != "":
+		sfx.play(n, db, pitch)
 
 func _friction(dt: float, f: float) -> void:
 	var sp := hspeed()

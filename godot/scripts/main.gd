@@ -6,6 +6,7 @@ const Player := preload("res://scripts/player.gd")
 const Rig := preload("res://scripts/rig.gd")
 const Cam := preload("res://scripts/cam.gd")
 const Hud := preload("res://scripts/hud.gd")
+const Sfx := preload("res://scripts/sfx.gd")
 const SKY := preload("res://shaders/sky.gdshader")
 const POST := preload("res://shaders/post.gdshader")
 
@@ -20,7 +21,10 @@ func _ready() -> void:
 	_environment()
 	var level: Node3D = Level.new()
 	add_child(level)
+	var sfx: Node = Sfx.new()
+	add_child(sfx)
 	player = Player.new()
+	player.sfx = sfx
 	add_child(player)
 	var rig: Node3D = Rig.new()
 	rig.player = player
