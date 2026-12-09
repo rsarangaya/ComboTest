@@ -1,3 +1,7 @@
+# test2 (Godot) plans
+
+- Next for the Godot version: try mouse look and feel on a real machine; tune slide, air strafe and climb numbers by hand; more of the town (interiors, people); sound; a gamepad.
+
 # Plans
 
 The next steps in order. Current state is in [STATUS.md](STATUS.md).

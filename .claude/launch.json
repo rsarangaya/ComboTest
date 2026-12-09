@@ -1,1 +1,4 @@
-{ "version": "0.0.1", "configurations": [ { "name": "combotest", "runtimeExecutable": "node", "runtimeArgs": ["serve.mjs"], "port": 8124 } ] }
+{ "version": "0.0.1", "configurations": [
+  { "name": "combotest", "runtimeExecutable": "node", "runtimeArgs": ["serve.mjs"], "port": 8124 },
+  { "name": "godot-web", "runtimeExecutable": "node", "runtimeArgs": ["godot/serve.mjs"], "port": 8126 }
+] }
