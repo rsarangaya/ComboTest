@@ -31,6 +31,10 @@ var sea_near: MeshInstance3D
 var sea_far: MeshInstance3D
 var sea_mat_far: ShaderMaterial
 
+# for the minimap: footprints [PackedVector2Array, kind], circles [centre, radius, kind], blips [position, colour]
+var map_polys: Array = []
+var map_circles: Array = []
+var blips: Array = []
 var rng := RandomNumberGenerator.new()
 var keep_clear: Array[Rect2] = []
 
@@ -55,6 +59,7 @@ func _build() -> void:
 	for d in [Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, -1)]:
 		var c: Vector3 = d * 45.0
 		var size := Vector3(5, 0.02, 60) if d.x == 0.0 else Vector3(60, 0.02, 5)
+		_foot(Vector3(c.x, 0, c.z), size, Basis(), "road")
 		box(Vector3(c.x, -0.09, c.z), size + Vector3(0, 0.2, 0), STONE, Basis(), false, {"pattern": 1.0, "pattern_color": STONE2, "pattern_scale": 0.35, "outline": false})
 	cyl(Vector3(0, 0.4, 0), 3.2, 3.4, 0.8, STONE2, true)
 	cyl(Vector3(0, 0.62, 0), 2.8, 2.8, 0.4, WATER, false, {"emission": 0.25, "outline": false, "rim": 0.0, "ripple": 0.12, "spec": 1.0})
@@ -126,6 +131,8 @@ func _build() -> void:
 		var s := cyl(base + Vector3(0, h * 0.84, 0), 0.0, w * 0.32 + 0.5, h * 0.32, SNOW, false, {"width": 2.5})
 		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	castle(Vector3(0, 0, -185))
+	blips = [[Vector2(0, -50), Color("f0c419"), "Sky deck"], [Vector2(32, -33), Color("a970ff"), "Spire"], [Vector2(-24, -2), Color("ff8a2a"), "Climbing wall"],
+		[Vector2(68, 0), Color("38d6e0"), "Islands"], [Vector2(0, -185), Color("5a8cff"), "Castle"], [Vector2(0, 0), Color("ffffff"), "Plaza"]]
 
 # two sheets of the same water: a finely divided one that follows the camera (the waves move its vertices) and a coarse one to the horizon
 func _ocean() -> void:
@@ -230,7 +237,16 @@ func box(pos: Vector3, size: Vector3, col: Color, basis := Basis(), solid := tru
 		var bs := BoxShape3D.new()
 		bs.size = size
 		sh = bs
+		if size.x * size.z > 1.2 and pos.y < 40.0:
+			_foot(pos, size, basis, "building")
 	return _place(m, pos, basis, Toon.mat(col, true, opts), sh)
+
+func _foot(pos: Vector3, size: Vector3, basis: Basis, kind: String) -> void:
+	var pts := PackedVector2Array()
+	for c in [Vector3(-1, 0, -1), Vector3(1, 0, -1), Vector3(1, 0, 1), Vector3(-1, 0, 1)]:
+		var w: Vector3 = pos + basis * (c * size * 0.5)
+		pts.append(Vector2(w.x, w.z))
+	map_polys.append([pts, kind])
 
 func cyl(pos: Vector3, top: float, bottom: float, h: float, col: Color, solid := true, opts := {}, segs := 24) -> MeshInstance3D:
 	var m := CylinderMesh.new()
@@ -240,6 +256,8 @@ func cyl(pos: Vector3, top: float, bottom: float, h: float, col: Color, solid :=
 	m.radial_segments = segs
 	m.rings = 1
 	var sh: Shape3D = null
+	if solid and maxf(top, bottom) >= 1.0 and maxf(top, bottom) < 100.0:
+		map_circles.append([Vector2(pos.x, pos.z), maxf(top, bottom), "road" if h < 0.45 else "building"])
 	if solid:
 		if is_equal_approx(top, bottom):
 			var cs := CylinderShape3D.new()
@@ -269,6 +287,7 @@ func wedge(pos: Vector3, size: Vector3, rot: float, col: Color) -> void:
 	m.size = size
 	m.left_to_right = 0.0
 	var b := Basis(Vector3.UP, rot)
+	_foot(pos, size, b, "hill")
 	_place(m, pos + Vector3(0, size.y * 0.5, 0), b, Toon.mat(col, true, {"pattern": 1.0, "pattern_color": GRASS2, "pattern_scale": 0.07}), prism_shape(size, 0.0))
 
 func ramp(top: Vector3, bottom: Vector3, width: float, col: Color) -> void:

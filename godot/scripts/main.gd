@@ -15,7 +15,8 @@ var post: ShaderMaterial
 func _ready() -> void:
 	_inputs()
 	_environment()
-	add_child(Level.new())
+	var level: Node3D = Level.new()
+	add_child(level)
 	player = Player.new()
 	add_child(player)
 	var rig: Node3D = Rig.new()
@@ -37,6 +38,8 @@ func _ready() -> void:
 	layer.add_child(rect)
 	var hud: CanvasLayer = Hud.new()
 	hud.player = player
+	hud.rig = rig
+	hud.level = level
 	add_child(hud)
 	_debug_at.call_deferred()
 
@@ -70,7 +73,7 @@ func _unhandled_input(e: InputEvent) -> void:
 func _inputs() -> void:
 	var map := {
 		"fwd": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
-		"jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "crouch": [KEY_C], "view": [KEY_V], "respawn": [KEY_R],
+		"jump": [KEY_SPACE], "sprint": [KEY_SHIFT], "crouch": [KEY_C], "view": [KEY_V], "respawn": [KEY_R], "help": [KEY_H],
 	}
 	for action in map:
 		if not InputMap.has_action(action):

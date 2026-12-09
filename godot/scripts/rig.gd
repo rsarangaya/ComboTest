@@ -1,20 +1,23 @@
 extends Node3D
-# The player character, built from simple cel-shaded shapes: spiky silver-blue hair, a dark coat with gold trim and long tails,
-# and a red scarf simulated as a rope so it streams behind you. Poses are blended procedurally from the movement state.
+# The player character, an original design built from cel-shaded shapes: messy dark-brown hair with a short ponytail, a teal bomber
+# jacket with mustard trim over a white shirt, red headphones round the neck, charcoal cargo pants and white sneakers with red soles.
+# Poses are blended procedurally from the movement state.
 
 const Toon := preload("res://scripts/toon.gd")
 const P := preload("res://scripts/player.gd")
 
-const SKIN := Color("f4d6c3")
-const HAIR := Color("c7d3ee")
-const HAIR_DK := Color("8f9cc6")
-const COAT := Color("262842")
-const COAT_LT := Color("3a3d63")
-const GOLD := Color("e0ad4a")
-const PANTS := Color("2b2a3a")
-const BOOT := Color("5b3a2c")
-const SCARF := Color("d23a45")
-const EYE := Color("2a4f9a")
+const SKIN := Color("f2cfb6")
+const HAIR := Color("3a2824")
+const HAIR_LT := Color("5b3f36")
+const JACKET := Color("2c8c80")
+const JACKET_DK := Color("1f6b62")
+const TRIM := Color("f0bb45")
+const SHIRT := Color("f5f2ea")
+const PANTS := Color("2e3039")
+const SHOE := Color("f4f3ee")
+const SOLE := Color("d8413a")
+const PHONES := Color("e2463d")
+const EYE := Color("7a4a2a")
 
 var player
 var hips: Node3D
@@ -24,12 +27,6 @@ var thigh: Array[Node3D] = []
 var shin: Array[Node3D] = []
 var uarm: Array[Node3D] = []
 var farm: Array[Node3D] = []
-var tail: Array[Node3D] = []
-var scarf_p: Array[Vector3] = []
-var scarf_o: Array[Vector3] = []
-var scarf_m: Array[MeshInstance3D] = []
-const SEG := 0.14
-const NSEG := 7
 var phase := 0.0
 var face := 0.0
 var t := 0.0
@@ -39,57 +36,56 @@ func _ready() -> void:
 	top_level = true
 	hips = _pivot(self, Vector3(0, 0.95, 0))
 	torso = _pivot(hips, Vector3(0, 0.02, 0))
-	_mesh(torso, _box(0.36, 0.5, 0.22), COAT, Vector3(0, 0.27, 0), true)
-	_mesh(torso, _box(0.38, 0.07, 0.24), GOLD, Vector3(0, 0.05, 0), true)
-	_mesh(torso, _box(0.06, 0.4, 0.02), GOLD, Vector3(0.05, 0.3, -0.115), true)
-	_mesh(torso, _box(0.44, 0.08, 0.26), COAT_LT, Vector3(0, 0.5, 0), true)
+	_mesh(torso, _box(0.38, 0.5, 0.23), JACKET, Vector3(0, 0.27, 0), true)
+	_mesh(torso, _box(0.12, 0.42, 0.02), SHIRT, Vector3(0, 0.28, -0.117), true)
+	_mesh(torso, _box(0.39, 0.07, 0.24), TRIM, Vector3(0, 0.04, 0), true)
+	_mesh(torso, _box(0.13, 0.13, 0.02), TRIM, Vector3(0, 0.33, 0.118), true)          # patch on the back
+	_mesh(torso, _cyl(0.13, 0.15, 0.07), JACKET_DK, Vector3(0, 0.53, 0))               # collar
+	_mesh(torso, _sphere(0.13, 0.16), JACKET_DK, Vector3(0, 0.49, 0.13))               # hood bunched at the back
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.1
+	ring.outer_radius = 0.125
+	ring.rings = 16
+	ring.ring_segments = 6
+	_mesh(torso, ring, PHONES, Vector3(0, 0.59, 0.01))
 	for s in [-1.0, 1.0]:
-		_mesh(torso, _sphere(0.085), GOLD, Vector3(0.22 * s, 0.5, 0))
+		var cup := _mesh(torso, _cyl(0.05, 0.05, 0.04), PHONES, Vector3(0.12 * s, 0.6, -0.02))
+		cup.rotation.z = PI * 0.5
 	head = _pivot(torso, Vector3(0, 0.56, 0))
 	_mesh(head, _cyl(0.05, 0.055, 0.12), SKIN, Vector3(0, 0.02, 0))
 	_mesh(head, _sphere(0.15, 0.36), SKIN, Vector3(0, 0.17, 0))
-	_mesh(head, _sphere(0.165, 0.34), HAIR, Vector3(0, 0.215, 0.03))
+	_mesh(head, _sphere(0.163, 0.33), HAIR, Vector3(0, 0.215, 0.025))
 	for s in [-1.0, 1.0]:
-		_mesh(head, _box(0.04, 0.06, 0.02), EYE, Vector3(0.055 * s, 0.16, -0.14), true, false)
-	# spikes: swept back and out, a few falling over the forehead
-	var spikes := [[0.0, 0.33, 0.1, -0.9, 0.0, 0.26], [0.1, 0.3, 0.14, -1.2, -0.5, 0.24], [-0.1, 0.3, 0.14, -1.2, 0.5, 0.24],
-		[0.13, 0.22, 0.12, -1.5, -1.0, 0.22], [-0.13, 0.22, 0.12, -1.5, 1.0, 0.22], [0.0, 0.2, 0.18, -2.0, 0.0, 0.26],
-		[0.07, 0.15, 0.17, -2.3, -0.6, 0.2], [-0.07, 0.15, 0.17, -2.3, 0.6, 0.2],
-		[0.06, 0.27, -0.12, 2.6, -0.3, 0.16], [-0.05, 0.27, -0.13, 2.7, 0.35, 0.15], [0.12, 0.22, -0.08, 2.4, -0.9, 0.14]]
-	for sp in spikes:
-		var m := _mesh(head, _cyl(0.0, 0.07, sp[5]), HAIR if sp[2] > 0.0 else HAIR_DK, Vector3(sp[0], sp[1], sp[2]))
-		m.rotation = Vector3(-sp[3], 0.0, sp[4])
+		_mesh(head, _box(0.04, 0.055, 0.02), EYE, Vector3(0.055 * s, 0.16, -0.14), true, false)
+		_mesh(head, _box(0.06, 0.012, 0.02), HAIR, Vector3(0.058 * s, 0.205, -0.143), true, false)
+	# hair: [x, y, z, tilt about x, tilt about z, length, radius]; strands fall down and back, bangs sweep to one side
+	var strands := [[0.0, 0.33, 0.02, 0.5, 0.0, 0.16, 0.06], [0.07, 0.32, 0.04, 0.7, -0.5, 0.14, 0.055], [-0.07, 0.32, 0.04, 0.7, 0.5, 0.14, 0.055],
+		[0.0, 0.2, 0.15, 2.1, 0.0, 0.22, 0.07], [0.08, 0.2, 0.13, 2.2, -0.4, 0.2, 0.06], [-0.08, 0.2, 0.13, 2.2, 0.4, 0.2, 0.06],
+		[0.15, 0.17, 0.0, 2.8, -0.35, 0.2, 0.05], [-0.15, 0.17, 0.0, 2.8, 0.35, 0.2, 0.05],
+		[-0.06, 0.27, -0.12, -2.5, 0.5, 0.17, 0.05], [0.02, 0.28, -0.13, -2.6, 0.25, 0.17, 0.05], [0.09, 0.26, -0.11, -2.7, -0.2, 0.14, 0.045],
+		[0.0, 0.15, 0.2, 2.5, 0.0, 0.32, 0.06]]
+	for st in strands:
+		var m := _mesh(head, _cyl(0.0, st[6], st[5]), HAIR if st[5] < 0.3 else HAIR_LT, Vector3(st[0], st[1], st[2]))
+		m.rotation = Vector3(st[3], 0.0, st[4])
+	_mesh(head, _sphere(0.045), PHONES, Vector3(0, 0.17, 0.2))                         # hair tie
 	for s in [-1.0, 1.0]:
 		var th := _pivot(hips, Vector3(0.1 * s, 0, 0))
-		_mesh(th, _capsule(0.075, 0.48), PANTS, Vector3(0, -0.22, 0))
+		_mesh(th, _capsule(0.08, 0.48), PANTS, Vector3(0, -0.22, 0))
+		_mesh(th, _box(0.05, 0.12, 0.1), PANTS, Vector3(0.08 * s, -0.25, 0), true)        # cargo pocket
 		var sh := _pivot(th, Vector3(0, -0.45, 0))
-		_mesh(sh, _capsule(0.07, 0.46), BOOT, Vector3(0, -0.21, 0))
-		_mesh(sh, _box(0.11, 0.07, 0.22), BOOT, Vector3(0, -0.43, -0.04), true)
+		_mesh(sh, _capsule(0.07, 0.44), PANTS, Vector3(0, -0.2, 0))
+		_mesh(sh, _box(0.12, 0.09, 0.24), SHOE, Vector3(0, -0.41, -0.04), true)
+		_mesh(sh, _box(0.13, 0.03, 0.25), SOLE, Vector3(0, -0.465, -0.04), true)
 		thigh.append(th)
 		shin.append(sh)
 		var ua := _pivot(torso, Vector3(0.24 * s, 0.47, 0))
-		_mesh(ua, _capsule(0.06, 0.32), COAT, Vector3(0, -0.14, 0))
+		_mesh(ua, _capsule(0.065, 0.32), JACKET, Vector3(0, -0.14, 0))
 		var fa := _pivot(ua, Vector3(0, -0.28, 0))
-		_mesh(fa, _capsule(0.052, 0.28), COAT, Vector3(0, -0.12, 0))
-		_mesh(fa, _box(0.12, 0.04, 0.12), GOLD, Vector3(0, -0.2, 0), true)
+		_mesh(fa, _capsule(0.058, 0.28), JACKET, Vector3(0, -0.12, 0))
+		_mesh(fa, _cyl(0.062, 0.062, 0.05), TRIM, Vector3(0, -0.22, 0))
 		_mesh(fa, _sphere(0.05), SKIN, Vector3(0, -0.28, 0))
 		uarm.append(ua)
 		farm.append(fa)
-		var tl := _pivot(hips, Vector3(0.1 * s, 0.02, 0.1))
-		_mesh(tl, _box(0.17, 0.6, 0.03), COAT, Vector3(0, -0.3, 0), true)
-		_mesh(tl, _box(0.17, 0.05, 0.035), GOLD, Vector3(0, -0.58, 0), true)
-		tail.append(tl)
-	for i in NSEG + 1:
-		scarf_p.append(Vector3.ZERO)
-		scarf_o.append(Vector3.ZERO)
-	for i in NSEG:
-		var m := MeshInstance3D.new()
-		m.mesh = _box(0.12 - i * 0.008, 0.025, SEG + 0.02)
-		m.material_override = Toon.mat(SCARF, true)
-		m.top_level = true
-		add_child(m)
-		scarf_m.append(m)
-	_mesh(torso, _cyl(0.1, 0.12, 0.09), SCARF, Vector3(0, 0.57, 0))
 
 func _pivot(parent: Node3D, at: Vector3) -> Node3D:
 	var n := Node3D.new()
@@ -172,7 +168,6 @@ func _process(dt: float) -> void:
 	var uz := [0.0, 0.0]
 	var fa := [0.25, 0.25]
 	var hd := 0.0
-	var tails := -0.1 - minf(hs * 0.07, 1.2)
 	match stn:
 		P.GROUND, P.MANTLE:
 			if stn == P.GROUND:
@@ -212,7 +207,6 @@ func _process(dt: float) -> void:
 			fa = [0.4, 0.8]
 			lean = 0.38
 			hd = -0.45
-			tails = -1.25
 		P.AIR:
 			var up := clampf(v.y / 6.0, -1.0, 1.0)
 			th = [0.75 - up * 0.2, -0.15]
@@ -221,7 +215,6 @@ func _process(dt: float) -> void:
 			uz = [-0.55, 0.55]
 			fa = [0.6, 0.6]
 			lean = -0.12
-			tails = -0.6 - maxf(-v.y, 0.0) * 0.08
 		P.CLIMB:
 			phase += dt * 11.0
 			var s2 := sin(phase)
@@ -231,8 +224,6 @@ func _process(dt: float) -> void:
 			sh = [-1.2, -1.2]
 			lean = -0.05
 			hd = 0.25
-			tails = -0.2
-	tails += sin(t * 9.0 + hs) * 0.04 * minf(hs / 6.0, 1.0)
 	hips.position.y = lerpf(hips.position.y, 0.95 + hy, k)
 	_rot(torso, lean, 0.0, k)
 	_rot(head, hd, 0.0, k)
@@ -241,37 +232,4 @@ func _process(dt: float) -> void:
 		_rot(shin[i], sh[i], 0.0, k)
 		_rot(uarm[i], ua[i], uz[i], k)
 		_rot(farm[i], fa[i], 0.0, k)
-		_rot(tail[i], tails, 0.0, k)
-	_scarf(dt, v)
 
-# the scarf: a rope of points from the back of the neck, pushed back by the air you move through
-func _scarf(dt: float, v: Vector3) -> void:
-	var anchor := torso.global_transform * Vector3(0, 0.55, 0.1)
-	if scarf_p[0].distance_to(anchor) > 3.0:
-		for i in scarf_p.size():
-			scarf_p[i] = anchor + Vector3(0, -SEG * i, 0)
-			scarf_o[i] = scarf_p[i]
-	scarf_p[0] = anchor
-	var wind := -v * 0.6 + Vector3(sin(t * 1.7) * 0.6, 0.0, cos(t * 1.3) * 0.6)
-	var dt2 := minf(dt, 0.033)
-	for i in range(1, scarf_p.size()):
-		var cur := scarf_p[i]
-		var vel := (cur - scarf_o[i]) * 0.9
-		scarf_o[i] = cur
-		scarf_p[i] = cur + vel + (Vector3.DOWN * 9.0 + wind * 1.4) * dt2 * dt2
-	for _it in 3:
-		for i in range(1, scarf_p.size()):
-			var a := scarf_p[i - 1]
-			var d := scarf_p[i] - a
-			var l := d.length()
-			if l > 0.0001:
-				scarf_p[i] = a + d / l * SEG
-	for i in NSEG:
-		var a := scarf_p[i]
-		var b := scarf_p[i + 1]
-		var mid := (a + b) * 0.5
-		var dir := b - a
-		if dir.length() < 0.001:
-			continue
-		var up := Vector3.UP if absf(dir.normalized().y) < 0.95 else Vector3.FORWARD
-		scarf_m[i].global_transform = Transform3D(Basis.looking_at(dir, up), mid)

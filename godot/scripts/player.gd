@@ -58,6 +58,12 @@ var event_name := ""
 var event_t := 0.0
 var shape: CapsuleShape3D
 var col: CollisionShape3D
+var hp := 100.0
+var money := 0
+var cash_add := 0
+var cash_t := 0.0
+var hurt_t := 9.0
+const BONUS := {"SLIDE": 5, "SLIDE JUMP": 10, "MANTLE": 10, "CLIMB": 5, "WALL KICK": 25, "LAUNCH": 15}
 
 func _ready() -> void:
 	shape = CapsuleShape3D.new()
@@ -79,6 +85,7 @@ func respawn() -> void:
 	st = AIR
 	prev_pos = spawn
 	cur_pos = spawn
+	hp = 100.0
 	_set_crouch(false)
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -103,6 +110,11 @@ func state_name() -> String:
 func event(n: String) -> void:
 	event_name = n
 	event_t = 1.1
+	var b: int = BONUS.get(n, 0)
+	if b > 0:                                     # cash for style, GTA stunt-bonus style
+		money += b
+		cash_add = (cash_add if cash_t > 0.0 else 0) + b
+		cash_t = 2.0
 
 func _physics_process(dt: float) -> void:
 	prev_pos = global_position
@@ -118,6 +130,10 @@ func _physics_process(dt: float) -> void:
 		respawn()
 		return
 	jump_buf -= dt
+	cash_t -= dt
+	hurt_t += dt
+	if hurt_t > 4.0 and hp < 100.0:
+		hp = minf(hp + dt * 6.0, 100.0)
 	coyote -= dt
 	slide_cd -= dt
 	event_t -= dt
@@ -251,6 +267,13 @@ func _after_move(vy0: float, ch: bool) -> void:
 		if is_on_floor() and vy0 <= 0.0:
 			impact = maxf(impact, -vy0)
 			climb_ok = true
+			if -vy0 > 14.0:                       # a long fall hurts
+				hp -= (-vy0 - 14.0) * 9.0
+				hurt_t = 0.0
+				if hp <= 0.0:
+					respawn()
+					event("WASTED")
+					return
 			if ch and hspeed() > SLIDE_MIN - 1.0:
 				_start_slide()
 			else:

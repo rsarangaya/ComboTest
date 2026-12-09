@@ -1,67 +1,99 @@
 extends CanvasLayer
-# Metaphor-style HUD: slanted black and crimson panels, heavy italic type. Speed and movement state bottom left, a big callout for
-# slides, mantles and wall kicks, the controls top left, and a click-to-play card while the mouse is free.
+# GTA-style HUD: a minimap bottom left that turns with the camera (player arrow, north marker, blips that stick to the edge), the
+# health, armour and special bars under it (the yellow bar is your slide boost recharging), cash top right with the last bonus under
+# it, a black help box top left, subtitles for moves along the bottom, a big red WASTED, and a click-to-play box while the mouse is free.
+
+const P := preload("res://scripts/player.gd")
 
 var player
+var rig
+var level
 var font: FontVariation
+var font_money: FontVariation
 var root: Control
-var speed_panel: Polygon2D
-var speed_slash: Polygon2D
-var speed_lbl: Label
-var unit_lbl: Label
-var state_lbl: Label
-var state_tag: Polygon2D
-var event_lbl: Label
+var map: Control
+var bars: Control
+var money_lbl: Label
+var add_lbl: Label
+var help_box: PanelContainer
 var help: Label
-var card: Control
-var card_bg: Polygon2D
-var card_lbl: Label
-var card_sub: Label
-var shown_event := ""
-var pop := 0.0
+var sub_lbl: Label
+var wasted_lbl: Label
+var card: PanelContainer
+var help_t := 14.0
+var wasted_t := 0.0
+var last_event_t := 0.0
+
+const MAP_W := 300.0
+const MAP_H := 180.0
+const C_SEA := Color("3a6488")
+const C_BEACH := Color("b9a877")
+const C_LAND := Color("5b7650")
+const C_HILL := Color("6d8a5e")
+const C_ROAD := Color("9c9c9c")
+const C_BUILD := Color("d9d9d9")
+const C_EDGE := Color(0.1, 0.1, 0.1, 0.9)
 
 func _ready() -> void:
 	layer = 2
 	font = FontVariation.new()
 	font.base_font = ThemeDB.fallback_font
-	font.variation_embolden = 1.0
-	font.variation_transform = Transform2D(Vector2(1, 0), Vector2(-0.24, 1), Vector2.ZERO)
+	font.variation_embolden = 0.5
+	font_money = FontVariation.new()
+	font_money.base_font = ThemeDB.fallback_font
+	font_money.variation_embolden = 1.2
+	font_money.spacing_glyph = 1
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
-	speed_panel = _poly(Color(0.05, 0.04, 0.08, 0.86))
-	speed_slash = _poly(Color("d23a45"))
-	state_tag = _poly(Color("d23a45"))
-	speed_lbl = _label(64, Color.WHITE)
-	unit_lbl = _label(20, Color("e0ad4a"))
-	state_lbl = _label(22, Color.WHITE)
-	event_lbl = _label(58, Color.WHITE, Color("d23a45"), 14)
-	help = _label(15, Color(1, 1, 1, 0.92), Color(0.05, 0.04, 0.08), 6)
-	help.text = "WASD move   MOUSE look   SPACE jump (hold into a wall to climb, tap to kick off)\nSHIFT sprint   C slide / crouch   V camera   R respawn"
-	card = Control.new()
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(card)
-	card_bg = Polygon2D.new()
-	card_bg.color = Color(0.05, 0.04, 0.08, 0.9)
-	card.add_child(card_bg)
-	card_lbl = _label(54, Color.WHITE, Color("d23a45"), 10, card)
-	card_lbl.text = "CLICK TO PLAY"
-	card_sub = _label(18, Color("e0ad4a"), Color(0.05, 0.04, 0.08), 4, card)
-	card_sub.text = "Sprint, slide down the ramps, mantle the rooftops, climb the spire"
+	map = Control.new()
+	map.clip_contents = true
+	map.size = Vector2(MAP_W, MAP_H)
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map.draw.connect(_draw_map)
+	root.add_child(map)
+	bars = Control.new()
+	bars.size = Vector2(MAP_W, 10)
+	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bars.draw.connect(_draw_bars)
+	root.add_child(bars)
+	money_lbl = _label(font_money, 40, Color("f0f0f0"), 10)
+	add_lbl = _label(font_money, 28, Color("7ecf6a"), 8)
+	sub_lbl = _label(font, 26, Color.WHITE, 7)
+	wasted_lbl = _label(font_money, 96, Color("c8282d"), 14)
+	wasted_lbl.text = "wasted"
+	help_box = _box(Color(0, 0, 0, 0.72))
+	help = _label(font, 17, Color.WHITE, 0, help_box)
+	help.text = "Move  WASD    Look  MOUSE    Jump  SPACE\nSprint  SHIFT    Slide / crouch  C\nHold SPACE into a wall to climb, tap it to kick off\nCamera  V    Respawn  R    This box  H"
+	card = _box(Color(0, 0, 0, 0.78))
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(v)
+	var t1 := _label(font_money, 44, Color.WHITE, 10, v)
+	t1.text = "Click to play"
+	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var t2 := _label(font, 18, Color("d0d0d0"), 4, v)
+	t2.text = "Sprint, slide down the ramps, climb the rooftops. Esc frees the mouse."
+	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-func _poly(c: Color) -> Polygon2D:
-	var p := Polygon2D.new()
-	p.color = c
+func _box(c: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = c
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(14)
+	p.add_theme_stylebox_override("panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(p)
 	return p
 
-func _label(size: int, c: Color, outline := Color(0.05, 0.04, 0.08), ow := 8, parent: Node = null) -> Label:
+func _label(f: Font, size: int, c: Color, ow: int, parent: Node = null) -> Label:
 	var l := Label.new()
-	l.add_theme_font_override("font", font)
+	l.add_theme_font_override("font", f)
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", c)
-	l.add_theme_color_override("font_outline_color", outline)
+	l.add_theme_color_override("font_outline_color", Color(0, 0, 0))
 	l.add_theme_constant_override("outline_size", ow)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	(parent if parent else root).add_child(l)
@@ -69,46 +101,128 @@ func _label(size: int, c: Color, outline := Color(0.05, 0.04, 0.08), ow := 8, pa
 
 func _process(dt: float) -> void:
 	var vs := root.get_viewport_rect().size
-	var hs: float = player.hspeed()
-	# speed block, bottom left
-	var x0 := 36.0
-	var y0 := vs.y - 40.0
-	speed_panel.polygon = PackedVector2Array([Vector2(x0, y0 - 92), Vector2(x0 + 300, y0 - 92), Vector2(x0 + 276, y0), Vector2(x0 - 24, y0)])
-	speed_slash.polygon = PackedVector2Array([Vector2(x0 + 300, y0 - 92), Vector2(x0 + 318, y0 - 92), Vector2(x0 + 294, y0), Vector2(x0 + 276, y0)])
-	speed_lbl.text = "%.1f" % hs
-	speed_lbl.position = Vector2(x0 + 6, y0 - 96)
-	unit_lbl.text = "M/S   %d KM/H" % int(hs * 3.6)
-	unit_lbl.position = Vector2(x0 + 2, y0 - 30)
-	var stn: String = player.state_name()
-	state_lbl.text = stn
-	var tw := state_lbl.get_minimum_size().x
-	state_tag.polygon = PackedVector2Array([Vector2(x0 + 4, y0 - 128), Vector2(x0 + 34 + tw, y0 - 128), Vector2(x0 + 24 + tw, y0 - 98), Vector2(x0 - 6, y0 - 98)])
-	state_lbl.position = Vector2(x0 + 12, y0 - 129)
-	# callout
+	map.position = Vector2(28, vs.y - 34 - MAP_H)
+	bars.position = Vector2(28, vs.y - 28)
+	map.queue_redraw()
+	bars.queue_redraw()
+	# cash, top right
+	money_lbl.text = "$%d" % int(player.money)
+	money_lbl.position = Vector2(vs.x - 32 - money_lbl.get_minimum_size().x, 22)
+	var ct: float = player.cash_t
+	add_lbl.visible = ct > 0.0
+	if ct > 0.0:
+		add_lbl.text = "+$%d" % int(player.cash_add)
+		add_lbl.modulate.a = clampf(ct / 0.5, 0.0, 1.0)
+		add_lbl.position = Vector2(vs.x - 32 - add_lbl.get_minimum_size().x, 70)
+	# help box, top left: shown at the start and on H
+	if Input.is_action_just_pressed("help"):
+		help_t = 0.0 if help_t > 0.0 else 9999.0
+	help_t -= dt
+	help_box.visible = help_t > 0.0
+	help_box.modulate.a = clampf(help_t, 0.0, 1.0)
+	help_box.position = Vector2(28, 24)
+	# subtitles for moves, and WASTED
 	var ev: String = player.event_name
 	var et: float = player.event_t
-	if et > 0.0 and ev != "" and ev != shown_event:
-		shown_event = ev
-		pop = 1.0
-	if et <= 0.0:
-		shown_event = ""
-	pop = maxf(pop - dt * 5.0, 0.0)
-	event_lbl.text = ev + "!"
-	event_lbl.visible = et > 0.0 and ev != ""
-	event_lbl.modulate.a = clampf(et / 0.35, 0.0, 1.0)
-	var esz := event_lbl.get_minimum_size()
-	event_lbl.pivot_offset = esz * 0.5
-	event_lbl.scale = Vector2.ONE * (1.0 + pop * 0.45)
-	event_lbl.position = Vector2(vs.x * 0.5 - esz.x * 0.5 + (1.0 - clampf(et / 1.1, 0.0, 1.0)) * 40.0, vs.y * 0.7)
-	help.position = Vector2(24, 18)
+	if ev == "WASTED" and et > last_event_t:
+		wasted_t = 2.5
+	last_event_t = et
+	wasted_t -= dt
+	wasted_lbl.visible = wasted_t > 0.0
+	if wasted_t > 0.0:
+		var ws := wasted_lbl.get_minimum_size()
+		wasted_lbl.position = Vector2(vs.x * 0.5 - ws.x * 0.5, vs.y * 0.42 - ws.y * 0.5)
+		wasted_lbl.modulate.a = clampf(wasted_t, 0.0, 1.0)
+	sub_lbl.visible = et > 0.0 and ev != "" and ev != "WASTED"
+	if sub_lbl.visible:
+		var bonus: int = P.BONUS.get(ev, 0)
+		sub_lbl.text = ev.capitalize() + ("   +$%d" % bonus if bonus > 0 else "")
+		sub_lbl.modulate.a = clampf(et / 0.3, 0.0, 1.0)
+		var ss := sub_lbl.get_minimum_size()
+		sub_lbl.position = Vector2(vs.x * 0.5 - ss.x * 0.5, vs.y - 92)
 	# click to play
-	var free := Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
-	card.visible = free
-	if free:
-		var cw := 640.0
-		var c := Vector2(vs.x * 0.5, vs.y * 0.45)
-		card_bg.polygon = PackedVector2Array([c + Vector2(-cw * 0.5 + 30, -70), c + Vector2(cw * 0.5 + 30, -70), c + Vector2(cw * 0.5 - 30, 70), c + Vector2(-cw * 0.5 - 30, 70)])
-		var ls := card_lbl.get_minimum_size()
-		card_lbl.position = c - Vector2(ls.x * 0.5, 58)
-		var ss := card_sub.get_minimum_size()
-		card_sub.position = c + Vector2(-ss.x * 0.5, 18)
+	card.visible = Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	if card.visible:
+		var cs := card.get_combined_minimum_size()
+		card.position = Vector2(vs.x * 0.5 - cs.x * 0.5, vs.y * 0.42 - cs.y * 0.5)
+
+# ── minimap ────────────────────────────────────────────────────────────────
+
+func _draw_map() -> void:
+	var p: Vector3 = player.vis_pos()
+	var yaw: float = player.yaw
+	var hs: float = player.hspeed()
+	var s := lerpf(1.5, 0.75, clampf(hs / 22.0, 0.0, 1.0))           # zooms out with speed, like the radar in a car
+	var centre := Vector2(MAP_W * 0.5, MAP_H * 0.64)
+	var me := Vector2(p.x, p.z)
+	map.draw_rect(Rect2(Vector2.ZERO, map.size), C_SEA)
+	map.draw_set_transform(centre, yaw, Vector2(s, s))
+	map.draw_circle(-me, 238.0, C_BEACH)
+	map.draw_circle(-me, 232.0, C_LAND)
+	if level:
+		for kind in ["hill", "road", "building"]:
+			var col: Color = {"hill": C_HILL, "road": C_ROAD, "building": C_BUILD}[kind]
+			for c in level.map_circles:
+				if c[2] == kind:
+					map.draw_circle(c[0] - me, c[1], col)
+			for poly in level.map_polys:
+				if poly[1] == kind:
+					var pts: PackedVector2Array = poly[0]
+					var q := PackedVector2Array()
+					for v in pts:
+						q.append(v - me)
+					map.draw_colored_polygon(q, col)
+					if kind == "building":
+						q.append(q[0])
+						map.draw_polyline(q, Color(0.55, 0.55, 0.55), 1.0 / s)
+	map.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# blips: on the map, or pinned to its edge in their direction
+	if level:
+		for b in level.blips:
+			var rel: Vector2 = (b[0] - me).rotated(yaw) * s
+			var at := _edge(centre, rel, 9.0)
+			map.draw_circle(at, 6.0, Color(0, 0, 0, 0.85))
+			map.draw_circle(at, 4.5, b[1])
+	# north
+	var n := _edge(centre, Vector2(0, -1).rotated(yaw) * 2000.0, 12.0)
+	map.draw_circle(n, 10.0, Color(0, 0, 0, 0.8))
+	map.draw_string(font, n + Vector2(-5, 5), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+	# the player: an arrow pointing where the character faces
+	var face: float = rig.face if rig else yaw
+	var a := yaw - face
+	var tri := PackedVector2Array([Vector2(0, -10), Vector2(7, 7), Vector2(0, 3), Vector2(-7, 7)])
+	var out := PackedVector2Array()
+	for v in tri:
+		out.append(centre + v.rotated(a))
+	var edge := out.duplicate()
+	edge.append(out[0])
+	map.draw_colored_polygon(out, Color.WHITE)
+	map.draw_polyline(edge, Color(0, 0, 0), 1.5)
+	map.draw_rect(Rect2(Vector2.ZERO, map.size), C_EDGE, false, 2.0)
+
+func _edge(centre: Vector2, rel: Vector2, inset: float) -> Vector2:
+	var p := centre + rel
+	var lo := Vector2(inset, inset)
+	var hi := map.size - Vector2(inset, inset)
+	if p.x >= lo.x and p.x <= hi.x and p.y >= lo.y and p.y <= hi.y:
+		return p
+	var k := 1.0
+	if rel.x > 0.0: k = minf(k, (hi.x - centre.x) / rel.x)
+	if rel.x < 0.0: k = minf(k, (lo.x - centre.x) / rel.x)
+	if rel.y > 0.0: k = minf(k, (hi.y - centre.y) / rel.y)
+	if rel.y < 0.0: k = minf(k, (lo.y - centre.y) / rel.y)
+	return centre + rel * k
+
+func _draw_bars() -> void:
+	var w := MAP_W
+	var h := 8.0
+	var gap := 3.0
+	var hw := w * 0.5 - gap
+	var qw := w * 0.25 - gap
+	var hp: float = player.hp
+	var ready := 1.0 - clampf(player.slide_cd / 1.5, 0.0, 1.0)
+	bars.draw_rect(Rect2(0, 0, hw, h), Color(0.12, 0.25, 0.12, 0.85))
+	bars.draw_rect(Rect2(0, 0, hw * clampf(hp / 100.0, 0.0, 1.0), h), Color("57b04a") if hp > 30.0 else Color("c8282d"))
+	bars.draw_rect(Rect2(hw + gap, 0, qw, h), Color(0.1, 0.2, 0.3, 0.85))
+	bars.draw_rect(Rect2(hw + qw + gap * 2.0, 0, qw, h), Color(0.3, 0.25, 0.05, 0.85))
+	bars.draw_rect(Rect2(hw + qw + gap * 2.0, 0, qw * ready, h), Color("f0c419"))
