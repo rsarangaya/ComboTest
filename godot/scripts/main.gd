@@ -3,7 +3,16 @@ extends Node3D
 
 const Level := preload("res://scripts/level.gd")
 const Player := preload("res://scripts/player.gd")
-const Rig := preload("res://scripts/rig.gd")
+const Character := preload("res://scripts/character.gd")
+const Npc := preload("res://scripts/npc.gd")
+# town NPCs: model, role, height, gait, walking speed
+const NPCS := [
+	["npc_police_officer", "Police officer", 1.06, "normal", 1.2], ["npc_police_officer_f", "Police officer", 1.1, "normal", 1.2],
+	["npc_office_worker", "Office worker", 1.06, "normal", 1.45], ["npc_elderly_man", "Elderly man", 1.02, "elderly", 0.75],
+	["npc_elderly_woman", "Elderly woman", 1.02, "elderly", 0.7], ["npc_child", "Child", 1.0, "child", 1.6],
+	["npc_student", "Student", 1.08, "normal", 1.35], ["npc_jogger", "Jogger", 1.06, "jog", 3.4],
+	["npc_shop_clerk", "Shop clerk", 1.08, "normal", 1.25], ["npc_skater", "Skater", 1.08, "normal", 1.5],
+]
 const Cam := preload("res://scripts/cam.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Sfx := preload("res://scripts/sfx.gd")
@@ -14,6 +23,7 @@ var player: CharacterBody3D
 var rig_node: Node3D
 var hud_node: CanvasLayer
 var cam_node: Node3D
+var people_list: Array = []
 var post: ShaderMaterial
 
 func _ready() -> void:
@@ -26,9 +36,10 @@ func _ready() -> void:
 	player = Player.new()
 	player.sfx = sfx
 	add_child(player)
-	var rig: Node3D = Rig.new()
-	rig.player = player
+	var rig: Node3D = Character.new()
 	add_child(rig)
+	rig.setup(load("res://models/player.glb"), 1.08)
+	rig.driver = player
 	rig_node = rig
 	var cam: Node3D = Cam.new()
 	cam_node = cam
@@ -45,6 +56,17 @@ func _ready() -> void:
 	post.shader = POST
 	rect.material = post
 	layer.add_child(rect)
+	var people: Array = []
+	for k in NPCS.size():
+		var d: Array = NPCS[k]
+		var npc: Node3D = Npc.new()
+		add_child(npc)
+		npc.setup(load("res://models/" + d[0] + ".glb"), d[1], d[2], d[3], d[4], 100 + k)
+		npc.player = player
+		people.append(npc)
+	for npc in people:
+		npc.others = people
+	people_list = people
 	var hud: CanvasLayer = Hud.new()
 	hud.player = player
 	hud.rig = rig
@@ -69,6 +91,9 @@ func _debug_at() -> void:
 	player.cur_pos = player.global_position
 	if v.size() > 3: player.yaw = deg_to_rad(v[3].to_float())
 	if v.size() > 4: player.pitch = deg_to_rad(v[4].to_float())
+	var wi := q.find("watch=")
+	if wi >= 0:
+		cam_node.watch = people_list[clampi(q.substr(wi + 6).split("&")[0].to_int(), 0, people_list.size() - 1)]
 	if q.find("close=1") >= 0:
 		cam_node.close = 1.1
 	if q.find("shot=1") >= 0:

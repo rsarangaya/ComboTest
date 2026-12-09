@@ -58,6 +58,8 @@ var event_name := ""
 var event_t := 0.0
 var shape: CapsuleShape3D
 var col: CollisionShape3D
+var land_clock := 9.0                  # seconds since the last landing, and how hard it was (for the character's squash)
+var land_speed := 0.0
 var sfx = null                        # sfx.gd, set by main
 var step_d := 0.0
 var scuff_t := 0.0
@@ -136,6 +138,7 @@ func _physics_process(dt: float) -> void:
 		respawn()
 		return
 	jump_buf -= dt
+	land_clock += dt
 	cash_t -= dt
 	hurt_t += dt
 	if hurt_t > 4.0 and hp < 100.0:
@@ -283,6 +286,8 @@ func _after_move(vy0: float, ch: bool) -> void:
 	if st == AIR or st == CLIMB:
 		if is_on_floor() and vy0 <= 0.0:
 			impact = maxf(impact, -vy0)
+			land_clock = 0.0
+			land_speed = -vy0
 			climb_ok = true
 			step_d = 0.0
 			if -vy0 > 2.5:

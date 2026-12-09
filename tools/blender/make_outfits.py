@@ -5,6 +5,8 @@
 # jacket, 14 cm wide at the collar" lands where it should whatever the UV layout); and modelled accessories attached to bones
 # (briefcase, duty belt, badge, radio, caps, cane, bags...). Renders a labelled lineup and close-ups; optionally exports .glb files.
 import bpy, bmesh, sys, os, math
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vroid_export
 import numpy as np
 from mathutils import Vector, Quaternion, Matrix
 
@@ -537,16 +539,12 @@ for i, R in enumerate(ROLES):
     built.append((arm, R))
 
 if EXPORT:
+    gl = argv[argv.index('export') + 1] if len(argv) > argv.index('export') + 1 else OUT
     for arm, R in built:
-        for o in list(bpy.context.view_layer.objects):
-            if o is not None:
-                o.select_set(False)
-        arm.select_set(True)
-        for ch in arm.children_recursive:
-            ch.select_set(True)
-        bpy.context.view_layer.objects.active = arm
-        bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'npc_' + R['role'].lower().replace(' ', '_').replace('(', '').replace(')', '') + '.glb'),
-                                  export_format='GLB', use_selection=True, export_skins=True, export_animations=False)
+        name = 'npc_' + R['role'].lower().replace(' ', '_').replace('(', '').replace(')', '')
+        print('EXPORT', name, vroid_export.optimise(arm, tex=256, face_tex=512, blink=vroid_export.blink_index(os.path.join(SRC, R['base'] + '.vrm'))), 'faces')
+        vroid_export.export(arm, os.path.join(gl, name + '.glb'))
+    sys.exit(0)
 
 # lineup and close-ups
 for i, (arm, R) in enumerate(built):

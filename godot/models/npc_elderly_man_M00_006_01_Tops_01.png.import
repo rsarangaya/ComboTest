@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://bn48khck25dp0"
+path="res://.godot/imported/npc_elderly_man_M00_006_01_Tops_01.png-4bce95dc07c20e92b38d9d450671dc1e.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "ba2fdc8560090a9b22324d00308ba9b2"
+}
+
+[deps]
+
+source_file="res://models/npc_elderly_man_M00_006_01_Tops_01.png"
+dest_files=["res://.godot/imported/npc_elderly_man_M00_006_01_Tops_01.png-4bce95dc07c20e92b38d9d450671dc1e.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

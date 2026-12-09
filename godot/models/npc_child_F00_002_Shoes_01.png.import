@@ -1,0 +1,37 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+uid="uid://ntlhfsq5y8dt"
+path="res://.godot/imported/npc_child_F00_002_Shoes_01.png-18d7a666aaeffc63704ad78fdbf47ec1.ctex"
+metadata={
+"vram_texture": false
+}
+generator_parameters={
+"md5": "c7880b8d56e6d2eca4f4f3af8c2ab88f"
+}
+
+[deps]
+
+source_file="res://models/npc_child_F00_002_Shoes_01.png"
+dest_files=["res://.godot/imported/npc_child_F00_002_Shoes_01.png-18d7a666aaeffc63704ad78fdbf47ec1.ctex"]
+
+[params]
+
+compress/mode=0
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/hdr_compression=1
+compress/normal_map=0
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+roughness/mode=0
+roughness/src_normal=""
+process/fix_alpha_border=true
+process/premult_alpha=false
+process/normal_map_invert_y=false
+process/hdr_as_srgb=false
+process/hdr_clamp_exposure=false
+process/size_limit=0
+detect_3d/compress_to=1

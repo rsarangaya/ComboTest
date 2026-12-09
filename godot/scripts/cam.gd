@@ -14,6 +14,7 @@ var dip_v := 0.0
 var roll := 0.0
 var dist := 3.4
 var bob := 0.0
+var watch: Node3D = null                   # ?watch=n: look at NPC n from the side (checking animation)
 var close := 0.0                          # ?close=1 pulls the camera in (screenshots of the character)
 
 func _ready() -> void:
@@ -70,6 +71,10 @@ func _process(dt: float) -> void:
 			lim = maxf(base.distance_to(hit.position) - 0.3, 0.4)
 		dist = lim if lim < dist else lerpf(dist, lim, 1.0 - exp(-dt * 5.0))
 		cam.global_transform = Transform3D(b, base + back * dist)
+	if watch:
+		var wp := watch.global_position + Vector3.UP * 0.9
+		var side := Basis(Vector3.UP, float(watch.get("yaw")) + PI * 0.5) * Vector3(0, 0, -3.2)
+		cam.global_transform = Transform3D(Basis(), wp + side + Vector3.UP * 0.3).looking_at(wp, Vector3.UP)
 	var target := 76.0 + clampf((hs - 6.5) * 1.3, 0.0, 20.0)
 	if stn == P.SLIDE:
 		target += 4.0

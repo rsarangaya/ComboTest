@@ -2,6 +2,8 @@
 # Both are VRoid models with the same bone names, so the clothed body is bound straight to AvatarSample_C's armature.
 #   blender --background --python tools/blender/make_player.py -- <vrm_dir> <out_dir>
 import bpy, sys, os, math
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vroid_export
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index('--') + 1:]
@@ -87,4 +89,8 @@ for tag, loc in views:
     sc.render.filepath = os.path.join(OUT, 'player_' + tag + '.png')
     bpy.ops.render.render(write_still=True)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'player.blend'))
+if 'export' in argv:
+    gl = argv[argv.index('export') + 1] if len(argv) > argv.index('export') + 1 else OUT
+    print('player faces after slimming:', vroid_export.optimise(arm, blink=vroid_export.blink_index(os.path.join(SRC, 'AvatarSample_C.vrm'))))
+    vroid_export.export(arm, os.path.join(gl, 'player.glb'))
 print('done')
