@@ -189,3 +189,4 @@ Source: `World_Expansion.xlsx` from the other assistant. Every proposed site was
 - **test2 page rebuilt (2026-12-09):** the character's head redone after a reference picture (oval face, V jaw, short messy navy hair, amber eyes).
 - **test2 page rebuilt (2026-12-09):** face lower on the head, hair fitted to the skull.
 - **test2 page rebuilt (2026-12-09):** modelled, subdivided head with soft skin shading.
+- **test2 page rebuilt (2026-12-09):** generated sound effects (ZzFX port).
