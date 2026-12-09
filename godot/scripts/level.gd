@@ -40,7 +40,13 @@ func _ready() -> void:
 
 func _build() -> void:
 	# the island: grass to 232 m, a sand beach falling under the sea, and the ocean all round
-	cyl(Vector3(0, -0.5, 0), ISLAND_R, ISLAND_R, 1.0, GRASS, true, {"pattern": 1.0, "pattern_color": GRASS2, "pattern_scale": 0.07, "outline": false}, 128)
+	cyl(Vector3(0, -0.5, 0), ISLAND_R, ISLAND_R, 1.0, GRASS, false, {"pattern": 1.0, "pattern_color": GRASS2, "pattern_scale": 0.07, "outline": false}, 128)
+	var gb := StaticBody3D.new()                                   # the ground's collider is thick, so nothing falls through on a slow frame
+	gb.position = Vector3(0, -10.0, 0)
+	var gcs := CollisionShape3D.new()
+	gcs.shape = frustum_shape(ISLAND_R, ISLAND_R, 20.0, 48)
+	gb.add_child(gcs)
+	add_child(gb)
 	cyl(Vector3(0, -2.02, 0), ISLAND_R, 262.0, 4.0, SAND, true, {"pattern": 1.0, "pattern_color": SAND2, "pattern_scale": 0.2, "outline": false}, 128)
 	cyl(Vector3(0, -24.0, 0), 262.0, 262.0, 40.0, SAND2, true, {"outline": false}, 128)
 	_ocean()
