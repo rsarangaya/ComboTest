@@ -186,3 +186,4 @@ Source: `World_Expansion.xlsx` from the other assistant. Every proposed site was
 - **test2 page rebuilt (2026-12-09):** merged scenery and cheaper shadows (about 106 meshes instead of 830), adaptive resolution, a smooth anime character, and "Ya dead idiot" on death.
 - **test2 page rebuilt (2026-12-09):** a more serious face for the character.
 - **test2 page rebuilt (2026-12-09):** bigger facial features.
+- **test2 page rebuilt (2026-12-09):** the character's head redone after a reference picture (oval face, V jaw, short messy navy hair, amber eyes).
