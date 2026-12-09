@@ -7,9 +7,9 @@ const Toon := preload("res://scripts/toon.gd")
 const P := preload("res://scripts/player.gd")
 const MG := preload("res://scripts/meshgen.gd")
 
-const SKIN := Color("f2cfb6")
-const HAIR := Color("3a2824")
-const HAIR_LT := Color("5b3f36")
+const SKIN := Color("f4dccb")
+const HAIR := Color("1f2336")
+const HAIR_LT := Color("2b3150")
 const JACKET := Color("2c8c80")
 const JACKET_DK := Color("1f6b62")
 const TRIM := Color("f0bb45")
@@ -18,7 +18,7 @@ const PANTS := Color("2e3039")
 const SHOE := Color("f4f3ee")
 const SOLE := Color("d8413a")
 const PHONES := Color("e2463d")
-const EYE := Color("7a4a2a")
+const EYE := Color("c08a2c")
 
 var player
 var hips: Node3D
@@ -32,6 +32,7 @@ var phase := 0.0
 var face := 0.0
 var t := 0.0
 var started := false
+const HC := Vector3(0, 0.19, 0)                   # centre of the head, in the head pivot
 
 func _ready() -> void:
 	top_level = true
@@ -67,27 +68,19 @@ func _ready() -> void:
 	head = _pivot(torso, Vector3(0, 0.53, 0))
 	head.scale = Vector3.ONE * 1.14                    # anime proportions: a slightly bigger head
 	_mesh(head, MG.limb(Vector3(0, -0.02, 0), Vector3(0, 0.1, 0), 0.048, 0.045, 12), SKIN, Vector3.ZERO)
-	var face := _mesh(head, _head_mesh(0.145), SKIN, Vector3(0, 0.19, 0), {"face": true, "iris_color": EYE, "brow_color": HAIR})
-	face.scale = Vector3(1.0, 1.08, 1.04)
+	var skin_opts := {"shadow_tint": Vector3(0.9, 0.72, 0.75), "rim": 0.35}
+	var face_opts := skin_opts.duplicate()
+	face_opts.merge({"face": true, "iris_color": EYE, "brow_color": HAIR})
+	_mesh(head, _head_mesh(0.145), SKIN, HC, face_opts)
+	_mesh(head, MG.tube(PackedVector3Array([Vector3(0, 0.19, -0.143), Vector3(0, 0.155, -0.156), Vector3(0, 0.143, -0.152)]),
+		[Vector2(0.009, 0.006), Vector2(0.013, 0.011), Vector2(0.01, 0.007)], 8), SKIN, Vector3.ZERO, skin_opts)       # nose
 	for s in [-1.0, 1.0]:
-		var ear := _mesh(head, _sphere(0.035), SKIN, Vector3(0.142 * s, 0.18, 0.01))
-		ear.scale = Vector3(0.45, 0.9, 0.7)
-	var cap := _mesh(head, _sphere(0.155), HAIR, Vector3(0, 0.225, 0.022))
-	cap.scale = Vector3(1.03, 0.94, 1.04)
-	# locks: [start, direction, length, width, droop]; a side-swept fringe, messy crown, layers at the back and a ponytail
-	var locks := [[Vector3(-0.09, 0.29, -0.1), Vector3(-0.25, -0.3, -1), 0.15, 0.05, 0.9], [Vector3(-0.03, 0.31, -0.11), Vector3(-0.1, -0.35, -1), 0.17, 0.052, 0.9],
-		[Vector3(0.04, 0.31, -0.11), Vector3(0.2, -0.4, -1), 0.16, 0.05, 0.9], [Vector3(0.1, 0.28, -0.09), Vector3(0.5, -0.5, -0.85), 0.14, 0.045, 0.9],
-		[Vector3(0.13, 0.23, -0.04), Vector3(0.5, -0.7, -0.3), 0.17, 0.048, 0.7], [Vector3(-0.13, 0.23, -0.04), Vector3(-0.5, -0.7, -0.3), 0.17, 0.048, 0.7],
-		[Vector3(0, 0.36, 0.0), Vector3(0.1, 0.8, 0.6), 0.14, 0.055, 0.8], [Vector3(0.07, 0.35, 0.03), Vector3(0.6, 0.6, 0.6), 0.13, 0.05, 0.9],
-		[Vector3(-0.07, 0.35, 0.03), Vector3(-0.6, 0.6, 0.6), 0.13, 0.05, 0.9], [Vector3(0, 0.26, 0.14), Vector3(0, -0.2, 1), 0.17, 0.06, 0.7],
-		[Vector3(0.09, 0.25, 0.12), Vector3(0.5, -0.3, 0.9), 0.15, 0.055, 0.7], [Vector3(-0.09, 0.25, 0.12), Vector3(-0.5, -0.3, 0.9), 0.15, 0.055, 0.7]]
-	for l in locks:
-		_mesh(head, MG.lock(l[0], l[1], l[2], l[3], l[4]), HAIR, Vector3.ZERO)
-	var tail := MG.tube(PackedVector3Array([Vector3(0, 0.2, 0.15), Vector3(0, 0.18, 0.22), Vector3(0, 0.1, 0.27), Vector3(0, -0.02, 0.28), Vector3(0, -0.12, 0.26)]),
-		[Vector2(0.045, 0.04), Vector2(0.055, 0.045), Vector2(0.05, 0.042), Vector2(0.035, 0.03), Vector2(0.004, 0.004)], 10, Vector3(1, 0, 0), true, false)
-	_mesh(head, tail, HAIR_LT, Vector3.ZERO)
-	var tie := _mesh(head, _sphere(0.03), PHONES, Vector3(0, 0.2, 0.16))
-	tie.scale = Vector3(1.3, 1.0, 0.8)
+		var ear := _mesh(head, _sphere(0.032), SKIN, Vector3(0.128 * s, 0.185, 0.015), skin_opts)
+		ear.scale = Vector3(0.45, 0.95, 0.7)
+	var hair_opts := {"spec": 0.8, "spec_size": 0.93, "rim": 0.9, "shadow_tint": Vector3(0.55, 0.55, 0.8)}
+	var cap := _mesh(head, _sphere(0.143), HAIR, HC + Vector3(0, 0.028, 0.012), hair_opts)
+	cap.scale = Vector3(0.95, 1.05, 1.02)
+	_mesh(head, _hair_mesh(), HAIR, Vector3.ZERO, hair_opts)
 	for s in [-1.0, 1.0]:
 		var th := _pivot(hips, Vector3(0.088 * s, -0.04, 0))
 		_mesh(th, MG.limb(Vector3(0, 0.02, 0), Vector3(0, -0.45, 0), 0.088, 0.064, 16), PANTS, Vector3.ZERO)
@@ -117,7 +110,7 @@ func _ready() -> void:
 		uarm.append(ua)
 		farm.append(fa)
 
-# the head: a sphere narrowed below the cheekbones into a jaw and a slightly pointed chin
+# the head: an upright oval, narrowed below the cheekbones into a V-shaped jaw and a pointed chin
 func _head_mesh(rad: float) -> ArrayMesh:
 	var a := _sphere(rad).get_mesh_arrays()
 	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
@@ -125,21 +118,63 @@ func _head_mesh(rad: float) -> ArrayMesh:
 	for i in vs.size():
 		var p := vs[i]
 		var low := clampf(-p.y / rad, 0.0, 1.0)            # 0 at the middle, 1 at the chin
-		var k := 1.0 - 0.5 * pow(low, 1.4)
+		var k := 0.9 * (1.0 - 0.58 * pow(low, 1.15))
 		p.x *= k
-		p.z *= 1.0 - 0.12 * low * low
+		p.z *= 1.0 - 0.18 * low * low
 		if p.z < 0.0:
-			p.z -= 0.02 * low * (1.0 - absf(p.x) / rad)      # the chin comes forward a little
-		p.y *= 1.0 + 0.18 * low
+			p.z -= 0.022 * low * (1.0 - clampf(absf(p.x) / (rad * 0.5), 0.0, 1.0))      # the chin comes forward
+		p.y *= 1.08 + 0.2 * low
 		vs[i] = p
 		var n := ns[i]
-		ns[i] = Vector3(n.x / k, n.y + 0.25 * low * (1.0 - absf(n.y)), n.z).normalized()
+		ns[i] = Vector3(n.x / k, n.y + 0.3 * low * (1.0 - absf(n.y)), n.z).normalized()
 	a[Mesh.ARRAY_VERTEX] = vs
 	a[Mesh.ARRAY_NORMAL] = ns
 	a[Mesh.ARRAY_TANGENT] = null
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 	return m
+
+# short, messy, layered hair like the reference: a heavy fringe falling to the eyes in points, side locks over the ears, a back that
+# flares out in spikes, a ruffled crown and two antenna strands. All the locks are merged into one mesh (one draw, one outline).
+func _hair_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r := RandomNumberGenerator.new()
+	r.seed = 11
+	# [azimuth from the front (deg), elevation (deg), flow, length, width, droop]
+	var L: Array = []
+	var bang_th := [-50.0, -34.0, -19.0, -5.0, 9.0, 23.0, 37.0, 52.0]
+	var bang_len := [0.18, 0.12, 0.15, 0.21, 0.11, 0.16, 0.13, 0.17]      # short over the eyes, one long point between them
+	for i in bang_th.size():
+		var t: float = bang_th[i]
+		L.append([t, 50.0 + r.randf_range(-3, 3), Vector3(sin(deg_to_rad(t)) * 0.35 + r.randf_range(-0.15, 0.15), -1.0, -0.8), bang_len[i], 0.046 + r.randf_range(-0.006, 0.008), r.randf_range(0.35, 0.7)])
+	for sd in [-1.0, 1.0]:
+		L.append([74.0 * sd, 34.0, Vector3(0.12 * sd, -1.0, -0.15), 0.2, 0.048, 0.5])
+		L.append([98.0 * sd, 28.0, Vector3(0.12 * sd, -1.0, 0.1), 0.19, 0.048, 0.5])
+		L.append([120.0 * sd, 30.0, Vector3(0.3 * sd, -0.9, 0.45), 0.18, 0.052, 0.45])
+	for t2 in [140.0, 160.0, 180.0, 200.0, 220.0]:
+		var tr := deg_to_rad(t2)
+		L.append([t2, 34.0 + r.randf_range(-6, 6), Vector3(sin(tr) * 0.45, -0.75, -cos(tr) * 0.45), 0.19 + r.randf_range(-0.02, 0.03), 0.058, 0.35])
+	for t3 in [150.0, 180.0, 210.0]:
+		var tr3 := deg_to_rad(t3)
+		L.append([t3, 6.0, Vector3(sin(tr3) * 0.4, -1.0, -cos(tr3) * 0.4), 0.15, 0.05, 0.3])
+	for t4 in [-75.0, -35.0, 0.0, 35.0, 75.0, 115.0, 150.0, 180.0, 210.0, 245.0]:      # a ruffled, spiky crown
+		var tr4 := deg_to_rad(t4)
+		L.append([t4, 62.0 + r.randf_range(-6, 8), Vector3(sin(tr4) * 0.7, 0.25, 0.7 - cos(tr4) * 0.3), 0.14 + r.randf_range(0.0, 0.05), 0.05, 0.6])
+	for l in L:
+		var th := deg_to_rad(l[0])
+		var ph := deg_to_rad(l[1])
+		var nrm := Vector3(sin(th) * cos(ph), sin(ph), -cos(th) * cos(ph))
+		var start := HC + Vector3(nrm.x * 0.13, nrm.y * 0.165 + 0.02, nrm.z * 0.145)
+		var flow: Vector3 = l[2]
+		var dir := (nrm * 0.3 + flow.normalized()).normalized()
+		st.append_from(MG.lock(start, dir, l[3], l[4], l[5]), 0, Transform3D.IDENTITY)
+	# antenna strands on top
+	for k in 2:
+		var sx := 0.012 if k == 0 else -0.02
+		var path := PackedVector3Array([HC + Vector3(sx, 0.17, 0.02), HC + Vector3(sx + 0.005, 0.235, 0.04), HC + Vector3(sx + 0.02, 0.27, 0.0), HC + Vector3(sx + 0.035, 0.26, -0.05 + k * 0.02)])
+		st.append_from(MG.tube(path, [Vector2(0.012, 0.008), Vector2(0.01, 0.007), Vector2(0.007, 0.005), Vector2(0.002, 0.002)], 6, Vector3(1, 0, 0), true, false), 0, Transform3D.IDENTITY)
+	return st.commit()
 
 func _pivot(parent: Node3D, at: Vector3) -> Node3D:
 	var n := Node3D.new()

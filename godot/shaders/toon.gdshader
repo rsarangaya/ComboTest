@@ -6,6 +6,7 @@ uniform vec4 albedo : source_color = vec4(1.0);
 uniform vec3 shadow_tint = vec3(0.50, 0.47, 0.74);
 uniform float rim = 0.45;
 uniform float spec = 0.0;
+uniform float spec_size = 0.985;          // lower: broader glossy highlights (hair)
 uniform float pattern = 0.0;
 uniform float pattern_scale = 0.12;
 uniform vec4 pattern_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
@@ -75,7 +76,6 @@ void fragment() {
 				float bv = 0.1 + bx * sd * 0.045;
 				if (abs(bx) < 1.0 && abs(v - bv) < 0.02 - (bx * sd + 1.0) * 0.004) c = brow_color.rgb;
 			}
-			if (abs(u) < 0.012 && v > -0.24 && v < -0.17) c = mix(c, vec3(0.62, 0.42, 0.38), 0.5);       // a hint of nose
 			if (abs(u) < 0.055 && abs(v + 0.37) < 0.008) c = vec3(0.45, 0.24, 0.22);                    // a flat, set mouth
 		}
 	}
@@ -94,5 +94,5 @@ void light() {
 	float fres = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	DIFFUSE_LIGHT += lc * smoothstep(0.66, 0.7, fres) * rim * (0.35 + 0.65 * lit);
 	vec3 h = normalize(LIGHT + VIEW);
-	SPECULAR_LIGHT += lc * step(0.985, dot(NORMAL, h)) * spec * lit;
+	SPECULAR_LIGHT += lc * step(spec_size, dot(NORMAL, h)) * spec * lit;
 }

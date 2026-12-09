@@ -72,6 +72,9 @@ func _debug_at() -> void:
 	if q.find("turn=1") >= 0:                        # face the camera, for looking at the character
 		rig_node.started = true
 		rig_node.face = player.yaw + PI
+		var ri := q.find("rot=")
+		if ri >= 0:
+			rig_node.face += deg_to_rad(q.substr(ri + 4).split("&")[0].to_float())
 
 var res_scale := 1.0
 var fps_t := 0.0
